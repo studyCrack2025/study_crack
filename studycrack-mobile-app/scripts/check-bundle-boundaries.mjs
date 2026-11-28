@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { cacheControlFor, createPublishCommands, IMMUTABLE, NO_CACHE } from '../../tools/site-release.mjs';
+import { checkCalculatorBundle, collectStaticImports, formatKiB } from './check-calculator-bundle.mjs';
 
 const appRootUrl = new URL('../', import.meta.url);
 const appRoot = fileURLToPath(appRootUrl);
@@ -34,13 +35,7 @@ assert.ok(
 );
 
 const initialFiles = new Set();
-function collectStaticImports(fileName) {
-  if (initialFiles.has(fileName)) return;
-  initialFiles.add(fileName);
-  const chunk = chunks.find((candidate) => candidate.fileName === fileName);
-  for (const importedFile of chunk?.imports || []) collectStaticImports(importedFile);
-}
-collectStaticImports(entryChunk.fileName);
+collectStaticImports(entryChunk.fileName, chunks, initialFiles);
 
 const initialModules = new Set(
   chunks
@@ -144,7 +139,6 @@ for (const file of [entryChunk.fileName, cssAsset.fileName]) {
     && args.includes(NO_CACHE)), `stable entry ${file} must not use immutable caching`);
 }
 
-const formatKiB = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
 const initialBytes = chunks
   .filter((chunk) => initialFiles.has(chunk.fileName))
   .reduce((sum, chunk) => sum + chunk.code.length, 0);
@@ -152,15 +146,7 @@ const initialBytes = chunks
 assert.ok(initialBytes <= Math.floor(531 * 1024), `Initial JS grew above the 531 KiB readability budget: ${formatKiB(initialBytes)}`);
 // VP7 adds the public auth brand, service note, and real signup progress styles.
 assert.ok(bootstrapCss.length <= Math.floor(76.8 * 1024), `VP7 bootstrap CSS grew above the 76.8 KiB baseline: ${formatKiB(bootstrapCss.length)}`);
-const calculatorBuild = await build({ root: appRoot, mode: 'jungsi-calculator', logLevel: 'silent', build: { write: false } });
-const calculatorChunks = (calculatorBuild.output || calculatorBuild[0]?.output || []).filter(item => item.type === 'chunk');
-assert.ok(calculatorChunks.some(chunk => chunk.isEntry && chunk.fileName === 'jungsi-calculator.bundle.js'), 'calculator needs its own entry');
-assert.ok(calculatorChunks.every(chunk => !Object.keys(chunk.modules).some(id => /\/src\/(?:app\/MobileApp\.js|features\/consulting-v2\/ConsultingApp\.jsx)$/.test(id))), 'calculator must not boot the main app or consulting journey');
-const calculatorBytes = calculatorChunks.reduce((sum, chunk) => sum + chunk.code.length, 0);
-assert.ok(calculatorBytes < 250 * 1024, `calculator JS must remain below 250 KiB: ${formatKiB(calculatorBytes)} (${calculatorBytes} code units)`);
-assert.equal(cacheControlFor('studycrack-mobile-app/dist/jungsi-calculator.bundle.js'), NO_CACHE);
-const calculatorPublication = createPublishCommands('/artifact/site', 'static.example', {}, ['studycrack-mobile-app/dist/jungsi-calculator.bundle.js']);
-assert.ok(calculatorPublication.some(args => args[1] === 'cp' && args[2].endsWith('/jungsi-calculator.bundle.js') && args.includes(NO_CACHE)), 'calculator entry must be published with entry caching');
+const calculatorSummary = await checkCalculatorBundle();
 console.log(
-  `bundle boundary ok: initial JS ${formatKiB(initialBytes)}, bootstrap CSS ${formatKiB(bootstrapCss.length)}, deferred app ${formatKiB(appRegistryChunk.code.length)}, deferred CSS ${formatKiB(deferredCss.length)}, ${chunks.length} JS chunks, calculator JS ${formatKiB(calculatorBytes)}`
+  `bundle boundary ok: initial JS ${formatKiB(initialBytes)}, bootstrap CSS ${formatKiB(bootstrapCss.length)}, deferred app ${formatKiB(appRegistryChunk.code.length)}, deferred CSS ${formatKiB(deferredCss.length)}, ${chunks.length} JS chunks, ${calculatorSummary}`
 );
