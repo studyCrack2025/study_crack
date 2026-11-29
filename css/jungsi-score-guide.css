@@ -88,3 +88,15 @@ thead { background:#f1f5f9; }
 .score-guide .topic-card h3 { margin-top:12px; }
 .score-guide .topic-card p { margin-bottom:16px; }
 }
+
+.guide-products { border:1px solid var(--line); }
+.guide-product-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.guide-product { display:flex; flex-direction:column; align-items:flex-start; padding:20px; border:1px solid var(--line); border-radius:12px; background:#fff; }
+.guide-product h3 { margin:0; color:var(--ink); font-size:18px; }
+.guide-product p { margin:8px 0 16px; font-size:15px; }
+.guide-product a { display:inline-flex; align-items:center; gap:8px; min-height:44px; margin-top:auto; padding:8px 14px; border-radius:8px; background:var(--blue); color:#fff; text-decoration:none; }
+.guide-product a:hover { text-decoration:underline; }
+.guide-product a:focus-visible { outline:2px solid var(--blue); outline-offset:3px; }
+@media (max-width:600px) {
+.guide-product-grid { grid-template-columns:1fr; }
+}
