@@ -51,7 +51,8 @@ async function prepare(page, options = {}) {
             data = { applicationId, accepted: true, backgroundCleanup: true, complete: false, ...state.deleteResult };
         }
         else if (type === 'admin_preview_calculator_review_notice') data = { applicationId, revision: state.detail.application.revision, willQueue: true,
-            channel: input.decision === 'hold' && input.reasonCode === 'PAYMENT_NOT_FOUND' ? 'kakao' : 'sms',
+            channel: input.decision === 'hold' ? 'kakao' : 'sms',
+            ...(input.resend ? { resend: true, mayHaveBeenDelivered: true } : {}),
             recipient: '010-****-0000', message: '[스터디크랙] 합격 계산기 신청을 보류했습니다.', previewToken: 'synthetic_preview_token' };
         else if (type === 'admin_verify_calculator_payment') {
             if (state.failure) return route.fulfill({ status: 500, json: { success: false } });
@@ -62,9 +63,11 @@ async function prepare(page, options = {}) {
         } else if (type === 'admin_review_calculator_input') { state.detail.application.revision++; Object.assign(state.detail.contact, input.input); data = { applicationId }; }
         else if (type === 'admin_hold_calculator_payment' || type === 'admin_reject_calculator_application') {
             const decision = type.includes('hold') ? 'hold' : 'reject';
-            const channel = decision === 'hold' && input.reasonCode === 'PAYMENT_NOT_FOUND' ? 'kakao' : 'sms';
+            const channel = decision === 'hold' ? 'kakao' : 'sms';
             state.detail.application.revision++;
-            state.detail.reviewNotices = [{ decision, channel, status: 'pending', createdAt: '2026-11-20T00:00:00.000Z' }];
+            const notice = { decision, channel, status: 'pending', createdAt: '2026-11-20T00:00:00.000Z' };
+            state.detail.reviewNotices.unshift(input.resend ? { ...notice, resend: true } : notice);
+            state.detail.holdNoticeResend = { available: false };
             data = { applicationId, notificationQueued: true };
         } else if (type === 'admin_reissue_calculator_invite') { state.detail.application.revision++; data = { applicationId }; }
         else throw new Error('Unexpected synthetic request: ' + type);
@@ -279,7 +282,25 @@ test('미입금 보류는 알림톡 미리보기와 최종 확인을 거치고 �
     const calls = state.calls.filter(x => x.type === 'admin_hold_calculator_payment');
     expect(calls).toHaveLength(1);
     expect(calls[0].data).toMatchObject({ reasonCode: 'PAYMENT_NOT_FOUND', reasonText: '', previewToken: 'synthetic_preview_token' });
-    await expect(page.locator('#calculatorAdminFacts')).toContainText('보류 · 발송 대기 · 알림톡');
+    const history = page.locator('.consulting-notice-history');
+    await expect(history).toContainText('보류 알림톡');
+    await expect(history).toContainText('발송 대기');
+    const resend = page.getByRole('button', { name: '보류 알림톡 재발송', exact: true });
+    await expect(resend).toBeHidden();
+    Object.assign(state.detail.reviewNotices[0], { status: 'sent', acceptedAt: '2026-11-20T00:02:00.000Z' });
+    state.detail.application.paymentReviewStatus = 'hold';
+    state.detail.holdNoticeResend = { available: true };
+    await page.getByRole('button', { name: '계산기 정보 새로고침' }).click();
+    await expect(resend).toBeVisible();
+    const confirmed = page.waitForEvent('dialog').then(dialog => {
+        expect(dialog.message()).toContain('중복으로 받을 수 있습니다');
+        return dialog.accept();
+    });
+    await resend.click(); await confirmed;
+    await expect(history.locator('li')).toHaveCount(2);
+    await expect(history).toContainText('보류 알림톡 재발송');
+    await expect(resend).toBeHidden();
+    expect(state.calls.filter(x => x.type === 'admin_hold_calculator_payment').at(-1).data).toMatchObject({ resend: true, expectedRevision: 1 });
 });
 test('빈 첫 페이지에서도 계속 조회하고 필터·새로고침·뒤로가기를 복원한다', async ({ page }) => {
     const state = await prepare(page, { emptyFirst: true });

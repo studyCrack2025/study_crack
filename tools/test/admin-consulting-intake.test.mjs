@@ -313,6 +313,51 @@ test('an unpaid hold shows masked Kakao delivery and refuses an outdated SMS pre
     assert.match(get('consultingActionStatus').textContent, /알림톡 안내를 예약/);
 });
 
+test('hold history localizes failures and confirms explicit resends with the same preview key', async () => {
+    const { context, calls, open, get } = setup();
+    const app = detail();
+    app.application.paymentReviewStatus = 'hold';
+    app.application.revision = 1;
+    app.reviewNotices = [{ decision: 'hold', channel: 'kakao', status: 'dead_letter', createdAt: '2026-11-30T04:26:00Z',
+        errorCode: 'NOTIFICATION_CONFIGURATION_ERROR' }];
+    app.holdNoticeResend = { available: true };
+    context.respond = request => {
+        if (request.type === 'admin_get_consulting_student') return app;
+        if (request.type === 'admin_preview_application_review_notice') return {
+            applicationId, revision: 1, willQueue: true, resend: true, mayHaveBeenDelivered: true, channel: 'kakao',
+            recipient: '010-****-0000', message: '보류 사유: 금액 불일치', previewToken: 'resend-preview'
+        };
+        assert.equal(request.type, 'admin_hold_payment_review');
+        app.reviewNotices.unshift({ decision: 'hold', channel: 'kakao', status: 'pending', resend: true, createdAt: '2026-12-01T00:00:00Z' });
+        app.holdNoticeResend.available = false;
+        return { notificationQueued: true };
+    };
+    await open();
+    const summary = get('consultingDetailSummary');
+    assert.match(summary.textContent, /템플릿과 채널 설정/);
+    assert.doesNotMatch(summary.textContent, /NOTIFICATION_CONFIGURATION_ERROR/);
+    const findButton = node => node.type === 'button' && node.textContent === '보류 알림톡 재발송' ? node
+        : node.children.map(findButton).find(Boolean);
+    context.confirm = message => {
+        assert.match(message, /010-\*\*\*\*-0000/);
+        assert.match(message, /중복으로 받을 수 있습니다/);
+        assert.match(message, /금액 불일치/);
+        return false;
+    };
+    await findButton(summary).listeners.click();
+    assert.equal(calls.filter(call => call.type === 'admin_hold_payment_review').length, 0);
+    context.confirm = () => true;
+    await findButton(summary).listeners.click();
+    const preview = calls.filter(call => call.type === 'admin_preview_application_review_notice').at(-1);
+    const resent = calls.find(call => call.type === 'admin_hold_payment_review');
+    assert.equal(resent.data.idempotencyKey, preview.data.idempotencyKey);
+    assert.equal(resent.data.previewToken, 'resend-preview');
+    assert.equal(resent.data.resend, true);
+    assert.equal(Object.hasOwn(resent.data, 'reasonCode'), false);
+    assert.match(summary.textContent, /알림톡 재발송.*발송 대기/);
+    assert.equal(findButton(summary), undefined);
+});
+
 test('invite reissue is available only on an invited application and needs confirmation', async () => {
     const { context, run, calls, open, get } = setup();
     await open();
