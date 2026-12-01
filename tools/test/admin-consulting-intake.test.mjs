@@ -367,6 +367,21 @@ test('hold history localizes failures and confirms explicit resends with the sam
     assert.equal(findButton(summary), undefined);
 });
 
+test('hold history explains unavailable resend when server support is missing or delivery is in progress', async () => {
+    const { context, open, get } = setup();
+    const app = detail();
+    app.application.paymentReviewStatus = 'hold';
+    app.reviewNotices = [{ decision: 'hold', channel: 'kakao', status: 'dead_letter' }];
+    context.respond = () => app;
+    const summary = get('consultingDetailSummary');
+    await open();
+    assert.match(summary.textContent, /최신 서버 적용 상태를 확인/);
+    app.holdNoticeResend = { available: false, blockedReason: 'processing' };
+    app.reviewNotices[0].status = 'pending';
+    await open();
+    assert.match(summary.textContent, /기존 알림톡이 처리 중/);
+});
+
 test('invite reissue is available only on an invited application and needs confirmation', async () => {
     const { context, run, calls, open, get } = setup();
     await open();
