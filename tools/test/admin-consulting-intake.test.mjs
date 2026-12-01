@@ -325,10 +325,11 @@ test('hold history localizes failures and confirms explicit resends with the sam
         if (request.type === 'admin_get_consulting_student') return app;
         if (request.type === 'admin_preview_application_review_notice') return {
             applicationId, revision: 1, willQueue: true, resend: true, mayHaveBeenDelivered: true, channel: 'kakao',
-            recipient: '010-****-0000', message: '보류 사유: 금액 불일치', previewToken: 'resend-preview'
+            recipient: '010-****-0000', noticeVariant: request.data.noticeVariant, message: '보류 사유: 금액 불일치', previewToken: 'resend-preview'
         };
         assert.equal(request.type, 'admin_hold_payment_review');
-        app.reviewNotices.unshift({ decision: 'hold', channel: 'kakao', status: 'pending', resend: true, createdAt: '2026-12-01T00:00:00Z' });
+        app.reviewNotices.unshift({ decision: 'hold', channel: 'kakao', status: 'pending', resend: true,
+            noticeVariant: request.data.noticeVariant, createdAt: '2026-12-01T00:00:00Z' });
         app.holdNoticeResend.available = false;
         return { notificationQueued: true };
     };
@@ -338,23 +339,31 @@ test('hold history localizes failures and confirms explicit resends with the sam
     assert.doesNotMatch(summary.textContent, /NOTIFICATION_CONFIGURATION_ERROR/);
     const findButton = node => node.type === 'button' && node.textContent === '보류 알림톡 재발송' ? node
         : node.children.map(findButton).find(Boolean);
+    const findSelector = node => node.children.some(child => child.value === 'reminder') ? node
+        : node.children.map(findSelector).find(Boolean);
+    const selector = findSelector(summary);
+    assert.equal(selector.value, 'standard');
     context.confirm = message => {
         assert.match(message, /010-\*\*\*\*-0000/);
         assert.match(message, /중복으로 받을 수 있습니다/);
+        assert.match(message, /기존 보류 안내/);
         assert.match(message, /금액 불일치/);
         return false;
     };
     await findButton(summary).listeners.click();
     assert.equal(calls.filter(call => call.type === 'admin_hold_payment_review').length, 0);
-    context.confirm = () => true;
+    assert.equal(calls.find(call => call.type === 'admin_preview_application_review_notice').data.noticeVariant, 'standard');
+    selector.value = 'reminder';
+    context.confirm = message => { assert.match(message, /보류 재안내 문구/); return true; };
     await findButton(summary).listeners.click();
     const preview = calls.filter(call => call.type === 'admin_preview_application_review_notice').at(-1);
     const resent = calls.find(call => call.type === 'admin_hold_payment_review');
     assert.equal(resent.data.idempotencyKey, preview.data.idempotencyKey);
     assert.equal(resent.data.previewToken, 'resend-preview');
     assert.equal(resent.data.resend, true);
+    assert.equal(resent.data.noticeVariant, 'reminder');
     assert.equal(Object.hasOwn(resent.data, 'reasonCode'), false);
-    assert.match(summary.textContent, /알림톡 재발송.*발송 대기/);
+    assert.match(summary.textContent, /알림톡 재발송 · 재안내 문구.*발송 대기/);
     assert.equal(findButton(summary), undefined);
 });
 

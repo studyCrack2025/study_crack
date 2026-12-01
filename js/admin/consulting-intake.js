@@ -156,7 +156,7 @@ function renderConsultingApplication(applicationId, data) {
     appendConsultingRecord(summary, '접수 이력', createConsultingFacts(history));
     if (Array.isArray(data.reviewNotices) && data.reviewNotices.length) {
         appendConsultingRecord(summary, '신청 안내 이력', createConsultingReviewNoticeHistory(data.reviewNotices,
-            data.holdNoticeResend?.available === true ? () => reviewConsultingPayment('hold', true) : null));
+            data.holdNoticeResend?.available === true ? noticeVariant => reviewConsultingPayment('hold', noticeVariant) : null));
     }
 
     currentConsultingApplication = data;
@@ -374,7 +374,8 @@ async function saveConsultingApplicationInput() {
     await runConsultingMutation('admin_review_application_input', { applicationId: application.applicationId, expectedRevision: application.revision, idempotencyKey: currentConsultingMutationKeys.input, inputReviewConfirmed: true, input }, '신청 정보 확인·저장 완료. 계좌 내역을 대조한 뒤 입금 승인을 진행하세요.');
 }
 
-async function reviewConsultingPayment(decision, resend = false) {
+async function reviewConsultingPayment(decision, noticeVariant) {
+    const resend = noticeVariant !== undefined;
     const detail = currentConsultingApplication;
     const application = detail?.application;
     if (consultingMutationBusy || !consultingPaymentIsEditable(application) || resend && detail.holdNoticeResend?.available !== true) return;
@@ -386,7 +387,8 @@ async function reviewConsultingPayment(decision, resend = false) {
     const sourceResponseId = detail.student?.sourceResponseId;
     if (!sourceResponseId) return setConsultingActionStatus('신청 목록에서 이 학생을 다시 선택해 주세요.', 'error');
     const data = { applicationId: application.applicationId, sourceResponseId, expectedRevision: application.revision,
-        idempotencyKey: currentConsultingMutationKeys[resend ? 'resendHold' : decision], ...(resend ? { resend: true } : { reasonCode, reasonText }) };
+        idempotencyKey: currentConsultingMutationKeys[resend ? 'resendHold' : decision],
+        ...(resend ? { resend: true, noticeVariant } : { reasonCode, reasonText }) };
     const requestId = consultingApplicationRequest;
     setConsultingIntakeBusy(true);
     setConsultingActionStatus('학생에게 전달될 안내를 확인하고 있습니다.', 'loading');
@@ -395,7 +397,7 @@ async function reviewConsultingPayment(decision, resend = false) {
         preview = await requestConsultingAdmin('admin_preview_application_review_notice', { ...data, decision });
         if (preview?.applicationId !== data.applicationId || preview.revision !== data.expectedRevision || typeof preview.previewToken !== 'string'
             || typeof preview.willQueue !== 'boolean' || (preview.willQueue && typeof preview.message !== 'string')
-            || resend && (preview.resend !== true || !preview.willQueue || preview.channel !== 'kakao' || !preview.recipient)) throw new Error('안내 응답을 확인할 수 없습니다.');
+            || resend && (preview.resend !== true || preview.noticeVariant !== noticeVariant || !preview.willQueue || preview.channel !== 'kakao' || !preview.recipient)) throw new Error('안내 응답을 확인할 수 없습니다.');
     } catch (error) {
         if (requestId === consultingApplicationRequest) setConsultingActionStatus(
             resend ? consultingHoldResendError(error) : error?.message || '안내 문구를 불러오지 못했습니다.', 'error');

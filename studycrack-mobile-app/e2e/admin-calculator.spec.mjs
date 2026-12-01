@@ -32,7 +32,7 @@ async function prepare(page, options = {}) {
         if (type === 'admin_get_notifications') return route.fulfill({ json: { notifications: [], sentNotices: [] } });
         if (['admin_list_v2_material_review', 'admin_list_written_unread'].includes(type)) data = { items: [], hasMore: false, nextCursor: null };
         else if (type === 'admin_list_calculator_applications') data = { scope: state.scope, productType: 'calculator',
-            items: state.deleted || state.emptyFirst && !input.cursor || !['all', state.detail.calculator.phase].includes(input.phase) ? [] : [{ ...reference, productType: 'calculator', studentNameMask: '가* 학생', phoneMask: '010-****-0000', readOnly: state.crossEnvironment === true || state.detail.readOnly === true, managementAvailable: state.crossEnvironment === true, phase: state.detail.calculator.phase, stateLabel: state.detail.calculator.stateLabel, nextAction: state.detail.calculator.nextAction, accessEndsAt: state.detail.calculator.expiresAt }],
+            items: state.deleted || state.emptyFirst && !input.cursor || !['all', state.detail.calculator.phase].includes(input.phase) ? [] : [{ ...reference, productType: 'calculator', studentName: state.crossEnvironment || state.detail.readOnly ? undefined : contact.studentName, submittedAt: '2026-11-19T15:15:00.000Z', approvedAt: state.approvedAt || null, studentNameMask: '가* 학생', phoneMask: '010-****-0000', readOnly: state.crossEnvironment === true || state.detail.readOnly === true, managementAvailable: state.crossEnvironment === true, phase: state.detail.calculator.phase, stateLabel: state.detail.calculator.stateLabel, nextAction: state.detail.calculator.nextAction, accessEndsAt: state.detail.calculator.expiresAt }],
             nextCursor: state.emptyFirst && !input.cursor ? 'synthetic_cursor' : null, issueRows: state.issueRows || [], unavailableCount: state.issueRows?.length || 0 };
         else if (type === 'admin_get_calculator_application') {
             if (state.defer) await new Promise(resolve => { state.release = resolve; });
@@ -52,7 +52,7 @@ async function prepare(page, options = {}) {
         }
         else if (type === 'admin_preview_calculator_review_notice') data = { applicationId, revision: state.detail.application.revision, willQueue: true,
             channel: input.decision === 'hold' ? 'kakao' : 'sms',
-            ...(input.resend ? { resend: true, mayHaveBeenDelivered: true } : {}),
+            ...(input.resend ? { resend: true, noticeVariant: input.noticeVariant, mayHaveBeenDelivered: true } : {}),
             recipient: '010-****-0000', message: '[스터디크랙] 합격 계산기 신청을 보류했습니다.', previewToken: 'synthetic_preview_token' };
         else if (type === 'admin_verify_calculator_payment') {
             if (state.failure) return route.fulfill({ status: 500, json: { success: false } });
@@ -66,7 +66,7 @@ async function prepare(page, options = {}) {
             const channel = decision === 'hold' ? 'kakao' : 'sms';
             state.detail.application.revision++;
             const notice = { decision, channel, status: 'pending', createdAt: '2026-11-20T00:00:00.000Z' };
-            state.detail.reviewNotices.unshift(input.resend ? { ...notice, resend: true } : notice);
+            state.detail.reviewNotices.unshift(input.resend ? { ...notice, resend: true, noticeVariant: input.noticeVariant } : notice);
             state.detail.holdNoticeResend = { available: false };
             data = { applicationId, notificationQueued: true };
         } else if (type === 'admin_reissue_calculator_invite') { state.detail.application.revision++; data = { applicationId }; }
@@ -76,6 +76,15 @@ async function prepare(page, options = {}) {
     await page.goto('/admin_index.html' + (options.hash || '#calculator?phase=all'));
     return state;
 }
+test('신청 목록은 실명과 한국시간 신청일·승인일을 별도 열에 표시한다', async ({page}) => {
+    await prepare(page, {approvedAt:'2026-11-21T15:05:00.000Z'});
+    const row = page.locator('#calculatorAdminListBody tr').first();
+    await expect(row.locator('td').first()).toContainText('가상 계산기 학생');
+    await expect(row.locator('[data-label="신청일"]')).toHaveText('2026. 11. 20.');
+    await expect(row.locator('[data-label="승인일"]')).toHaveText('2026. 11. 22.');
+    await expect(row).not.toContainText('2027.');
+});
+
 async function openDetail(page) {
     await expect(page.locator('#calculatorAdminListStatus')).toHaveAttribute('data-state', 'success');
     await page.getByRole('button', { name: '계산기 신청 상세', exact: true }).click();
@@ -221,7 +230,7 @@ async function assertLayout(page) {
         return failures;
     })).toEqual([]);
 }
-test('빈 목록과 연결 확인 필요 신청도 모바일 카드와 점검 정보를 정상 표시한다', async ({ page }) => {
+test('빈 목록과 연결 확인 필요 신청도 모바일 목록과 점검 정보를 정상 표시한다', async ({ page }) => {
     const state = await prepare(page, { emptyFirst: true, issueRows: [{ ...reference, productType: 'calculator', issueCode: 'DIRECTORY_CASE_MISSING', studentNameMask: '가* 학생', phoneMask: '010-****-0000' }] });
     await page.setViewportSize({ width: 320, height: 900 });
     await expect(page.locator('#calculatorAdminListStatus')).toContainText('확인 필요 1건');
@@ -292,15 +301,21 @@ test('미입금 보류는 알림톡 미리보기와 최종 확인을 거치고 �
     state.detail.holdNoticeResend = { available: true };
     await page.getByRole('button', { name: '계산기 정보 새로고침' }).click();
     await expect(resend).toBeVisible();
+    const variant = page.locator('#calculatorAdminFacts .consulting-notice-resend select');
+    await expect(variant).toHaveValue('standard');
+    await variant.selectOption('reminder');
     const confirmed = page.waitForEvent('dialog').then(dialog => {
         expect(dialog.message()).toContain('중복으로 받을 수 있습니다');
+        expect(dialog.message()).toContain('보류 재안내 문구');
         return dialog.accept();
     });
     await resend.click(); await confirmed;
     await expect(history.locator('li')).toHaveCount(2);
-    await expect(history).toContainText('보류 알림톡 재발송');
+    await expect(history).toContainText('보류 알림톡 재발송 · 재안내 문구');
     await expect(resend).toBeHidden();
-    expect(state.calls.filter(x => x.type === 'admin_hold_calculator_payment').at(-1).data).toMatchObject({ resend: true, expectedRevision: 1 });
+    expect(state.calls.filter(x => x.type === 'admin_hold_calculator_payment').at(-1).data).toMatchObject({
+        resend: true, noticeVariant: 'reminder', expectedRevision: 1
+    });
 });
 test('빈 첫 페이지에서도 계속 조회하고 필터·새로고침·뒤로가기를 복원한다', async ({ page }) => {
     const state = await prepare(page, { emptyFirst: true });
@@ -308,7 +323,7 @@ test('빈 첫 페이지에서도 계속 조회하고 필터·새로고침·뒤�
     await expect(page.locator('#calculatorAdminNext')).toBeEnabled(); await page.locator('#calculatorAdminNext').click();
     await openDetail(page); await page.reload(); await expect(page.locator('#calculatorAdminDetailContent')).toBeVisible();
     await page.getByRole('button', { name: '← 계산기 신청 목록', exact: true }).click();
-    await page.getByRole('button', { name: '기간 종료', exact: true }).click();
+    await page.getByRole('combobox', { name: '계산기 신청 상태' }).selectOption('expired');
     await expect(page).toHaveURL(/#calculator\?phase=expired$/);
     await expect(page.locator('#calculatorAdminListStatus')).toContainText('기간 종료');
     await page.goBack(); await expect(page.locator('#calculatorAdminListStatus')).toContainText('전체 신청');

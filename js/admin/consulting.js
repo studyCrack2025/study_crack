@@ -78,7 +78,8 @@ function createConsultingReviewNoticeHistory(notices, onResend) {
         const uncertain = notice.errorCode === 'NOTIFICATION_DELIVERY_UNCERTAIN';
         const failure = ['failed', 'dead_letter'].includes(notice.status);
         const retrying = notice.status === 'pending' && Boolean(notice.errorCode);
-        label.textContent = (notice.decision === 'hold' ? '보류' : '거절') + (notice.channel === 'kakao' ? ' 알림톡' : ' 문자') + (notice.resend === true ? ' 재발송' : '');
+        const resendLabel = notice.resend === true ? (notice.noticeVariant === 'reminder' ? ' 재발송 · 재안내 문구' : ' 재발송 · 기존 문구') : '';
+        label.textContent = (notice.decision === 'hold' ? '보류' : '거절') + (notice.channel === 'kakao' ? ' 알림톡' : ' 문자') + resendLabel;
         state.className = 'consulting-notice-status';
         state.dataset.state = uncertain || failure ? 'attention' : notice.status === 'sent' ? 'sent' : '';
         state.textContent = uncertain ? '결과 확인 필요' : retrying ? '재시도 대기' : Object.hasOwn(statuses, notice.status) ? statuses[notice.status] : '상태 확인 필요';
@@ -99,18 +100,33 @@ function createConsultingReviewNoticeHistory(notices, onResend) {
     }
     if (!onResend) return list;
     const content = document.createElement('div');
+    const actions = document.createElement('div');
+    actions.className = 'consulting-notice-resend';
+    const label = document.createElement('label');
+    label.textContent = '보류 알림톡 문구';
+    const select = document.createElement('select');
+    for (const [value, text] of [['standard', '기존 보류 안내'], ['reminder', '보류 재안내 문구']]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = text;
+        select.appendChild(option);
+    }
+    select.value = 'standard';
+    label.appendChild(select);
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'consulting-btn consulting-btn-secondary consulting-notice-resend';
+    button.className = 'consulting-btn consulting-btn-secondary';
     button.textContent = '보류 알림톡 재발송';
-    button.addEventListener('click', onResend);
-    content.append(list, button);
+    button.addEventListener('click', () => onResend(select.value));
+    actions.append(label, button);
+    content.append(list, actions);
     return content;
 }
 
 function formatConsultingHoldResendConfirmation(preview) {
     const duplicate = preview.mayHaveBeenDelivered ? '\n이전 안내가 이미 전달됐을 수 있어 중복으로 받을 수 있습니다.\n' : '';
-    return `보류 알림톡을 재발송할까요?\n\n알림톡 수신처 · ${preview.recipient}${duplicate}\n\n${preview.message}`;
+    const label = preview.noticeVariant === 'reminder' ? '보류 재안내 문구' : '기존 보류 안내';
+    return `보류 알림톡을 재발송할까요?\n\n문구 · ${label}\n알림톡 수신처 · ${preview.recipient}${duplicate}\n\n${preview.message}`;
 }
 
 function consultingHoldResendError(error) {

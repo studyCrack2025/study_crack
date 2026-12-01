@@ -132,7 +132,7 @@ function activateCalculatorAdmin(route) {
     const state = calculatorAdminState, phase = ADMIN_CALCULATOR_PHASES.includes(route.phase) ? route.phase : 'all';
     if (state.phase !== phase) { state.cursor = null; state.nextCursor = null; state.previous = []; }
     state.phase = phase;
-    document.querySelectorAll('[data-calculator-phase]').forEach(button => button.setAttribute('aria-current', button.dataset.calculatorPhase === phase ? 'page' : 'false'));
+    calculatorAdminNode('calculatorDirectoryFilter').value = phase;
     const notice = calculatorAdminNode('calculatorAdminOpeningNotice'); if (notice) notice.hidden = Date.now() >= Date.parse('2026-11-29T18:00:00+09:00');
     if (route.applicationId && route.sourceResponseId) return loadCalculatorAdminDetail({ applicationId: route.applicationId, sourceResponseId: route.sourceResponseId });
     return loadCalculatorAdminList();
@@ -147,6 +147,11 @@ function previousCalculatorAdminPage() {
     const state = calculatorAdminState;
     if (state.busy || !state.previous.length) return;
     state.cursor = state.previous.pop(); return loadCalculatorAdminList();
+}
+const calculatorListDateFormat = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Seoul' });
+function calculatorListDate(value) {
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) ? calculatorListDateFormat.format(timestamp) : '—';
 }
 async function loadCalculatorAdminList() {
     const state = calculatorAdminState;
@@ -167,17 +172,17 @@ async function loadCalculatorAdminList() {
         for (const item of data.items) {
             const row = document.createElement('tr'), person = createConsultingCell(''), name = document.createElement('strong'), contact = document.createElement('span');
             const personContent = document.createElement('div');
-            name.textContent = item.studentNameMask || '이름 확인 필요'; contact.textContent = item.phoneMask || '연락처 확인 필요'; personContent.append(name, contact); person.append(personContent);
+            name.textContent = item.studentName || item.studentNameMask || '이름 확인 필요'; contact.textContent = item.phoneMask || '연락처 확인 필요'; personContent.append(name, contact); person.append(personContent);
             const status = createConsultingCell(''), badge = document.createElement('span');
             badge.className = 'calculator-admin-badge'; badge.textContent = item.stateLabel + (item.readOnly && item.managementAvailable !== true ? ' · 조회 전용' : '');
             badge.dataset.phase = ADMIN_CALCULATOR_PHASES.includes(item.phase) ? item.phase : ''; status.append(badge);
-            row.append(person, status, createConsultingCell(item.nextAction + (item.inputSummary?.status === 'saved' ? ' · 자료 저장 ' + item.inputSummary.candidateCount + '개 후보' : '')), createConsultingCell(formatConsultingDate(item.accessEndsAt)));
+            row.append(person, status, createConsultingCell(item.nextAction + (item.inputSummary?.status === 'saved' ? ' · 자료 저장 ' + item.inputSummary.candidateCount + '개 후보' : '')), createConsultingCell(calculatorListDate(item.submittedAt || item.createdAt)), createConsultingCell(calculatorListDate(item.approvedAt)));
             const action = createConsultingCell(''), button = document.createElement('button');
             action.className = 'calculator-admin-row-action';
             button.type = 'button'; button.className = 'consulting-btn consulting-btn-primary'; button.textContent = '계산기 신청 상세';
             button.addEventListener('click', () => calculatorAdminNavigate({ applicationId: item.applicationId, sourceResponseId: item.sourceResponseId }));
             action.append(button); row.append(action);
-            [...row.children].forEach((cell, index) => { cell.dataset.label = ['이용자', '신청 상태', '다음 할 일', '이용 기간', '상세'][index]; });
+            [...row.children].forEach((cell, index) => { cell.dataset.label = ['이용자', '신청 상태', '다음 할 일', '신청일', '승인일', '상세'][index]; });
             body.append(row);
         }
         appendConsultingDirectoryIssues(body, issues);
@@ -187,7 +192,7 @@ async function loadCalculatorAdminList() {
         }
         if (!data.items.length && !issues.length) {
             const row = document.createElement('tr'), cell = createConsultingCell('이 페이지에 해당 상태의 계산기 신청이 없습니다. 다음 페이지가 있으면 계속 확인해주세요.');
-            cell.colSpan = 5; cell.className = 'empty-msg'; row.append(cell); body.append(row);
+            cell.colSpan = 6; cell.className = 'empty-msg'; row.append(cell); body.append(row);
         }
         calculatorAdminNode('calculatorAdminPage').textContent = (state.previous.length + 1) + '페이지 · ' + data.items.length + '명';
         calculatorAdminStatus('calculatorAdminListStatus', calculatorAdminPhaseLabels[state.phase] + ' · 현재 페이지 ' + data.items.length + '명'
@@ -232,7 +237,7 @@ function renderCalculatorAdminDetail(data) {
     ]));
     if (Array.isArray(data.reviewNotices) && data.reviewNotices.length) {
         appendConsultingRecord(facts, '신청 안내 이력', createConsultingReviewNoticeHistory(data.reviewNotices,
-            data.holdNoticeResend?.available === true ? () => reviewCalculatorAdminPayment(true) : null));
+            data.holdNoticeResend?.available === true ? noticeVariant => reviewCalculatorAdminPayment(noticeVariant) : null));
     }
     for (const card of facts.children) card.className = 'calculator-admin-card';
     for (const [field, id] of Object.entries({ studentName: 'calculatorAdminName', phone: 'calculatorAdminPhone', email: 'calculatorAdminEmail', payerName: 'calculatorAdminPayer' })) calculatorAdminNode(id).value = data.contact[field];
@@ -302,7 +307,8 @@ async function saveCalculatorAdminInput() {
     const input = Object.fromEntries(Object.entries({ studentName: 'calculatorAdminName', phone: 'calculatorAdminPhone', email: 'calculatorAdminEmail', payerName: 'calculatorAdminPayer' }).map(([field, id]) => [field, calculatorAdminNode(id).value]));
     return runCalculatorAdminMutation('admin_review_calculator_input', { idempotencyKey: state.keys.input, inputReviewConfirmed: true, input }, '신청 정보를 확인·저장했습니다. 입금 승인은 별도로 진행해주세요.');
 }
-async function reviewCalculatorAdminPayment(resend = false) {
+async function reviewCalculatorAdminPayment(noticeVariant) {
+    const resend = noticeVariant !== undefined;
     const state = calculatorAdminState, generation = state.generation;
     if (state.busy || state.detail?.calculator?.canReviewPayment !== true || !state.reference
         || resend && state.detail.holdNoticeResend?.available !== true) return;
@@ -311,14 +317,14 @@ async function reviewCalculatorAdminPayment(resend = false) {
     const reasonText = resend ? '' : calculatorAdminNode('calculatorAdminReason').value.trim();
     if (!['hold', 'reject'].includes(decision) || (!unpaid && !reasonText) || reasonText.length > 500) return calculatorAdminStatus('calculatorAdminDetailStatus', '기타 보류·거절은 사유가 필수이며, 메모는 500자 이내로 입력해주세요.', 'error');
     const data = { ...state.reference, expectedRevision: state.detail.application.revision, idempotencyKey: state.keys[resend ? 'resendhold' : decision],
-        ...(resend ? { resend: true } : { reasonCode: unpaid ? 'PAYMENT_NOT_FOUND' : 'OTHER', reasonText }), decision };
+        ...(resend ? { resend: true, noticeVariant } : { reasonCode: unpaid ? 'PAYMENT_NOT_FOUND' : 'OTHER', reasonText }), decision };
     state.busy = true; updateCalculatorAdminActions();
     try {
         const preview = await requestConsultingAdmin('admin_preview_calculator_review_notice', data);
         if (state !== calculatorAdminState || generation !== state.generation) return;
         if (preview?.applicationId !== data.applicationId || preview.revision !== data.expectedRevision || typeof preview.previewToken !== 'string' || typeof preview.willQueue !== 'boolean'
             || preview.willQueue && (typeof preview.message !== 'string' || preview.message.length > 2000)
-            || resend && (preview.resend !== true || !preview.willQueue || preview.channel !== 'kakao' || !preview.recipient)) throw new Error('안내를 확인할 수 없습니다.');
+            || resend && (preview.resend !== true || preview.noticeVariant !== noticeVariant || !preview.willQueue || preview.channel !== 'kakao' || !preview.recipient)) throw new Error('안내를 확인할 수 없습니다.');
         if (unpaid && preview.willQueue && preview.channel !== 'kakao') {
             return calculatorAdminStatus('calculatorAdminDetailStatus', '미입금 알림톡 설정을 확인해주세요.', 'error');
         }
