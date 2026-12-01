@@ -29,6 +29,14 @@ export function validateWrittenSelection(selected = {}) {
   return { valid: true, selectedSlots: entries.map(([slotId, priority]) => ({ slotId, priority: Number(priority) })) };
 }
 
+export function formatWrittenSessionStart(value) {
+  if (!value || Number.isNaN(Date.parse(value))) return '';
+  return new Intl.DateTimeFormat('ko-KR', {
+    timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'short',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).format(new Date(value));
+}
+
 export function formatWrittenSession(session) {
   if (!session?.startAt || !session?.endAt || !['booked', 'open'].includes(session.status)) return null;
   const start = new Date(session.startAt);

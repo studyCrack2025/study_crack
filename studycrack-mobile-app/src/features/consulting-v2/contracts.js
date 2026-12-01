@@ -35,6 +35,7 @@ export function parseHomeResponse(body) {
     ...calculatorData,
     ...(value.serviceHold === true ? { serviceHold: true } : {}),
     workflowState: value.workflowState,
+    ...(isIsoDate(value.writtenSessionStartAt) ? { writtenSessionStartAt: value.writtenSessionStartAt } : {}),
     ...(value.writtenChangePending === true ? { writtenChangePending: true } : {}),
     ...(value.writtenUnread === true ? { writtenUnread: true } : {}),
     nextAction: value.nextAction,

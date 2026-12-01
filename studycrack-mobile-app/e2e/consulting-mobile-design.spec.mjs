@@ -1316,14 +1316,18 @@ test('기존 모의평가 초안의 점수는 수능으로 복사하지 않고 �
 
 test('학생이 마이페이지에서 변경 제안을 수락하고 남은 시간으로 다시 변경을 요청한다', async ({ page }) => {
   const fixture = await prepare(page);
-  fixture.home = { ...homeFor(states.find(([state]) => state === 'WRITTEN_SESSION_BOOKED')), writtenChangePending: true };
   fixture.booking = {
     canRequestChange: true, changeRevision: 3,
     session: { status: 'booked', revision: 1, startAt: '2026-12-07T02:00:00.000Z', endAt: '2026-12-07T02:30:00.000Z' },
     change: { kind: 'admin', requestId: 'WCR_synthetic', revision: 3, offer: { startAt: '2026-12-08T02:00:00.000Z', endAt: '2026-12-08T02:30:00.000Z' } }
   };
+  fixture.home = { ...homeFor(states.find(([state]) => state === 'WRITTEN_SESSION_BOOKED')), writtenChangePending: true, writtenSessionStartAt: fixture.booking.session.startAt };
   await page.setViewportSize({ width: 320, height: 900 });
   await page.goto('/2027-jungsi-consulting/home');
+  const confirmedStart = page.locator('.consulting-v2-next time');
+  await expect(confirmedStart).toHaveText(/12월 7일.*11:00/);
+  await expect(confirmedStart).toHaveAttribute('datetime', fixture.booking.session.startAt);
+  await fits(page);
   await page.getByRole('link', { name: /새 상담 시간 제안이 도착했어요/ }).click();
   await expect(page.getByRole('heading', { name: '상담 일정 변경을 부탁드립니다' })).toBeVisible();
   await fits(page);
