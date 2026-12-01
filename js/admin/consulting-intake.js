@@ -155,21 +155,15 @@ function renderConsultingApplication(applicationId, data) {
     if (data.invitedAt) history.push(['초대 발급 시각', formatConsultingDate(data.invitedAt)]);
     appendConsultingRecord(summary, '접수 이력', createConsultingFacts(history));
     if (Array.isArray(data.reviewNotices) && data.reviewNotices.length) {
-        const states = { pending: '발송 예약', processing: '발송 요청 중', sent: '발송 접수 확인', superseded: '이전 상태 안내 생략', dead_letter: '실패 확인' };
-        appendConsultingRecord(summary, '신청 안내 이력', createConsultingFacts(data.reviewNotices.map(notice => [
-            `${notice.decision === 'hold' ? '보류' : '거절'} ${notice.channel === 'kakao' ? '알림톡' : '문자'}`,
-            [
-                notice.errorCode === 'NOTIFICATION_DELIVERY_UNCERTAIN' ? '발송 결과 확인 필요' : consultingOptionLabel(notice.status, states),
-                formatConsultingDate(notice.status === 'sent' ? notice.acceptedAt : notice.createdAt),
-                notice.status === 'dead_letter' ? notice.errorCode : ''
-            ].filter(Boolean).join(' · ')
-        ])));
+        appendConsultingRecord(summary, '신청 안내 이력', createConsultingReviewNoticeHistory(data.reviewNotices,
+            data.holdNoticeResend?.available === true ? noticeVariant => reviewConsultingPayment('hold', noticeVariant) : null));
     }
 
     currentConsultingApplication = data;
     currentConsultingMutationKeys = {
         payment: consultingRequestKey('payment'), correction: consultingRequestKey('correction'), hold: consultingRequestKey('hold'),
-        reject: consultingRequestKey('reject'), reissue: consultingRequestKey('reissue'), input: consultingRequestKey('input')
+        resendHold: consultingRequestKey('resendhold'), reject: consultingRequestKey('reject'),
+        reissue: consultingRequestKey('reissue'), input: consultingRequestKey('input')
     };
     renderConsultingInputReview(data);
     document.getElementById('consultingHoldReason').value = application.duplicateSuspected ? 'DUPLICATE_CANDIDATE' : 'PAYMENT_NOT_FOUND';
@@ -380,19 +374,21 @@ async function saveConsultingApplicationInput() {
     await runConsultingMutation('admin_review_application_input', { applicationId: application.applicationId, expectedRevision: application.revision, idempotencyKey: currentConsultingMutationKeys.input, inputReviewConfirmed: true, input }, '신청 정보 확인·저장 완료. 계좌 내역을 대조한 뒤 입금 승인을 진행하세요.');
 }
 
-async function reviewConsultingPayment(decision) {
+async function reviewConsultingPayment(decision, noticeVariant) {
+    const resend = noticeVariant !== undefined;
     const detail = currentConsultingApplication;
     const application = detail?.application;
-    if (consultingMutationBusy || !consultingPaymentIsEditable(application)) return;
+    if (consultingMutationBusy || !consultingPaymentIsEditable(application) || resend && detail.holdNoticeResend?.available !== true) return;
     const hold = decision === 'hold';
     const form = hold ? 'Hold' : 'Reject';
-    const reasonCode = document.getElementById(`consulting${form}Reason`).value;
-    const reasonText = document.getElementById(`consulting${form}Note`).value.trim();
+    const reasonCode = resend ? '' : document.getElementById(`consulting${form}Reason`).value;
+    const reasonText = resend ? '' : document.getElementById(`consulting${form}Note`).value.trim();
     if (reasonText.length > 500 || (reasonCode === 'OTHER' && !reasonText)) return setConsultingStatus('기타 사유는 필수이며, 메모는 500자 이내로 입력해주세요.', 'error');
     const sourceResponseId = detail.student?.sourceResponseId;
     if (!sourceResponseId) return setConsultingActionStatus('신청 목록에서 이 학생을 다시 선택해 주세요.', 'error');
     const data = { applicationId: application.applicationId, sourceResponseId, expectedRevision: application.revision,
-        idempotencyKey: currentConsultingMutationKeys[decision], reasonCode, reasonText };
+        idempotencyKey: currentConsultingMutationKeys[resend ? 'resendHold' : decision],
+        ...(resend ? { resend: true, noticeVariant } : { reasonCode, reasonText }) };
     const requestId = consultingApplicationRequest;
     setConsultingIntakeBusy(true);
     setConsultingActionStatus('학생에게 전달될 안내를 확인하고 있습니다.', 'loading');
@@ -400,9 +396,11 @@ async function reviewConsultingPayment(decision) {
     try {
         preview = await requestConsultingAdmin('admin_preview_application_review_notice', { ...data, decision });
         if (preview?.applicationId !== data.applicationId || preview.revision !== data.expectedRevision || typeof preview.previewToken !== 'string'
-            || typeof preview.willQueue !== 'boolean' || (preview.willQueue && typeof preview.message !== 'string')) throw new Error('안내 응답을 확인할 수 없습니다.');
+            || typeof preview.willQueue !== 'boolean' || (preview.willQueue && typeof preview.message !== 'string')
+            || resend && (preview.resend !== true || preview.noticeVariant !== noticeVariant || !preview.willQueue || preview.channel !== 'kakao' || !preview.recipient)) throw new Error('안내 응답을 확인할 수 없습니다.');
     } catch (error) {
-        if (requestId === consultingApplicationRequest) setConsultingActionStatus(error?.message || '안내 문구를 불러오지 못했습니다.', 'error');
+        if (requestId === consultingApplicationRequest) setConsultingActionStatus(
+            resend ? consultingHoldResendError(error) : error?.message || '안내 문구를 불러오지 못했습니다.', 'error');
         return;
     } finally {
         if (requestId === consultingApplicationRequest || !currentConsultingApplication) setConsultingIntakeBusy(false);
@@ -414,11 +412,12 @@ async function reviewConsultingPayment(decision) {
     }
     const title = hold ? '신청을 보류할까요?' : '신청을 거절할까요?';
     const channel = preview.channel === 'kakao' ? '알림톡' : '문자';
-    const message = preview.willQueue ? `${title}\n\n${channel} 수신처 · ${preview.recipient || '전화번호 확인 필요'}\n\n${preview.message}`
+    const message = resend ? formatConsultingHoldResendConfirmation(preview) : preview.willQueue ? `${title}\n\n${channel} 수신처 · ${preview.recipient || '전화번호 확인 필요'}\n\n${preview.message}`
         : `${title}\n\n이미 보류 중인 신청입니다. 기존 안내 이력을 확인할 수 있습니다.`;
     if (!confirm(message)) return;
     await runConsultingMutation(hold ? 'admin_hold_payment_review' : 'admin_reject_application', { ...data, previewToken: preview.previewToken }, result => {
         if (!result.notificationQueued) return '이미 보류 중인 신청입니다. 신청 안내 이력을 확인해 주세요.';
+        if (resend) return '보류 알림톡 재발송을 예약했습니다. 신청 안내 이력에서 발송 상태를 확인해 주세요.';
         return `${hold ? '보류 처리' : '신청 거절'} 완료. ${channel} 안내를 예약했습니다. 접수 상태는 신청 안내 이력에서 확인해 주세요.`;
     });
 }

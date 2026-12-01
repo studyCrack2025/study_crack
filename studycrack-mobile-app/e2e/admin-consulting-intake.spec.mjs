@@ -210,7 +210,7 @@ test('거절 메모는 펼쳐서 입력하고 최종 확인 뒤 선택한 신청
     expect(calls).toHaveLength(1);
     expect(calls[0].data).toMatchObject({ applicationId, expectedRevision: 0, reasonCode: 'OTHER', reasonText: '합성 테스트 신청 정리', previewToken: 'fixture-notice-preview' });
     await expect(page.locator('#consultingPaymentActions')).toBeHidden();
-    await expect(page.locator('#consultingDetailSummary')).toContainText('발송 예약');
+    await expect(page.locator('#consultingDetailSummary')).toContainText('발송 대기');
 });
 
 test('승인 중 모든 변경 버튼을 잠그고 완료 후 발송 예약 결과를 유지한다', async ({ page }) => {
