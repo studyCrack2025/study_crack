@@ -155,8 +155,8 @@ function renderConsultingApplication(applicationId, data) {
     if (data.invitedAt) history.push(['초대 발급 시각', formatConsultingDate(data.invitedAt)]);
     appendConsultingRecord(summary, '접수 이력', createConsultingFacts(history));
     if (Array.isArray(data.reviewNotices) && data.reviewNotices.length) {
-        appendConsultingRecord(summary, '신청 안내 이력', createConsultingReviewNoticeHistory(data.reviewNotices,
-            data.holdNoticeResend?.available === true ? noticeVariant => reviewConsultingPayment('hold', noticeVariant) : null));
+        appendConsultingRecord(summary, '신청 안내 이력', createConsultingReviewNoticeHistory(data,
+            noticeVariant => reviewConsultingPayment('hold', noticeVariant)));
     }
 
     currentConsultingApplication = data;

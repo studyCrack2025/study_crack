@@ -236,8 +236,8 @@ function renderCalculatorAdminDetail(data) {
         ['입금 확인', ({ pending: '대기', hold: '보류', input_review: '신청 정보 확인 필요', verified: '승인', rejected: '거절' })[application.paymentReviewStatus] || '확인 필요']
     ]));
     if (Array.isArray(data.reviewNotices) && data.reviewNotices.length) {
-        appendConsultingRecord(facts, '신청 안내 이력', createConsultingReviewNoticeHistory(data.reviewNotices,
-            data.holdNoticeResend?.available === true ? noticeVariant => reviewCalculatorAdminPayment(noticeVariant) : null));
+        appendConsultingRecord(facts, '신청 안내 이력', createConsultingReviewNoticeHistory(data,
+            noticeVariant => reviewCalculatorAdminPayment(noticeVariant)));
     }
     for (const card of facts.children) card.className = 'calculator-admin-card';
     for (const [field, id] of Object.entries({ studentName: 'calculatorAdminName', phone: 'calculatorAdminPhone', email: 'calculatorAdminEmail', payerName: 'calculatorAdminPayer' })) calculatorAdminNode(id).value = data.contact[field];

@@ -58,7 +58,8 @@ function appendConsultingRecord(container, title, content) {
     container.appendChild(section);
 }
 
-function createConsultingReviewNoticeHistory(notices, onResend) {
+function createConsultingReviewNoticeHistory(data, onResend) {
+    const { reviewNotices: notices, holdNoticeResend: resend } = data;
     const list = document.createElement('ol');
     list.className = 'consulting-notice-history';
     const statuses = { pending: '발송 대기', processing: '발송 중', sent: '발송 접수', failed: '발송 실패', dead_letter: '발송 실패', skipped: '발송 생략', superseded: '발송 생략' };
@@ -98,8 +99,18 @@ function createConsultingReviewNoticeHistory(notices, onResend) {
         }
         list.appendChild(row);
     }
-    if (!onResend) return list;
     const content = document.createElement('div');
+    content.appendChild(list);
+    if (resend?.available !== true) {
+        if (data.application?.applicationState !== 'PAYMENT_REVIEW' || !notices.some(notice => notice.decision === 'hold')) return list;
+        const hint = document.createElement('p');
+        hint.className = 'consulting-caption';
+        hint.textContent = resend === undefined ? '재발송 기능을 사용할 수 없습니다. 최신 서버 적용 상태를 확인해 주세요.'
+            : resend?.blockedReason === 'processing' ? '기존 알림톡이 처리 중입니다. 완료 후 새로고침하면 재발송할 수 있습니다.'
+                : '이 신청의 현재 상태에서는 보류 알림톡을 재발송할 수 없습니다.';
+        content.appendChild(hint);
+        return content;
+    }
     const actions = document.createElement('div');
     actions.className = 'consulting-notice-resend';
     const label = document.createElement('label');
@@ -119,7 +130,7 @@ function createConsultingReviewNoticeHistory(notices, onResend) {
     button.textContent = '보류 알림톡 재발송';
     button.addEventListener('click', () => onResend(select.value));
     actions.append(label, button);
-    content.append(list, actions);
+    content.appendChild(actions);
     return content;
 }
 
