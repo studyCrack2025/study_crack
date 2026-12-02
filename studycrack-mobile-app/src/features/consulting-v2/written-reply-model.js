@@ -44,6 +44,7 @@ export function writtenReplyUnavailableReason(session, connection) {
 export function validReplyAvailability(value) {
   return Boolean(value && ['ready', 'running', 'cooldown'].includes(value.reason)
     && (value.replyContractVersion === undefined || value.replyContractVersion === 2)
+    && (value.supportsPreviousContext === undefined || value.supportsPreviousContext === true && value.replyContractVersion === 2)
     && Number.isFinite(value.retryAfterMs) && value.retryAfterMs >= 0 && value.retryAfterMs <= 110000
     && (value.reply === null || validReplyJob(value.reply) && ['queued', 'running'].includes(value.reply.status)
       && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(value.reply.startMessageId || '') && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(value.reply.endMessageId || '')
@@ -77,6 +78,12 @@ export function validReplyJob(job, { range, jobId } = {}) {
       || range && (job.startMessageId !== range.start || job.endMessageId !== range.end)
       || job.replyContractVersion !== undefined && job.replyContractVersion !== 2
       || !['queued', 'running', 'succeeded', 'failed', 'cancelled', 'expired', 'stale'].includes(job.status)) return false;
+  if (job.previousContext !== undefined) {
+    const context = job.previousContext;
+    if (job.replyContractVersion !== 2 || !context || !['complete', 'partial', 'unavailable'].includes(context.coverage)
+        || !Number.isInteger(context.messageCount) || context.messageCount < 0 || context.messageCount > 18
+        || context.coverage === 'unavailable' && context.messageCount !== 0 || Object.keys(context).length !== 2) return false;
+  }
   if (job.status !== 'succeeded') return true;
   if ((job.replyContractVersion === 2) !== (job.evidence?.version === 'written-reply-evidence-v2')) return false;
   if (job.evidence !== undefined && !validReplyEvidence(job.evidence)) return false;

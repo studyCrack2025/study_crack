@@ -32,13 +32,14 @@ async function enter(page, s, { desktop = false } = {}) {
       let job = [...s.jobs.values()].findLast(row => row.caseId === data.caseId && row.expectedSessionId === data.expectedSessionId && ['queued', 'running'].includes(row.status));
       if (job && job.contextVersion !== (s.version || 'v1')) { job.status = 'stale'; job = null; }
       result = { reply: job || null, retryAfterMs: job ? 110000 : s.cooldownMs || 0, reason: job ? 'running' : s.cooldownMs ? 'cooldown' : 'ready',
-        ...(s.contractV2 ? { replyContractVersion: 2 } : {}) };
+        ...(s.contractV2 ? { replyContractVersion: 2 } : {}), ...(s.supportsPreviousContext ? { supportsPreviousContext: true } : {}) };
     }
     else if (type === 'counselor_create_written_reply') {
       if (s.busyOnce) { s.busyOnce = false; s.cooldownMs = 3000; return route.fulfill({ status: 429, json: { success: false, code: 'REPLY_BUSY' } }); }
       const jobId = `REPLY_${String(s.jobs.size + 1).padStart(64, 'a')}`;
       const job = { jobId, status: 'queued', caseId: data.caseId, expectedSessionId: data.expectedSessionId, contextVersion: s.version || 'v1', startMessageId: data.startMessageId, endMessageId: data.endMessageId, messageCount: s.messages.filter(row => row.messageId >= data.startMessageId && row.messageId <= data.endMessageId).length,
-        ...(data.replyContractVersion === 2 ? { replyContractVersion: 2 } : {}) };
+        ...(data.replyContractVersion === 2 ? { replyContractVersion: 2 } : {}),
+        ...(data.includePreviousContext ? { previousContext: { coverage: 'complete', messageCount: s.messages.filter(row => row.messageId < data.startMessageId).length } } : {}) };
       s.jobs.set(jobId, job); result = { reply: job };
     } else if (type === 'counselor_get_written_reply') {
       s.polls++;
@@ -315,8 +316,10 @@ test('검수 자료가 없으면 수치 없는 초안을 유지하고 근거 부
 test('후속 질문은 앞선 대화를 포함하고 수치 없는 모집 근거도 가져오기 전에 최신성을 확인한다', async ({ page }) => {
   const s = fixture(), sample = structuredClone(numericalReply);
   s.contractV2 = true;
+  s.supportsPreviousContext = true;
   s.messages[1].body = '합성대학교 합성캠퍼스 보건행정학과를 말씀하시는 건가요?';
   s.messages[2].body = '그 학과는 어때요?';
+  s.messages.unshift(message(0, 'student', '서울만 보고 싶어요.'));
   const catalog = { id: 'UNIT_SYNTHETIC_NOTICE', universityName: '합성대학교', campusName: '합성캠퍼스', unitName: '보건행정학과',
     admissionGroup: 'na', trackName: '수능 일반전형', reasonCode: 'FORMULA_REVIEW_PENDING', sourceIds: [sample.evidence.documents[0].sourceId] };
   s.numerical = { drafts: bodies.map((body, index) => ({ style: index ? 'empathic' : 'core', body, sourceRefs: ['S1', 'M03'] })), evidence: {
@@ -325,15 +328,23 @@ test('후속 질문은 앞선 대화를 포함하고 수치 없는 모집 근거
   await enter(page, s, { desktop: true });
   await panel(page).getByRole('button', { name: '최근 학생 질문 선택' }).click();
   await expect(panel(page)).toContainText('선택한 대화 3개');
+  const include = panel(page).getByRole('checkbox', { name: '앞 대화도 참고' });
+  await expect(include).toBeChecked();
   await generate(page);
   const first = panel(page).locator('.consulting-reply-card').first(), evidence = first.locator('.consulting-reply-evidence');
   await expect(first.getByRole('heading', { name: '핵심 전달형' })).toBeVisible();
-  expect(s.calls.find(call => call.type === 'counselor_create_written_reply').data).toMatchObject({ replyContractVersion: 2,
-    startMessageId: s.messages[0].messageId, endMessageId: s.messages[2].messageId });
+  expect(s.calls.find(call => call.type === 'counselor_create_written_reply').data).toMatchObject({ replyContractVersion: 2, includePreviousContext: true,
+    startMessageId: s.messages[1].messageId, endMessageId: s.messages[3].messageId });
+  await expect(panel(page)).toContainText('앞 대화 1개 참고');
   await evidence.locator(':scope > summary').click();
   await expect(evidence).toContainText('보건행정학과');
   await expect(evidence).toContainText('환산식 검수 중');
   await expect(evidence).toContainText('모집 정보 출처');
+  await include.uncheck();
+  await panel(page).getByRole('button', { name: '다시 추천받기' }).click();
+  await expect(first.getByRole('heading', { name: '핵심 전달형' })).toBeVisible();
+  expect(s.calls.filter(call => call.type === 'counselor_create_written_reply').at(-1).data.includePreviousContext).toBeUndefined();
+  await expect(panel(page).getByText('앞 대화 1개 참고', { exact: true })).toHaveCount(0);
   const polls = s.polls;
   s.terminal = 'stale';
   await first.getByRole('button', { name: '이 답변을 입력창으로' }).click();

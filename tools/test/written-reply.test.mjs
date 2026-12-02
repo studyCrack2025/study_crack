@@ -76,6 +76,16 @@ test('active response validation accepts bounded waits and real message ranges, 
   assert.match(replyFailureMessage('REPLY_SECRET_UNAVAILABLE'), /접근 권한/);
   assert.ok(!replyFailureMessage('private provider response').includes('private provider response'));
 });
+test('previous context negotiation and job summaries accept only the public v2 shape', () => {
+  const availability = { reply: null, retryAfterMs: 0, reason: 'ready', replyContractVersion: 2 };
+  assert.equal(validReplyAvailability({ ...availability, supportsPreviousContext: true }), true);
+  assert.equal(validReplyAvailability({ ...availability, replyContractVersion: undefined, supportsPreviousContext: true }), false);
+  const job = { jobId: `REPLY_${'a'.repeat(64)}`, status: 'queued', replyContractVersion: 2 };
+  assert.equal(validReplyJob(job), true);
+  assert.equal(validReplyJob({ ...job, previousContext: { coverage: 'partial', messageCount: 4 } }), true);
+  for (const previousContext of [{ coverage: 'unavailable', messageCount: 1 }, { coverage: 'complete', messageCount: 19 },
+    { coverage: 'complete', messageCount: 1, turns: [{ text: 'private' }] }]) assert.equal(validReplyJob({ ...job, previousContext }), false);
+});
 test('typed evidence binds visible units and original source roles while old completed replies stay compatible', () => {
   const sample = JSON.parse(readFileSync(new URL('../../studycrack-mobile-app/e2e/fixtures/written-reply-evidence.json', import.meta.url)));
   const job = { jobId: 'REPLY_' + 'a'.repeat(64), status: 'succeeded', ...sample };
