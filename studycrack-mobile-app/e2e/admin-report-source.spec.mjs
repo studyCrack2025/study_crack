@@ -139,6 +139,9 @@ async function prepare(page, options = {}) {
                 data = { caseId, status: 'completed', summaryRevision: state.ws.currentSummaryRevision, surveyDigest: state.ws.surveyDigest,
                     jobId: 'REPORT_CONTENT_CONSULTATION_DRAFT', optionalQuestionIds: state.ws.optionalQuestionIds,
                     result: { conclusion: '통학을 우선합니다.', requiredConditions: '통학 90분 이내', openIssues: [],
+                        decisionDetails: { flexibleConditions: { text: '계열은 관련 전공까지 검토합니다.', refs: ['NOTE'] },
+                            rationale: { text: '전공보다 통학 조건이 우선입니다.', refs: ['NOTE'] },
+                            furtherChecks: { text: '모집요강에서 계열별 지원 조건을 확인합니다.', refs: ['NOTE'] } },
                         questions: [{ id: 'Q_synthetic', status: 'answered', answer: '한 군은 안정 지원을 봅니다.' },
                             { id: 'Q_open', status: 'open', answer: '기숙사 조건을 확인해야 합니다.' }],
                         evidence: [{ id: 'NOTE', role: 'note', excerpt: '' }] } };
@@ -756,6 +759,8 @@ test('서면상담 초안은 답변과 미해결 질문을 채우고 참고 주�
     await expect(page.locator('[data-question-id="Q_optional"]')).toBeHidden();
     await page.getByRole('button', { name: '상담 기록에서 초안 만들기' }).click();
     await expect(page.locator('#consultingReportDraftPreview')).toContainText('통학을 우선합니다.');
+    await expect(page.locator('#consultingReportDraftPreview')).toContainText('상담 판단 근거 · 전공보다 통학 조건이 우선입니다.');
+    await page.getByLabel('조정할 수 있는 조건').fill('상담사가 확인한 조건 우선');
     await page.getByRole('button', { name: '초안을 상담 정리에 반영' }).click();
     await expect(page.getByLabel('상담 결론', { exact: true })).toHaveValue('통학을 우선합니다.');
     await expect(page.getByLabel('미해결 질문 여부')).toHaveValue('open');
@@ -765,6 +770,8 @@ test('서면상담 초안은 답변과 미해결 질문을 채우고 참고 주�
     const saved = await page.evaluate(() => window.__reportSource.calls.find(call => call.type === 'admin_save_report_consultation_summary').data);
     expect(saved.consultationDraftJobId).toBe('REPORT_CONTENT_CONSULTATION_DRAFT');
     expect(saved.summary.questions).toContainEqual({ id: 'Q_optional', status: 'omitted', answer: '' });
+    expect(saved.summary).toMatchObject({ flexibleConditions: '상담사가 확인한 조건 우선', rationale: '전공보다 통학 조건이 우선입니다.',
+        furtherChecks: '모집요강에서 계열별 지원 조건을 확인합니다.' });
 });
 
 test('플랜 재추천은 본문을 생성하지 않고 확정 버튼만 최신 플랜으로 본문을 요청한다', async ({ page }) => {

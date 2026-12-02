@@ -1,6 +1,16 @@
 import React from 'react';
 import { assessmentLabel, catalogReason, evidenceBand, evidenceGroup, evidenceUrl, passLineLabel, registeredLineLabel, signedScore, unitEvidenceSources, validReplyEvidence } from '../written-reply-evidence.js';
 
+const questionNames = {
+  admission_comparison: '지원 가능성', major_alternatives: '다른 학과', application_portfolio: '지원 조합', academic_transfer: '전과·복수전공',
+  curriculum_change: '수능 개편', admission_policy: '모집 안내', commute: '통학', general: '상담 질문'
+};
+const questionNotes = {
+  partial: '일부 근거만 확인했어요.', search_incomplete: '요청 범위의 검색이 끝나지 않았어요.',
+  score_confirmation_required: '정정한 성적과 성적표를 대조해야 해요.', source_unavailable: '요청한 내용의 근거를 확인하지 못했어요.',
+  outside_requested_scope: '말씀하신 지원 조건 안에서 비교할 근거를 찾지 못했어요.'
+};
+
 function EvidenceSource({ doc }) {
   const url = evidenceUrl(doc.url);
   return <li><strong>{doc.title}</strong><span>{doc.roles.join(' · ')}{doc.page ? ' · ' + doc.page + '쪽' : ''}</span>
@@ -9,22 +19,14 @@ function EvidenceSource({ doc }) {
   </li>;
 }
 
-export function WrittenReplyEvidence({ evidence, style }) {
-  if (!evidence) return <small>이전 추천에는 상세 근거가 저장되지 않았어요. 새로 추천하면 확인할 수 있어요.</small>;
-  if (!validReplyEvidence(evidence)) return <p role="status">수치 근거를 확인하지 못했습니다. 새로 추천해주세요.</p>;
-  const use = evidence.uses.find(use => use.style === style), { claims } = use;
-  const catalog = use.catalogMatchIds?.map(id => evidence.catalogMatches.find(row => row.id === id)) ?? [];
-  const official = evidence.officialEvidence ?? [];
-  const basis = { official_reviewed: '검수 성적 기준', historical_reference: '2026학년도 수능 참고 성적 기준', student_reported: '학생 입력 성적 기준', unavailable: '성적 근거 확인 필요' }[evidence.scoreBasis];
-  return <details className="consulting-reply-evidence"><summary>이 답변의 수치·출처 보기 <span>{official.length ? `${claims.length + catalog.length + official.length}개 근거` : `${claims.length + catalog.length}개 학과`}</span></summary>
-    <p>추천 생성 당시의 자료입니다. {claims.length ? basis : ''}</p>
-    {evidence.searchIncomplete && <p>선택 범위에 아직 확인하지 못한 모집단위가 있어요.</p>}
+function EvidenceRows({ evidence, claims, catalog, official, emptyText }) {
+  return <>
     {official.map((row, index) => <article key={`${row.year}-${row.topic}-${row.target}-${index}`} className="consulting-reply-unit">
       <h4>{row.target}</h4><p>{row.text}</p>
       {row.sourceIds.length > 0 && <><h5>공식 자료 출처</h5><ol>{evidence.documents.filter(doc => row.sourceIds.includes(doc.sourceId))
         .map(doc => <EvidenceSource key={doc.sourceId} doc={{ ...doc, roles: ['공식 자료'] }} />)}</ol></>}
     </article>)}
-    {!claims.length && !catalog.length && !official.length ? <p>이 초안에는 대학·학과별 수치를 사용하지 않았습니다.</p> : claims.map(claim => {
+    {!claims.length && !catalog.length && !official.length && emptyText ? <p>{emptyText}</p> : claims.map(claim => {
       const unit = evidence.units.find(row => row.admissionUnitId === claim.admissionUnitId), lines = claim.kind === 'cut_comparison' ? unit.referenceLines : null;
       return <article key={unit.admissionUnitId} className="consulting-reply-unit"><h4>{unit.universityName}</h4><p>{unit.campusName} · {unit.admissionUnitName}</p><small>{unit.admissionYear}학년도 · {evidenceGroup(unit.admissionGroup)}{unit.admissionTrackName ? ' · ' + unit.admissionTrackName : ''}{unit.assessment ? ' · ' + assessmentLabel(unit.assessment) : ''}</small>
         <dl><div><dt>{unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd>{unit.convertedScore}점 {unit.maximumScore !== null && <small>/ {unit.maximumScore}점</small>}</dd></div>
@@ -42,6 +44,31 @@ export function WrittenReplyEvidence({ evidence, style }) {
       <small>{evidenceGroup(row.admissionGroup)} · {row.trackName}</small><p>{catalogReason(row.reasonCode)}</p>
       <h5>모집 정보 출처</h5><ol>{evidence.documents.filter(doc => row.sourceIds.includes(doc.sourceId)).map(doc => <EvidenceSource key={doc.sourceId} doc={{ ...doc, roles: ['모집 정보'] }} />)}</ol>
     </article>)}
+  </>;
+}
+
+export function WrittenReplyEvidence({ evidence, style }) {
+  if (!evidence) return <small>이전 추천에는 상세 근거가 저장되지 않았어요. 새로 추천하면 확인할 수 있어요.</small>;
+  if (!validReplyEvidence(evidence)) return <p role="status">수치 근거를 확인하지 못했습니다. 새로 추천해주세요.</p>;
+  const use = evidence.uses.find(use => use.style === style), { claims } = use;
+  const catalog = use.catalogMatchIds?.map(id => evidence.catalogMatches.find(row => row.id === id)) ?? [];
+  const official = evidence.officialEvidence ?? [];
+  const basis = { official_reviewed: '검수 성적 기준', historical_reference: '2026학년도 수능 참고 성적 기준', student_reported: '학생 입력 성적 기준', unavailable: '성적 근거 확인 필요' }[evidence.scoreBasis];
+  const cover = evidence.questions;
+  const counts = cover ? ['공식 근거 ' + official.filter(row => row.sourceIds.length).length + '건', claims.length ? '컷 비교 ' + claims.length + '건' : ''].filter(Boolean).join(' · ')
+    : official.length ? `${claims.length + catalog.length + official.length}개 근거` : `${claims.length + catalog.length}개 학과`;
+  return <details className="consulting-reply-evidence"><summary>이 답변의 수치·출처 보기 <span>{counts}</span></summary>
+    <p>추천 생성 당시의 자료입니다. {claims.length ? basis : ''}</p>
+    {evidence.searchIncomplete && <p>선택 범위에 아직 확인하지 못한 모집단위가 있어요.</p>}
+    {cover ? cover.map(({ id, kind, status, conditions, review, unitIds, catalogMatchIds, officialIndexes }) => <section key={id} className="consulting-reply-unit">
+      <h4>질문 {id.slice(1)} · {questionNames[kind]}</h4>
+      {conditions.length > 0 && <p>적용한 조건 · {conditions.join(' / ')}</p>}
+      {questionNotes[status] && <p>{questionNotes[status]}</p>}
+      {review && <p>{review === 'partial_draft' ? '한 가지 답변의 문장을 검토해 주세요.' : '이 질문의 답변 문장을 검토해 주세요.'}</p>}
+      <EvidenceRows evidence={evidence} claims={claims.filter(row => unitIds.includes(row.admissionUnitId))}
+        catalog={catalog.filter(row => catalogMatchIds.includes(row.id))} official={officialIndexes.map(index => official[index])}
+        emptyText={status === 'context_only' ? '선택한 대화와 상담 조건을 바탕으로 정리했어요.' : null} />
+    </section>) : <EvidenceRows evidence={evidence} claims={claims} catalog={catalog} official={official} emptyText="이 초안에는 대학·학과별 수치를 사용하지 않았습니다." />}
     {evidence.release ? <details className="consulting-reply-evidence-version"><summary>사용한 자료 버전</summary><small>{evidence.release.releaseId}<br />환산식 {evidence.release.formulaVersion} · 응시 조건 {evidence.release.eligibilityRuleVersion}<br />{evidence.release.contentDigest}</small></details> : null}
   </details>;
 }

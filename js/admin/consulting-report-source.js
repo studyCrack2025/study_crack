@@ -108,6 +108,7 @@ function renderReportSourceQuestions(data, content) {
 }
 
 function reportDraftStatus(text, state = '') { consultingWorkspaceStatus('consultingReportDraftStatus', text, state); }
+const reportDraftDetailLabels = { flexibleConditions: '조정 가능한 조건', rationale: '상담 판단 근거', furtherChecks: '후속 확인 항목' };
 
 function resetConsultingReportDraft() {
     clearTimeout(consultingReportDraftTimer);
@@ -125,6 +126,10 @@ function renderConsultingReportDraft(draft) {
     root.replaceChildren();
     if (result.conclusion) root.append(reportSourceElement('p', '상담 결론 · ' + result.conclusion));
     if (result.requiredConditions) root.append(reportSourceElement('p', '필수 조건 · ' + result.requiredConditions));
+    for (const [field, label] of Object.entries(reportDraftDetailLabels)) {
+        const text = result.decisionDetails?.[field]?.text;
+        if (text) root.append(reportSourceElement('p', `${label} · ${text}`));
+    }
     for (const item of result.questions) {
         if (item.status === 'omitted') continue;
         const question = source.questions.find(row => row.id === item.id);
@@ -210,6 +215,10 @@ function applyConsultingReportDraft() {
         requiredConditions: draft.result.requiredConditions,
         unresolvedDetail: unresolved.join('\n').slice(0, 2500)
     };
+    for (const field of Object.keys(reportDraftDetailLabels)) {
+        const proposal = draft.result.decisionDetails?.[field]?.text;
+        if (proposal) added[field] = proposal;
+    }
     for (const [key, value] of Object.entries(added)) if (!form.elements[key].value.trim()) form.elements[key].value = value;
     if (unresolved.length) form.elements.unresolvedStatus.value = 'open';
     else if (form.elements.unresolvedStatus.value === 'unconfirmed') form.elements.unresolvedStatus.value = 'none';

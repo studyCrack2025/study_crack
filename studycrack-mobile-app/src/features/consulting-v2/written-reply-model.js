@@ -44,6 +44,7 @@ export function writtenReplyUnavailableReason(session, connection) {
 export function validReplyAvailability(value) {
   return Boolean(value && ['ready', 'running', 'cooldown'].includes(value.reason)
     && (value.replyContractVersion === undefined || value.replyContractVersion === 2)
+    && (value.replyDraftPolicyVersion === undefined || value.replyDraftPolicyVersion === 3 && value.replyContractVersion === 2)
     && (value.supportsPreviousContext === undefined || value.supportsPreviousContext === true && value.replyContractVersion === 2)
     && Number.isFinite(value.retryAfterMs) && value.retryAfterMs >= 0 && value.retryAfterMs <= 110000
     && (value.reply === null || validReplyJob(value.reply) && ['queued', 'running'].includes(value.reply.status)
