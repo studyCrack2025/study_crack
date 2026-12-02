@@ -24,7 +24,7 @@ const formatted = formatCalculatorScore;
 export default function CalculatorResult({ result, current, selectedId, onSelect, exactSelection = false, actions, offerInDetails = false }) {
   if (!result) return <small>환산점수 조회 후 자료 상태를 확인할 수 있습니다.</small>;
   const notice = current && calculatorSelectionNotice(result);
-  const { referenceComparison: reference, previewCutoff, possibility, selected, status } = result;
+  const { referenceComparison: reference, previewCutoff, externalCutoff, possibility, selected, status } = result;
   const formal = status === 'available' && !previewCutoff;
   const hasReference = reference?.convertedScore != null;
   const offer = exactSelection && calculatorOfferLine(possibility);
@@ -38,7 +38,7 @@ export default function CalculatorResult({ result, current, selectedId, onSelect
       : <p className="jcalc-result-message">입력 조건이 바뀌었습니다. 환산점수를 다시 조회해주세요.</p>}
     {current && !exactSelection && <CalculatorForecast result={result} />}
     {current && (formal ? <>
-      <CalculatorCutoffLines reference={reference} possibility={possibility} score={result.convertedScore} compact={exactSelection} offerInDetails={offerInDetails} />
+      <CalculatorCutoffLines reference={reference} possibility={possibility} externalCutoff={externalCutoff} score={result.convertedScore} compact={exactSelection} offerInDetails={offerInDetails} />
       <CalculatorCautions actions={actions}>
         {exactSelection && <p className="jcalc-forecast-note">{maximumNote}</p>}
         {exactSelection && calculatorCardScoreComparison(result.convertedScore, possibility) && <p className="jcalc-forecast-note">{CARD_SCORE_COMPARISON_NOTE}</p>}
@@ -51,8 +51,8 @@ export default function CalculatorResult({ result, current, selectedId, onSelect
           {reference.recordId && <p className="jcalc-forecast-note">자료 출처 · {reference.recordId}<br />{reference.sourceIds.join(' · ')}</p>}
         </> : <><p className="jcalc-forecast-note">아래는 별도 산식의 참고 자료입니다. 위 환산점수와 다른 점수 척도일 수 있습니다.</p><CalculatorReference reference={reference} showCutoffs={false} /></>)}
       </CalculatorCautions>
-    </> : !notice || hasReference
-      ? <CalculatorReference reference={reference} previewCutoff={previewCutoff} showCutoffs={!notice} compact={exactSelection} actions={actions} offerInDetails={offerInDetails} />
+    </> : !notice || hasReference || externalCutoff
+      ? <CalculatorReference reference={reference} previewCutoff={previewCutoff} externalCutoff={externalCutoff} showCutoffs={!notice || Boolean(externalCutoff)} compact={exactSelection} actions={actions} offerInDetails={offerInDetails} />
       : <CalculatorCautions actions={actions} />)}
   </div>;
 }

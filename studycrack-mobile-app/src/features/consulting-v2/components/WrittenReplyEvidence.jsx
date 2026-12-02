@@ -14,11 +14,17 @@ export function WrittenReplyEvidence({ evidence, style }) {
   if (!validReplyEvidence(evidence)) return <p role="status">수치 근거를 확인하지 못했습니다. 새로 추천해주세요.</p>;
   const use = evidence.uses.find(use => use.style === style), { claims } = use;
   const catalog = use.catalogMatchIds?.map(id => evidence.catalogMatches.find(row => row.id === id)) ?? [];
+  const official = evidence.officialEvidence ?? [];
   const basis = { official_reviewed: '검수 성적 기준', historical_reference: '2026학년도 수능 참고 성적 기준', student_reported: '학생 입력 성적 기준', unavailable: '성적 근거 확인 필요' }[evidence.scoreBasis];
-  return <details className="consulting-reply-evidence"><summary>이 답변의 수치·출처 보기 <span>{claims.length + catalog.length}개 학과</span></summary>
-    <p>추천 생성 당시의 자료입니다. {basis}</p>
+  return <details className="consulting-reply-evidence"><summary>이 답변의 수치·출처 보기 <span>{official.length ? `${claims.length + catalog.length + official.length}개 근거` : `${claims.length + catalog.length}개 학과`}</span></summary>
+    <p>추천 생성 당시의 자료입니다. {claims.length ? basis : ''}</p>
     {evidence.searchIncomplete && <p>선택 범위에 아직 확인하지 못한 모집단위가 있어요.</p>}
-    {!claims.length && !catalog.length ? <p>이 초안에는 대학·학과별 수치를 사용하지 않았습니다.</p> : claims.map(claim => {
+    {official.map((row, index) => <article key={`${row.year}-${row.topic}-${row.target}-${index}`} className="consulting-reply-unit">
+      <h4>{row.target}</h4><p>{row.text}</p>
+      {row.sourceIds.length > 0 && <><h5>공식 자료 출처</h5><ol>{evidence.documents.filter(doc => row.sourceIds.includes(doc.sourceId))
+        .map(doc => <EvidenceSource key={doc.sourceId} doc={{ ...doc, roles: ['공식 자료'] }} />)}</ol></>}
+    </article>)}
+    {!claims.length && !catalog.length && !official.length ? <p>이 초안에는 대학·학과별 수치를 사용하지 않았습니다.</p> : claims.map(claim => {
       const unit = evidence.units.find(row => row.admissionUnitId === claim.admissionUnitId), lines = claim.kind === 'cut_comparison' ? unit.referenceLines : null;
       return <article key={unit.admissionUnitId} className="consulting-reply-unit"><h4>{unit.universityName}</h4><p>{unit.campusName} · {unit.admissionUnitName}</p><small>{unit.admissionYear}학년도 · {evidenceGroup(unit.admissionGroup)}{unit.admissionTrackName ? ' · ' + unit.admissionTrackName : ''}{unit.assessment ? ' · ' + assessmentLabel(unit.assessment) : ''}</small>
         <dl><div><dt>{unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd>{unit.convertedScore}점 {unit.maximumScore !== null && <small>/ {unit.maximumScore}점</small>}</dd></div>

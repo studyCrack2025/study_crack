@@ -34,6 +34,14 @@ export function validReplyEvidence(value) {
       || doc.page !== null && (!Number.isInteger(doc.page) || doc.page < 1 || doc.page > 10000)
       || doc.admissionYear !== null && (!Number.isInteger(doc.admissionYear) || doc.admissionYear < 2000 || doc.admissionYear > 2027))) return false;
   const sources = rows => Array.isArray(rows) && rows.length > 0 && rows.length <= 12 && rows.every(id => docs.has(id));
+  const official = value.officialEvidence;
+  if (official !== undefined && (!v2 || !Array.isArray(official) || official.length < 1 || official.length > 4 || official.some(row =>
+    !row || !['scoring', 'history', 'schedule', 'policy'].includes(row.topic)
+    || typeof row.target !== 'string' || row.target.length > 160 || !row.target.length || /[<>\u0000-\u001f\u007f]/.test(row.target)
+    || !Number.isInteger(row.year) || row.year < 2000 || row.year > 2099 || !['verified', 'partial', 'unavailable'].includes(row.status)
+    || typeof row.text !== 'string' || !row.text.length || row.text.length > 360 || /[<>\u0000-\u001f\u007f]/.test(row.text)
+    || (row.status === 'unavailable' ? !Array.isArray(row.sourceIds) || row.sourceIds.length !== 0 : !sources(row.sourceIds))
+  ))) return false;
   const catalog = new Set();
   if (v2 && (typeof value.searchIncomplete !== 'boolean' || !Array.isArray(value.catalogMatches) || value.catalogMatches.length > 4 || value.catalogMatches.some(row => {
     if (!row || !/^UNIT_[A-Z0-9_-]{3,72}$/.test(row.id) || catalog.has(row.id) || ![row.universityName, row.campusName, row.unitName, row.trackName].every(name)

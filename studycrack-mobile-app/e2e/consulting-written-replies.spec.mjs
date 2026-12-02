@@ -342,3 +342,23 @@ test('후속 질문은 앞선 대화를 포함하고 수치 없는 모집 근거
   expect(s.polls).toBeGreaterThan(polls);
   expect(sent(s)).toHaveLength(0);
 });
+
+test('성적 비교가 없는 질문도 공식 자료의 값과 원문을 상세에서 확인한다', async ({ page }) => {
+  const s = fixture(), sample = structuredClone(numericalReply);
+  s.contractV2 = true;
+  const doc = sample.evidence.documents[0];
+  s.numerical = { drafts: bodies.map((body, index) => ({ style: index ? 'empathic' : 'core', body, sourceRefs: ['S1', 'M03'] })), evidence: {
+    ...sample.evidence, version: 'written-reply-evidence-v2', units: [], searchIncomplete: false, catalogMatches: [], documents: [doc],
+    officialEvidence: [{ topic: 'history', target: '합성대학교 보건행정학과', year: 2027, status: 'verified',
+      text: '2027학년도 모집인원은 14명이에요.', sourceIds: [doc.sourceId] }],
+    uses: ['core', 'empathic'].map(style => ({ style, claims: [], catalogMatchIds: [] })) } };
+  await enter(page, s, { desktop: true });
+  await panel(page).getByRole('button', { name: '최근 학생 질문 선택' }).click();
+  await generate(page);
+  const evidence = panel(page).locator('.consulting-reply-evidence').first();
+  await evidence.locator(':scope > summary').click();
+  await expect(evidence).toContainText('모집인원은 14명');
+  await expect(evidence).toContainText('공식 자료 출처');
+  await expect(evidence.getByRole('link')).toHaveAttribute('href', doc.url);
+  expect(sent(s)).toHaveLength(0);
+});

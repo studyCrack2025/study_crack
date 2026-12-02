@@ -6,7 +6,8 @@ export function formatCalculatorScore(value) {
   const decimal = index < 0 ? '0'.repeat(-index) + digits : digits.slice(index);
   return Number(integer).toLocaleString('ko-KR') + '.' + decimal.padEnd(2, '0').slice(0, 2);
 }
-export const referenceScoreLabel = reference => reference.legacyScore ? '기존 산식 환산점수' : '예상 환산점수';
+export const referenceScoreLabel = reference => reference.scoreScope === 'csat_component' ? '수능 반영점수'
+  : reference.legacyScore ? '기존 산식 환산점수' : '예상 환산점수';
 
 const isScore = value => Number.isFinite(value) && value >= 0;
 const displayedCutoffs = possibility => ['available', 'reference_only'].includes(possibility?.status) ? possibility.cutoffs : null;
@@ -26,10 +27,27 @@ export function calculatorOfferLine(possibility) {
   } : null;
 }
 
-export function calculatorCutoffLines(reference, possibility, { showOffer = true } = {}) {
+export const EXTERNAL_CUTOFF_LABEL = '외부 CSV 추정 합격 컷';
+const cutoffGroups = { ga: '가군', na: '나군', da: '다군' };
+
+export function externalCutoffNote(cutoff) {
+  if (cutoff.match === 'shared_unit') return '세부 종목은 같은 학과의 외부 합산 추정치를 참고합니다.';
+  if (cutoff.match === 'different_group') return `외부 CSV의 ${cutoffGroups[cutoff.sourceGroup]} 점수입니다. 현재 모집군에서는 참고용으로 표시합니다.`;
+  if (cutoff.scale === 'source') return '외부 CSV의 원래 점수입니다. 내 점수와 비교하려면 환산 기준 확인이 필요합니다.';
+  return cutoff.pass === cutoff.sourcePass ? '외부 CSV에서 추정한 합격 컷입니다.'
+    : `외부 CSV ${formatCalculatorScore(cutoff.sourcePass)}점을 계산기 척도로 환산한 추정 컷입니다.`;
+}
+
+export function calculatorCutoffLines(reference, possibility, { showOffer = true, externalCutoff } = {}) {
   const [pass, registered] = comparableCutoffs(possibility);
-  const lines = [{ label: '예상 합격 컷', value: pass !== null ? `${formatCalculatorScore(pass)}점` : '산출 보류' }];
-  if (registered !== null) lines.push({ label: possibility.modeled ? '예상 최종등록자 70% 컷' : '70% 참고선', value: `${formatCalculatorScore(registered)}점` });
+  const prior = possibility?.historicalGuideComparison;
+  const lines = [pass === null && externalCutoff
+    ? { label: EXTERNAL_CUTOFF_LABEL, value: `약 ${formatCalculatorScore(externalCutoff.pass)}점` }
+    : { label: prior ? '과거 입결 기준 합격 참고선' : '예상 합격 컷', value: pass !== null ? `${formatCalculatorScore(pass)}점` : '산출 보류' }];
+  if (registered !== null) {
+    const label = prior ? `${possibility.sourceYear}학년도 최종등록자 70% 컷` : possibility.modeled ? '예상 최종등록자 70% 컷' : '70% 참고선';
+    lines.push({ label, value: `${formatCalculatorScore(registered)}점` });
+  }
   const offer = showOffer && calculatorOfferLine(possibility);
   if (offer) lines.push(offer);
   if (reference?.historical70) {
@@ -40,6 +58,7 @@ export function calculatorCutoffLines(reference, possibility, { showOffer = true
 }
 
 export function referenceCaution(reference) {
+  if (reference?.scoreScope === 'csat_component') return '대학의 수능 반영분입니다. 학생부·면접 등은 전형에 따라 별도로 반영됩니다.';
   return reference?.legacyScore ? '기존 산식으로 계산한 참고 점수입니다. 적용 연도를 확인 중입니다.'
     : '예상 합격 컷과 지원 단계에는 검수를 마친 기준선을 사용합니다.';
 }
@@ -48,6 +67,7 @@ export const HISTORICAL_CUTOFF_NOTE = '과거 입결은 해당 학년도 반영 
 export const OFFER_ESTIMATE_NOTE = '환산점수, 예상 컷, 확인된 모집인원과 입결을 반영한 추정치입니다.';
 export const previewScoreLabel = cutoff => cutoff.inputBasis === 'official' ? '예상 환산점수' : '가채점 환산점수';
 export function previewScoreNote(cutoff) {
+  if (cutoff.historicalGuideComparison) return '같은 전형의 과거 최종등록 자료로 비교합니다. 합격 참고선은 과거 등록성적에 근거한 값입니다.';
   if (!cutoff.modeled) return '가채점 성적을 반영한 예상 환산점수입니다.';
   const source = cutoff.peerEstimate ? '과거 입결과 유사 모집단위로 추정한 컷입니다.' : '과거 입결로 추정한 2027학년도 컷입니다.';
   return cutoff.projectedInputs ? source + ' 올해 환산에 필요한 일부 값도 추정치를 사용했습니다.' : source;
