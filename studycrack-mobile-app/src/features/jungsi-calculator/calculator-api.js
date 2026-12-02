@@ -100,7 +100,21 @@ function safeExternalCutoff(value, row, target, preview, possibility) {
     || ![value.pass, value.sourcePass].every(score => Number.isFinite(score) && score > 0 && score < 10000)
     || !['calculator', 'source'].includes(value.scale)
     || (value.scale === 'source' ? value.pass !== value.sourcePass : value.match !== 'same_cohort')) return null;
-  return { pass: value.pass, sourcePass: value.sourcePass, match: value.match, sourceGroup: value.sourceGroup, scale: value.scale };
+  const ref = value.reference70;
+  const valid70 = Number.isFinite(ref?.score) && ref.score > 0 && ref.score < 10000;
+  const historical = valid70 && ref.basis === 'historical' && ref.year === 2026
+    && (ref.group === undefined ? value.match === 'same_cohort' : ['ga', 'na', 'da'].includes(ref.group))
+    && (value.match === 'shared_unit' ? ref.group === target.selection.admissionGroup && text(ref.combinedUnit) : ref.combinedUnit === undefined)
+    && (ref.institution === undefined || text(ref.institution))
+    && (ref.scoreKind === undefined || ref.scoreKind === 'selection_total');
+  const estimated = valid70 && ref.basis === 'peer_estimate' && ref.year === 2027
+    && value.match === 'same_cohort' && value.scale === 'calculator' && ref.score > value.pass;
+  return { pass: value.pass, sourcePass: value.sourcePass, match: value.match, sourceGroup: value.sourceGroup, scale: value.scale,
+    ...(historical || estimated ? { reference70: { basis: ref.basis, year: ref.year, score: ref.score,
+      ...(historical && ref.group ? { group: ref.group } : {}),
+      ...(historical && ref.combinedUnit ? { combinedUnit: ref.combinedUnit } : {}),
+      ...(historical && ref.institution ? { institution: ref.institution } : {}),
+      ...(historical && ref.scoreKind ? { scoreKind: ref.scoreKind } : {}) } } : {}) };
 }
 
 function validResponse(body, scores, targets) {

@@ -32,11 +32,13 @@ export const EXTERNAL_CUTOFF_LABEL = '외부 CSV 추정 합격 컷';
 const cutoffGroups = { ga: '가군', na: '나군', da: '다군' };
 
 export function externalCutoffNote(cutoff) {
-  if (cutoff.match === 'shared_unit') return '세부 종목은 같은 학과의 외부 합산 추정치를 참고합니다.';
-  if (cutoff.match === 'different_group') return `외부 CSV의 ${cutoffGroups[cutoff.sourceGroup]} 점수입니다. 현재 모집군에서는 참고용으로 표시합니다.`;
-  if (cutoff.scale === 'source') return '외부 CSV의 원래 점수입니다. 내 점수와 비교하려면 환산 기준 확인이 필요합니다.';
-  return cutoff.pass === cutoff.sourcePass ? '외부 CSV에서 추정한 합격 컷입니다.'
+  const source = cutoff.match === 'shared_unit' ? '세부 종목은 같은 학과의 외부 합산 추정치를 참고합니다.'
+    : cutoff.match === 'different_group' ? `외부 CSV의 ${cutoffGroups[cutoff.sourceGroup]} 점수입니다. 현재 모집군에서는 참고용으로 표시합니다.`
+    : cutoff.scale === 'source' ? '외부 CSV의 원래 점수입니다. 내 점수와 비교하려면 환산 기준 확인이 필요합니다.'
+    : cutoff.pass === cutoff.sourcePass ? '외부 CSV에서 추정한 합격 컷입니다.'
     : `외부 CSV ${formatCalculatorScore(cutoff.sourcePass)}점을 계산기 척도로 환산한 추정 컷입니다.`;
+  if (cutoff.reference70?.basis === 'historical') return `${source} ${HISTORICAL_CUTOFF_NOTE}`;
+  return cutoff.reference70?.basis === 'peer_estimate' ? source + ' 같은 대학의 유사 전형 컷 간격을 반영해 70% 컷을 추정했습니다.' : source;
 }
 
 export function calculatorCutoffLines(reference, possibility, { showOffer = true, externalCutoff } = {}) {
@@ -50,11 +52,19 @@ export function calculatorCutoffLines(reference, possibility, { showOffer = true
     const label = prior ? `${possibility.sourceYear}학년도 최종등록자 70% 컷` : possibility.modeled ? '예상 최종등록자 70% 컷' : '70% 참고선';
     lines.push({ label, value: `${formatCutoff(registered)}점` });
   }
+  const external70 = pass === null ? externalCutoff?.reference70 : null;
+  if (external70?.basis === 'peer_estimate') {
+    lines.push({ label: '유사 전형 기반 예상 70% 컷', value: `약 ${formatCalculatorScore(external70.score)}점` });
+  }
   const offer = showOffer && calculatorOfferLine(possibility);
   if (offer) lines.push(offer);
-  if (reference?.historical70) {
-    const { year, score } = reference.historical70;
-    lines.push({ label: `${year}학년도 최종등록자 70% 컷`, value: `${score.toLocaleString('ko-KR', { maximumFractionDigits: 10 })}점` });
+  const historical = reference?.historical70 ?? (external70?.basis === 'historical' ? external70 : null);
+  if (historical) {
+    const { year, score, group, institution, combinedUnit, scoreKind } = historical;
+    const cohort = [cutoffGroups[group], institution, combinedUnit && `${combinedUnit} 통합`].filter(Boolean).join(' ');
+    const scope = scoreKind === 'selection_total' ? ' (선발총점)' : '';
+    const label = `${year}학년도 ${cohort ? cohort + ' ' : ''}최종등록자 70% 컷${scope}`;
+    lines.push({ label, value: `${score.toLocaleString('ko-KR', { maximumFractionDigits: 10 })}점` });
   }
   return lines;
 }

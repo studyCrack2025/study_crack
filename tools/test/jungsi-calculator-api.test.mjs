@@ -54,6 +54,31 @@ test('CSV-calibrated cutoffs preserve the third decimal place and identify their
   assert.match(previewScoreNote(previewCutoff), /외부 CSV 예상 컷/);
 });
 
+test('the external fallback accepts a past cutoff or a comparable 70% estimate', async () => {
+  const body = response();
+  const selection = { key: `PICK_${'1'.repeat(32)}`, admissionGroup: 'na' };
+  const target = { ...targets[0], selection, admissionUnitId: option.admissionUnitId };
+  const result = body.results[0];
+  result.selectionKey = selection.key;
+  const base = { selectionKey: selection.key, admissionUnitId: target.admissionUnitId, targetYear: 2027,
+    sourceGroup: 'na', match: 'same_cohort', pass: 740, sourcePass: 740 };
+  const peer = { basis: 'peer_estimate', year: 2027, score: 742 };
+  const history = { basis: 'historical', year: 2026, score: 735 };
+  for (const [scale, reference70, expected] of [
+    ['calculator', peer, peer],
+    ['source', peer, undefined],
+    ['source', history, history],
+    ['calculator', { ...peer, score: 739 }, undefined],
+    ['calculator', { ...history, year: 2027 }, undefined],
+  ]) {
+    result.externalCutoff = { ...base, scale, reference70 };
+    const response = await run(body, { targets: [target] });
+    assert.equal(response.ok, true);
+    assert.deepEqual(response.data.results[0].externalCutoff.reference70, expected);
+    assert.equal(response.data.results[0].previewCutoff, undefined);
+  }
+});
+
 test('wrong-year/target, nonfinite or fabricated unapproved results are never displayed as scores', async () => {
   const mutations = [
     value => { value.admissionYear = 2026; }, value => { value.results[0].major = '다른 학과'; },

@@ -41,6 +41,20 @@ test('missing comparison data keeps a representative identity and a pending stag
   const card = createCalculatorPortfolio(value).cards[0]; assert.equal(card.status, 'held'); assert.equal(card.score, null); assert.equal(card.indicator.band, null); assert.equal(card.indicator.points, null); assert.equal(card.indicator.label, '판단 대기');
 });
 
+test('published historical cutoffs remain visible in a portfolio with a pending score policy', () => {
+  const { value } = fixture();
+  Object.assign(value.conversion.results[0], {
+    reasonCodes: ['SELECTION_SCORE_POLICY_UNCONFIRMED'],
+    referenceComparison: { status: 'held', convertedScore: null, reasonCodes: ['REFERENCE_DATA_UNAVAILABLE'] },
+    externalCutoff: { pass: 739, sourcePass: 739, sourceGroup: 'ga', match: 'same_cohort', scale: 'source',
+      reference70: { basis: 'historical', year: 2026, group: 'na', scoreKind: 'selection_total', score: 780.5 } }
+  });
+  const card = createCalculatorPortfolio(value).cards[0];
+  assert.equal(card.score, null);
+  assert.equal(card.indicator.band, null);
+  assert.deepEqual(card.reference.lines[1], { label: '2026학년도 나군 최종등록자 70% 컷 (선발총점)', value: '780.5점' });
+});
+
 test('zero raw scores remain visible when estimates are unavailable and incidental account fields never enter the display model', () => {
   const { value } = fixture(), raw = { admissionYear: 2027, basis: 'raw', exam: { kor: { opt: '언어와매체', common: 0, elective: 0, raw: 0 }, math: { opt: '미적분', common: 0, elective: 0, raw: 0 }, inq1: { name: '물리학Ⅰ', raw: 0 }, inq2: { name: '화학Ⅰ', raw: 0 }, eng: { grd: 9 }, hist: { grd: 9 } } };
   value.profile = { revision: 1, scores: raw, applicationId: 'APP_PRIVATE', email: 'private@example.invalid' }; value.input = { ...value.input, scores: raw };
