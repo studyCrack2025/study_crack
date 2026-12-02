@@ -1,10 +1,11 @@
-export function formatCalculatorScore(value) {
+export function formatCalculatorScore(value, preservePrecision = false) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
   const [mantissa, exponent = '0'] = String(value).split('e'), [whole, fraction = ''] = mantissa.split('.');
   const digits = whole + fraction, index = whole.length + Number(exponent);
   const integer = index > 0 ? digits.slice(0, index).padEnd(index, '0') : '0';
   const decimal = index < 0 ? '0'.repeat(-index) + digits : digits.slice(index);
-  return Number(integer).toLocaleString('ko-KR') + '.' + decimal.padEnd(2, '0').slice(0, 2);
+  const padded = decimal.padEnd(2, '0');
+  return Number(integer).toLocaleString('ko-KR') + '.' + (preservePrecision ? padded : padded.slice(0, 2));
 }
 export const referenceScoreLabel = reference => reference.scoreScope === 'csat_component' ? '수능 반영점수'
   : reference.legacyScore ? '기존 산식 환산점수' : '예상 환산점수';
@@ -41,12 +42,13 @@ export function externalCutoffNote(cutoff) {
 export function calculatorCutoffLines(reference, possibility, { showOffer = true, externalCutoff } = {}) {
   const [pass, registered] = comparableCutoffs(possibility);
   const prior = possibility?.historicalGuideComparison;
+  const formatCutoff = score => formatCalculatorScore(score, possibility?.csvCalibrated === true);
   const lines = [pass === null && externalCutoff
     ? { label: EXTERNAL_CUTOFF_LABEL, value: `약 ${formatCalculatorScore(externalCutoff.pass)}점` }
-    : { label: prior ? '과거 입결 기준 합격 참고선' : '예상 합격 컷', value: pass !== null ? `${formatCalculatorScore(pass)}점` : '산출 보류' }];
+    : { label: prior ? '과거 입결 기준 합격 참고선' : '예상 합격 컷', value: pass !== null ? `${formatCutoff(pass)}점` : '산출 보류' }];
   if (registered !== null) {
     const label = prior ? `${possibility.sourceYear}학년도 최종등록자 70% 컷` : possibility.modeled ? '예상 최종등록자 70% 컷' : '70% 참고선';
-    lines.push({ label, value: `${formatCalculatorScore(registered)}점` });
+    lines.push({ label, value: `${formatCutoff(registered)}점` });
   }
   const offer = showOffer && calculatorOfferLine(possibility);
   if (offer) lines.push(offer);
@@ -70,7 +72,9 @@ export function previewScoreNote(cutoff) {
   if (cutoff.historicalGuideComparison) return '같은 전형의 과거 최종등록 자료로 비교합니다. 합격 참고선은 과거 등록성적에 근거한 값입니다.';
   if (!cutoff.modeled) return '가채점 성적을 반영한 예상 환산점수입니다.';
   const source = cutoff.peerEstimate ? '과거 입결과 유사 모집단위로 추정한 컷입니다.' : '과거 입결로 추정한 2027학년도 컷입니다.';
-  return cutoff.projectedInputs ? source + ' 올해 환산에 필요한 일부 값도 추정치를 사용했습니다.' : source;
+  const calibration = cutoff.csvCalibrated ? ' 외부 CSV 예상 컷을 기준으로 두 컷을 같은 폭으로 보정했습니다.' : '';
+  const projection = cutoff.projectedInputs ? ' 올해 환산에 필요한 일부 값도 추정치를 사용했습니다.' : '';
+  return source + calibration + projection;
 }
 export const CALCULATOR_STAGE_NOTE = '지원 단계는 실제 합격 확률이 아닙니다. 개인별 지원 자격과 학생부·면접·실기 반영은 별도 확인이 필요합니다.';
 

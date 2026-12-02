@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { requestCalculatorAccess, requestCalculatorConversion } from '../../studycrack-mobile-app/src/features/jungsi-calculator/calculator-api.js';
+import { calculatorCutoffLines, previewScoreNote } from '../../studycrack-mobile-app/src/features/jungsi-calculator/calculator-display.js';
 import { calculatorAccessAfterRefresh } from '../../studycrack-mobile-app/src/features/jungsi-calculator/useCalculatorAccess.js';
 
 const entitlement = { applicationId: 'APP_123e4567-e89b-12d3-a456-426614174000', accessEndsAt: '2027-01-07T14:59:59.999Z' };
@@ -26,6 +27,31 @@ test('calculator adapter submits only confirmed inputs/targets and preserves a f
   } });
   assert.deepEqual(sent, { type: 'get_calculator_conversion', data: { scores, targets } });
   assert.equal(result.ok, true); assert.equal(result.data.results[0].convertedScore, 0);
+});
+
+test('CSV-calibrated cutoffs preserve the third decimal place and identify their source', async () => {
+  const body = response();
+  const selection = { key: `PICK_${'1'.repeat(32)}`, catalogDigest: `sha256:${'3'.repeat(64)}` };
+  const target = { ...targets[0], admissionUnitId: option.admissionUnitId, selection };
+  body.execution = {
+    contractVersion: 'calculator-execution-v1', mode: 'development_preview',
+    inputBasis: 'official', inputScoreDigest: body.scoreDigest, comparisonBasis: 'official', comparisonScores: null,
+    scoreConversion: { status: 'not_required', scoreboardId: null, scoreboardDigest: null, reasonCodes: [] }
+  };
+  body.results[0].selectionKey = selection.key;
+  body.results[0].previewCutoff = {
+    model: '2027-cohort-cut-estimate-v1', modelDigest: `sha256:${'4'.repeat(64)}`,
+    calculatorCatalogDigest: selection.catalogDigest, selectionKey: selection.key, admissionUnitId: target.admissionUnitId,
+    sourceYear: 2026, targetYear: 2027, status: 'reference_only', riskBand: null,
+    convertedScore: body.results[0].convertedScore, cutoffs: { pass: 740.255, registered70: 742.205 },
+    peerEstimate: false, projectedInputs: false, csvCalibrated: true
+  };
+  const result = await run(body, { targets: [target] });
+  assert.equal(result.ok, true);
+  const { previewCutoff } = result.data.results[0];
+  assert.equal(previewCutoff.convertedScore, 743.1256);
+  assert.deepEqual(calculatorCutoffLines(null, previewCutoff).map(line => line.value), ['740.255점', '742.205점']);
+  assert.match(previewScoreNote(previewCutoff), /외부 CSV 예상 컷/);
 });
 
 test('wrong-year/target, nonfinite or fabricated unapproved results are never displayed as scores', async () => {

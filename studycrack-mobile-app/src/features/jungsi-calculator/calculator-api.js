@@ -77,12 +77,14 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
   const historicalGuideComparison = value.historicalGuideComparison === true;
   if (value.historicalGuideComparison !== undefined && (!historicalGuideComparison || !modeled || status !== 'reference_only'
     || value.peerEstimate || value.projectedInputs)) return null;
+  const csvCalibrated = modeled && !historicalGuideComparison && !value.scoreScope && value.csvCalibrated === true;
   const estimate = historicalGuideComparison ? null : safeOfferEstimate(value.offerEstimate, value.scoreScope);
   return { status, convertedScore: value.convertedScore,
     cutoffs: { pass: value.cutoffs.pass, registered70: value.cutoffs.registered70 }, sourceYear: value.sourceYear, targetYear: value.targetYear,
     ...(modeled ? { modeled, modelDigest: value.modelDigest, peerEstimate: value.peerEstimate, projectedInputs: value.projectedInputs, inputBasis: body.basis }
       : { publicationDigest: value.publicationDigest }),
     ...(historicalGuideComparison ? { historicalGuideComparison } : {}),
+    ...(csvCalibrated ? { csvCalibrated } : {}),
     ...(value.riskBand !== undefined ? { riskBand: value.riskBand } : {}),
     ...(estimate ? { offerEstimate: estimate } : {}),
     ...(value.scoreScope ? { scoreScope: value.scoreScope } : {}) };
