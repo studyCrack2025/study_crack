@@ -43,10 +43,17 @@ export function writtenReplyUnavailableReason(session, connection) {
 }
 export function validReplyAvailability(value) {
   return Boolean(value && ['ready', 'running', 'cooldown'].includes(value.reason)
+    && (value.replyContractVersion === undefined || value.replyContractVersion === 2)
     && Number.isFinite(value.retryAfterMs) && value.retryAfterMs >= 0 && value.retryAfterMs <= 110000
     && (value.reply === null || validReplyJob(value.reply) && ['queued', 'running'].includes(value.reply.status)
       && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(value.reply.startMessageId || '') && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(value.reply.endMessageId || '')
       && value.reply.startMessageId <= value.reply.endMessageId));
+}
+export function recentReplyRange(messages) {
+  const index = messages.findLastIndex(row => row.senderRole === 'student' && row.body?.trim());
+  if (index < 0) return null;
+  const question = messages[index], followUp = /^(?:그럼|그러면|그렇다면|그 학교|그 학과|거기)|계열을? 바꾸|다른\s*(?:계열|학과)|(?:천안|죽전)은\s*(?:요|어때)/u.test(question.body.trim());
+  return { start: messages[followUp ? Math.max(0, index - 2) : index].messageId, end: question.messageId };
 }
 export function selectedReplyMessages(messages, range) {
   if (!range?.start || !range?.end) return [];
@@ -68,8 +75,10 @@ export function mergeReplyDraft(draft, body, mode) {
 export function validReplyJob(job, { range, jobId } = {}) {
   if (!job || !/^REPLY_[a-f0-9]{64}$/.test(job.jobId || '') || jobId && job.jobId !== jobId
       || range && (job.startMessageId !== range.start || job.endMessageId !== range.end)
+      || job.replyContractVersion !== undefined && job.replyContractVersion !== 2
       || !['queued', 'running', 'succeeded', 'failed', 'cancelled', 'expired', 'stale'].includes(job.status)) return false;
   if (job.status !== 'succeeded') return true;
+  if ((job.replyContractVersion === 2) !== (job.evidence?.version === 'written-reply-evidence-v2')) return false;
   if (job.evidence !== undefined && !validReplyEvidence(job.evidence)) return false;
   return Array.isArray(job.drafts) && job.drafts.length === 2 && job.drafts.every((row, index) => row.style === ['core', 'empathic'][index]
     && typeof row.body === 'string' && row.body.length >= 20 && row.body.length <= 900 && Array.isArray(row.sourceRefs) && row.sourceRefs.length > 0
