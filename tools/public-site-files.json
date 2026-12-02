@@ -241,7 +241,10 @@
     "assets/fonts/paperlogy/paperlogy-400-core-03b5e721b1.woff2",
     "css/jungsi-enrollment.css",
     "js/jungsi-enrollment.js",
-    "assets/images/studycrack-logo-share-20261120.jpg"
+    "assets/images/studycrack-logo-share-20261120.jpg",
+    "payment-guide.html",
+    "js/payment-guide.js",
+    "css/payment-guide.css"
   ],
   "aliases": {
     "2027-jungsi-consulting/calculator": "jungsi-calculator-2027.html",
@@ -266,6 +269,7 @@
     "privacy": "privacy.html",
     "refund": "refund.html",
     "delete-account": "delete-account.html",
-    "basic-preview-example": "basic-preview-example.html"
+    "basic-preview-example": "basic-preview-example.html",
+    "payment-guide": "payment-guide.html"
   }
 }
