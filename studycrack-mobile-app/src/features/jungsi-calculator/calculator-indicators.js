@@ -14,7 +14,7 @@ const selectionNotices = new Map([
   ['BIOLOGY_INQUIRY_REQUIRED', { label: '탐구 응시 요건 미충족', note: '이 모집단위에 지원하려면 생명과학Ⅰ 또는 Ⅱ에 응시해야 합니다.' }],
   ['SNU_SCIENCE_FIELD_COMBINATION_NOT_ALLOWED', { label: '탐구 응시 요건 미충족', note: '대학이 지정한 서로 다른 과학탐구 분야의 조합을 확인해주세요.' }],
   ['SNU_PHYSICS_OR_CHEMISTRY_REQUIRED', { label: '탐구 응시 요건 미충족', note: '이 모집단위에 지원하려면 물리학 또는 화학에 응시해야 합니다.' }],
-  ['SELECTION_CARRYOVER_ONLY', { label: '수시 이월 때 선발', note: '수시 이월 인원이 발생하면 선발합니다. 대학의 최종 정시 모집인원을 확인해주세요.' }]
+  ['SELECTION_CARRYOVER_ONLY', { label: '수시 이월 대기중', note: '수시 이월 인원이 발생하면 선발합니다. 대학의 최종 정시 모집인원을 확인해주세요.' }]
 ]);
 const ineligibleNotice = { label: '지원 요건 미충족', note: '입력한 성적 기준입니다. 대학 모집요강에서 이 전형의 지원 요건을 확인해주세요.' };
 

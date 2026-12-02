@@ -74,14 +74,31 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
   const status = value.status ?? (tied ? 'reference_only' : 'available');
   if (status === 'reference_only' ? value.riskBand != null
     : status !== 'available' || tied || (modeled || value.riskBand !== undefined) && !riskBands.has(value.riskBand)) return null;
-  const estimate = safeOfferEstimate(value.offerEstimate, value.scoreScope);
+  const historicalGuideComparison = value.historicalGuideComparison === true;
+  if (value.historicalGuideComparison !== undefined && (!historicalGuideComparison || !modeled || status !== 'reference_only'
+    || value.peerEstimate || value.projectedInputs)) return null;
+  const estimate = historicalGuideComparison ? null : safeOfferEstimate(value.offerEstimate, value.scoreScope);
   return { status, convertedScore: value.convertedScore,
     cutoffs: { pass: value.cutoffs.pass, registered70: value.cutoffs.registered70 }, sourceYear: value.sourceYear, targetYear: value.targetYear,
     ...(modeled ? { modeled, modelDigest: value.modelDigest, peerEstimate: value.peerEstimate, projectedInputs: value.projectedInputs, inputBasis: body.basis }
       : { publicationDigest: value.publicationDigest }),
+    ...(historicalGuideComparison ? { historicalGuideComparison } : {}),
     ...(value.riskBand !== undefined ? { riskBand: value.riskBand } : {}),
     ...(estimate ? { offerEstimate: estimate } : {}),
     ...(value.scoreScope ? { scoreScope: value.scoreScope } : {}) };
+}
+
+function safeExternalCutoff(value, row, target, preview, possibility) {
+  if (!value || !target.selection || preview || possibility?.cutoffs
+    || !['available', 'unavailable'].includes(row.status)
+    || row.reasonCodes.some(code => ['UNIT_SELECTION_CHANGED', 'SELECTION_NON_CSAT_TRACK', 'SELECTION_CARRYOVER_ONLY'].includes(code))
+    || value.targetYear !== 2027 || value.selectionKey !== target.selection.key || value.admissionUnitId !== target.admissionUnitId
+    || !['ga', 'na', 'da'].includes(value.sourceGroup) || !['same_cohort', 'shared_unit', 'different_group'].includes(value.match)
+    || (value.sourceGroup !== target.selection.admissionGroup) !== (value.match === 'different_group')
+    || ![value.pass, value.sourcePass].every(score => Number.isFinite(score) && score > 0 && score < 10000)
+    || !['calculator', 'source'].includes(value.scale)
+    || (value.scale === 'source' ? value.pass !== value.sourcePass : value.match !== 'same_cohort')) return null;
+  return { pass: value.pass, sourcePass: value.sourcePass, match: value.match, sourceGroup: value.sourceGroup, scale: value.scale };
 }
 
 function validResponse(body, scores, targets) {
@@ -122,10 +139,13 @@ export async function requestCalculatorConversion({ apiFetch, analysisApiUrl, sc
   if (!comparisonScores) return apiInvalidResponse(response, '계산에 사용한 성적 기준을 확인하지 못했습니다. 다시 조회해주세요.');
   return { ...response, data: { ...response.data, results: response.data.results.map((row, index) => {
     const target = targets[index];
-    const { forecast, previewCutoff, offerEstimate, ...rest } = row;
+    const { forecast, previewCutoff, offerEstimate, externalCutoff, ...rest } = row;
     const preview = safePreviewCutoff(previewCutoff, row, response.data, target, comparisonScores);
-    return { ...rest, possibility: safePossibility(row.possibility, row, response.data),
-      referenceComparison: safeCalculatorReference(row.referenceComparison, target, comparisonScores), ...(preview ? { previewCutoff: preview } : {}) };
+    const possibility = safePossibility(row.possibility, row, response.data);
+    const external = safeExternalCutoff(externalCutoff, row, target, preview, possibility);
+    return { ...rest, possibility,
+      referenceComparison: safeCalculatorReference(row.referenceComparison, target, comparisonScores),
+      ...(preview ? { previewCutoff: preview } : {}), ...(external ? { externalCutoff: external } : {}) };
   }) } };
 }
 

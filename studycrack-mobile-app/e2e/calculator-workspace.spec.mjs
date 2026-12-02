@@ -83,6 +83,10 @@ async function setup(page, options = {}) {
       const notice = options.selectionNotices?.[target.selection.admissionGroup];
       if (notice) row.reasonCodes = [notice];
       if (options.referenceMissingGroups?.includes(target.selection.admissionGroup)) Object.assign(row.referenceComparison, { status: 'held', recordId: null, convertedScore: null, passReference: null, registered70Reference: null, referenceIndex: null, riskBand: null, reasonCodes: ['REFERENCE_DATA_UNAVAILABLE'] });
+      if (options.externalCutoff && target.selection.admissionGroup === 'ga') row.externalCutoff = {
+        selectionKey: target.selection.key, admissionUnitId: target.admissionUnitId, targetYear: 2027,
+        match: 'different_group', sourceGroup: 'na', pass: 855.53, sourcePass: 855.53, scale: 'source'
+      };
     });
     if (state.deferConversion) await new Promise(resolve => { state.conversionRelease = resolve; });
     if (state.failConversion) return route.fulfill({ status: 503, json: { success: false, code: 'CALCULATOR_TEMPORARILY_UNAVAILABLE' } });
@@ -612,7 +616,7 @@ test('수시 이월과 학생부 전형의 실제 수능 최저 결과를 지원
     selectionNotices: { ga: 'SELECTION_CARRYOVER_ONLY', da: 'CSAT_MINIMUM_MET' } });
   await saveScores(page);
   const outcomes = [
-    ['가군', '수시 이월 때 선발', /최종 정시 모집인원/],
+    ['가군', '수시 이월 대기중', /최종 정시 모집인원/],
     ['다군', '수능 최저 충족', /학생부 100%/]
   ];
   for (const [group, label, note] of outcomes) {
@@ -662,6 +666,27 @@ test('저장된 제외 전형은 재접속 후에도 계산 제외 사유를 표
   await expect(candidate.getByLabel(label, { exact: true })).toBeVisible();
   expect(state.record.plans[0].targets[0].selection.key).toBe(target.selection.key);
   expect(state.calls.filter(call => call.type.startsWith('student_save_'))).toHaveLength(0);
+});
+
+test('외부 CSV 컷이 있으면 환산 대기 전형의 지원 조합과 포트폴리오에 출처를 표시한다', async ({ page }) => {
+  const target = groupedTargets[0];
+  const plan = { planId: 'PLAN_EXTERNAL_1', revision: 1, name: '외부 점수 참고 조합', targets: [target],
+    representatives: { ga: target.selection.key, na: null, da: null }, updatedAt: at };
+  const record = { ...empty(), revision: 1, updatedAt: at, status: 'saved',
+    profile: { revision: 1, scores: raw, updatedAt: at }, plans: [plan], lastSavedPlanId: plan.planId, consentAccepted: true, canDelete: true };
+  await setup(page, { record, grouped: true, externalCutoff: true, referenceMissingGroups: ['ga'],
+    selectionNotices: { ga: 'SELECTION_SCORE_POLICY_UNCONFIRMED' } });
+  const candidate = page.getByRole('region', { name: '가군 지원 후보', exact: true });
+  await expect(candidate.getByText('외부 CSV 추정 합격 컷', { exact: true })).toBeVisible();
+  await expect(candidate.getByText('약 855.53점', { exact: true })).toBeVisible();
+  await expect(candidate).toContainText('외부 CSV의 나군 점수');
+  await expect(candidate).not.toContainText(/70% 컷|내 점수 차이|추정 합격 가능성/);
+
+  await page.getByRole('button', { name: '포트폴리오 보기', exact: true }).click();
+  const portfolio = page.getByRole('region', { name: '나의 정시 포트폴리오', exact: true });
+  const card = portfolio.getByRole('article', { name: '가군 지원 후보', exact: true });
+  await expect(card.getByText('외부 CSV 추정 합격 컷', { exact: true })).toBeVisible();
+  await expect(card.getByText('약 855.53점', { exact: true })).toBeVisible();
 });
 
 test('비교 보류인 군도 보존하며 성적 수정 후 이전 계산으로 포트폴리오를 열지 않는다', async ({ page }) => {
