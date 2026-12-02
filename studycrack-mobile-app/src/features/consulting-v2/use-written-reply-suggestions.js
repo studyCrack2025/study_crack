@@ -1,7 +1,7 @@
 import React from 'react';
 import { createClientMessageId } from './message-model.js';
 import { cancelWrittenReply, createWrittenReply, getActiveWrittenReply, getWrittenReply } from './written-reply-api.js';
-import { replyFailureMessage, replyRangeIssue, selectedReplyMessages, validReplyJob, WRITTEN_REPLY_LIMITS } from './written-reply-model.js';
+import { recentReplyRange, replyFailureMessage, replyRangeIssue, selectedReplyMessages, validReplyJob, WRITTEN_REPLY_LIMITS } from './written-reply-model.js';
 
 const empty = { phase: 'idle', reply: null, error: '' };
 const terminal = { failed: '추천을 만들지 못했습니다.', cancelled: '추천 생성을 취소했습니다.', expired: '대기 시간이 끝났습니다. 직접 답변을 작성하거나 다시 추천해주세요.', stale: '상담 상태나 답변에 사용한 자료가 변경됐습니다. 최신 자료로 다시 추천해주세요.' };
@@ -13,6 +13,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
   const [checkingApply, setCheckingApply] = React.useState(false);
   const active = React.useRef(null), probe = React.useRef(null), live = React.useRef(true), revision = React.useRef(0);
   const applyCheck = React.useRef(null);
+  const replyVersion = React.useRef(1);
   const selected = selectedReplyMessages(messages, range), issue = replyRangeIssue(selected);
   const abortProbe = () => { probe.current?.abort(); probe.current = null; };
   const cancelActive = React.useCallback(() => {
@@ -44,7 +45,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
       if (!current()) return false;
       if (!result.ok) { finish('error', result.error); return false; }
       const reply = result.data;
-      if (!validReplyJob(reply, { range: job.range, jobId: job.jobId })) { finish('error', '추천 응답을 확인하지 못했습니다. 다시 추천해주세요.'); return false; }
+      if (!validReplyJob(reply, { range: job.range, jobId: job.jobId }) || job.version === 2 && reply.replyContractVersion !== 2) { finish('error', '추천 응답을 확인하지 못했습니다. 다시 추천해주세요.'); return false; }
       job.jobId = reply.jobId;
       setRetryUntil(Date.now() + duration(reply.retryAfterMs, 15000));
       if (reply.status === 'succeeded') { finish('ready', '', reply); return false; }
@@ -71,6 +72,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
     probe.current = null;
     if (!result.ok) { setWaiting(false); setState({ ...empty, phase: 'error', error: [400, 404].includes(result.status) ? '' : result.error }); return; }
     const info = result.data;
+    replyVersion.current = info.replyContractVersion ?? 1;
     setRetryUntil(Date.now() + info.retryAfterMs); setWaiting(info.reason === 'running');
     const job = info.reply;
     if (job && (!expectedRange || job.startMessageId === expectedRange.start && job.endMessageId === expectedRange.end)) {
@@ -85,7 +87,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
 
   React.useEffect(() => { live.current = true; return () => { live.current = false; revision.current++; abortProbe(); cancelActive(); applyCheck.current?.abort(); }; }, [cancelActive]);
   React.useEffect(() => {
-    revision.current++; abortProbe(); cancelActive(); setRange(null); setSelecting(false); setRetryUntil(0); setWaiting(false); setState(empty);
+    revision.current++; abortProbe(); cancelActive(); replyVersion.current = 1; setRange(null); setSelecting(false); setRetryUntil(0); setWaiting(false); setState(empty);
     if (enabled) void checkActive();
   }, [session?.sessionId, session?.replyContextVersion, enabled, cancelActive]);
   React.useEffect(() => {
@@ -97,14 +99,16 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
 
   const changeRange = next => { revision.current++; abortProbe(); cancelActive(); setRange(next); setState(empty); };
   const choose = id => { changeRange(!range || range.end ? { start: id, end: null } : id < range.start ? { start: id, end: range.start } : { start: range.start, end: id }); };
-  const recent = () => { const question = messages.findLast(row => row.senderRole === 'student' && row.body?.trim()); changeRange(question ? { start: question.messageId, end: question.messageId } : null); setSelecting(false); };
+  const recent = () => { changeRange(recentReplyRange(messages)); setSelecting(false); };
   const generate = async () => {
     if (!enabled || active.current || probe.current || Date.now() < retryUntil) return;
     if (issue) { setState({ ...empty, error: issue }); return; }
     if (navigator.onLine === false) { setState({ ...empty, error: '인터넷 연결을 확인하고 다시 추천해주세요.' }); return; }
     revision.current++;
     const task = monitor(range), job = task.job;
-    const data = { caseId: job.caseId, expectedSessionId: job.sessionId, clientRequestId: createClientMessageId(), startMessageId: range.start, endMessageId: range.end };
+    job.version = replyVersion.current;
+    const data = { caseId: job.caseId, expectedSessionId: job.sessionId, clientRequestId: createClientMessageId(), startMessageId: range.start, endMessageId: range.end,
+      ...(job.version === 2 ? { replyContractVersion: 2 } : {}) };
     const discardLate = result => {
       if (result.ok && /^REPLY_[a-f0-9]{64}$/.test(result.data?.jobId || '')) void cancelWrittenReply(binding, { caseId: job.caseId, expectedSessionId: job.sessionId, jobId: result.data.jobId });
     };
@@ -119,7 +123,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
   const confirmForApply = async body => {
     const reply = state.reply;
     if (!enabled || !reply?.drafts.some(draft => draft.body === body) || applyCheck.current) return false;
-    if (!reply.evidence?.units.some(unit => unit.admissionTrackName)) return true;
+    if (reply.replyContractVersion !== 2 && !reply.evidence?.units.some(unit => unit.admissionTrackName)) return true;
     const controller = new AbortController(), ticket = revision.current;
     applyCheck.current = controller;
     setCheckingApply(true);
@@ -128,7 +132,8 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
       if (!live.current || controller.signal.aborted || ticket !== revision.current) return false;
       if (!result.ok) { setState(previous => ({ ...previous, error: result.error })); return false; }
       const latest = result.data;
-      if (!validReplyJob(latest, { range, jobId: reply.jobId }) || latest.status !== 'succeeded' || !latest.drafts.some(draft => draft.body === body)) {
+      if (!validReplyJob(latest, { range, jobId: reply.jobId }) || latest.replyContractVersion !== reply.replyContractVersion
+        || latest.status !== 'succeeded' || !latest.drafts.some(draft => draft.body === body)) {
         setState({ ...empty, phase: 'error', error: terminal.stale });
         return false;
       }
