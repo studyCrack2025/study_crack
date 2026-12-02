@@ -54,7 +54,8 @@ function updateConsultingReportSourceButtons() {
     consultingReportNode('consultingReportFreezeSource').disabled = !editable || consultingReportSourceDirty || !consultingReportSource?.readiness?.canFreeze || !consultingReportSource?.currentSummaryRevision;
     consultingReportNode('consultingReportDirty').textContent = consultingReportSourceDirty ? '저장하지 않은 변경사항이 있습니다.' : '';
     const draftStart = consultingReportNode('consultingReportDraftStart');
-    draftStart.hidden = consultingReportSource?.canDraftConsultation !== true;
+    const draftPanel = consultingReportNode('consultingReportDraftPanel');
+    draftPanel.hidden = consultingReportSource?.canDraftConsultation !== true;
     draftStart.disabled = !editable || consultingReportDraftBusy;
     consultingReportNode('consultingReportDraftApply').disabled = !editable || consultingReportDraftBusy || !consultingReportDraft?.result;
     if (typeof updateConsultingReportFactsButton === 'function') updateConsultingReportFactsButton();
@@ -97,7 +98,7 @@ function renderReportSourceQuestions(data, content) {
         const row = reportSourceElement('div', undefined, 'consulting-report-source-entry'); row.dataset.questionId = q.id;
         const answer = reportSourceInput(saved?.answer, 2500, true); answer.dataset.answer = '';
         const choices = [['answered', '상담에서 답변함'], ['open', '추가 확인 필요']];
-        if (data.canDraftConsultation || saved?.status === 'omitted') choices.push(['omitted', '보고서에서 제외']);
+        if (data.canDraftConsultation || isOptional || saved?.status === 'omitted') choices.push(['omitted', '보고서에서 제외']);
         const status = reportSourceSelect(choices, saved?.status ?? (isOptional ? 'omitted' : data.canDraftConsultation ? 'open' : undefined)); status.dataset.answerStatus = '';
         row.append(reportSourceElement('p', q.question), reportSourceLabel('질문에 대한 답변·확인 내용', answer), reportSourceLabel('답변 상태', status));
         (status.value === 'omitted' ? omitted : body).append(row);
@@ -110,6 +111,7 @@ function reportDraftStatus(text, state = '') { consultingWorkspaceStatus('consul
 
 function resetConsultingReportDraft() {
     clearTimeout(consultingReportDraftTimer);
+    consultingReportDraftTimer = null;
     consultingReportDraft = null; consultingReportDraftBusy = false; consultingReportDraftJobId = null;
     consultingReportNode('consultingReportDraftPreview').hidden = true;
     consultingReportNode('consultingReportDraftItems').replaceChildren();
@@ -119,15 +121,17 @@ function resetConsultingReportDraft() {
 function renderConsultingReportDraft(draft) {
     const root = consultingReportNode('consultingReportDraftItems'), result = draft.result;
     const source = consultingReportSource;
-    const labels = { answered: '답변 확인', open: '추가 확인 필요', omitted: '보고서에서 제외' };
+    const labels = { answered: '답변 확인', open: '추가 확인 필요' };
     root.replaceChildren();
     if (result.conclusion) root.append(reportSourceElement('p', '상담 결론 · ' + result.conclusion));
     if (result.requiredConditions) root.append(reportSourceElement('p', '필수 조건 · ' + result.requiredConditions));
     for (const item of result.questions) {
+        if (item.status === 'omitted') continue;
         const question = source.questions.find(row => row.id === item.id);
         if (!question) continue;
         root.append(reportSourceElement('p', [labels[item.status], question.question, item.answer].filter(Boolean).join(' · ')));
     }
+    for (const item of result.openIssues) root.append(reportSourceElement('p', '서면상담에서 추가 확인 필요 · ' + item.issue));
     const refs = reportSourceElement('details', undefined, 'consulting-original');
     refs.append(reportSourceElement('summary', '참고한 내용'));
     for (const item of result.evidence) {
@@ -199,14 +203,16 @@ function applyConsultingReportDraft() {
         if (proposed) return { id: row.id, status: proposed.status, answer: proposed.answer };
         return optional.has(row.id) && !row.answer.trim() ? { ...row, status: 'omitted' } : row;
     });
-    const open = summary.questions.filter(row => row.status === 'open');
+    const open = summary.questions.filter(row => row.status === 'open').map(row => questionText.get(row.id));
+    const unresolved = [...new Set([...open, ...draft.result.openIssues.map(item => item.issue)].filter(Boolean))];
     const added = {
         conclusion: draft.result.conclusion,
         requiredConditions: draft.result.requiredConditions,
-        unresolvedDetail: open.map(row => questionText.get(row.id)).filter(Boolean).join('\n').slice(0, 2500)
+        unresolvedDetail: unresolved.join('\n').slice(0, 2500)
     };
     for (const [key, value] of Object.entries(added)) if (!form.elements[key].value.trim()) form.elements[key].value = value;
-    if (form.elements.unresolvedStatus.value === 'unconfirmed') form.elements.unresolvedStatus.value = open.length ? 'open' : 'none';
+    if (unresolved.length) form.elements.unresolvedStatus.value = 'open';
+    else if (form.elements.unresolvedStatus.value === 'unconfirmed') form.elements.unresolvedStatus.value = 'none';
     renderReportSourceQuestions(source, summary);
     consultingReportDraftJobId = draft.jobId;
     consultingReportDraft = null;
