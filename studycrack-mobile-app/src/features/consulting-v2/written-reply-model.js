@@ -1,5 +1,6 @@
 export const WRITTEN_REPLY_LIMITS = Object.freeze({ messages: 30, characters: 12000, waitMs: 120000, standardBudgetMs: 110000, extendedBudgetMs: 180000 });
 export const WRITTEN_REPLY_TIMING_VERSION = 1;
+export const SINGLE_REPLY_DRAFT_VERSION = 4;
 export const replyBudgetMs = job => job.replyBudgetMs ?? WRITTEN_REPLY_LIMITS.standardBudgetMs;
 export const replyWaitDeadline = (reply, at, previous = Infinity) => Math.min(previous, at + reply.remainingMs + 2000);
 const failureMessages = {
@@ -49,6 +50,7 @@ export function validReplyAvailability(value) {
   return Boolean(value && ['ready', 'running', 'cooldown'].includes(value.reason)
     && (value.replyContractVersion === undefined || value.replyContractVersion === 2)
     && (value.replyDraftPolicyVersion === undefined || value.replyDraftPolicyVersion === 3 && value.replyContractVersion === 2)
+    && (value.supportsSingleDraft === undefined || value.supportsSingleDraft === true && value.replyContractVersion === 2)
     && (value.replyTimingVersion === undefined || value.replyTimingVersion === WRITTEN_REPLY_TIMING_VERSION && value.replyContractVersion === 2)
     && (value.supportsPreviousContext === undefined || value.supportsPreviousContext === true && value.replyContractVersion === 2)
     && Number.isFinite(value.retryAfterMs) && value.retryAfterMs >= 0
@@ -95,11 +97,16 @@ export function validReplyJob(job, { range, jobId } = {}) {
         || !Number.isInteger(context.messageCount) || context.messageCount < 0 || context.messageCount > 18
         || context.coverage === 'unavailable' && context.messageCount !== 0 || Object.keys(context).length !== 2) return false;
   }
+  if (job.previousInspectedCount !== undefined && (!job.previousContext || !Number.isInteger(job.previousInspectedCount)
+      || job.previousInspectedCount < job.previousContext.messageCount || job.previousInspectedCount > 198
+      || job.previousContext.coverage === 'unavailable' && job.previousInspectedCount !== 0)) return false;
   if (job.status !== 'succeeded') return true;
   if ((job.replyContractVersion === 2) !== (job.evidence?.version === 'written-reply-evidence-v2')) return false;
   if (job.evidence !== undefined && !validReplyEvidence(job.evidence)) return false;
-  return Array.isArray(job.drafts) && job.drafts.length === 2 && job.drafts.every((row, index) => row.style === ['core', 'empathic'][index]
-    && typeof row.body === 'string' && row.body.length >= 20 && row.body.length <= 900 && Array.isArray(row.sourceRefs) && row.sourceRefs.length > 0
+  const single = job.evidence?.draftPolicyVersion === SINGLE_REPLY_DRAFT_VERSION;
+  const styles = single ? ['core'] : ['core', 'empathic'];
+  return Array.isArray(job.drafts) && job.drafts.length === styles.length && job.drafts.every((row, index) => row.style === styles[index]
+    && typeof row.body === 'string' && row.body.length >= 20 && row.body.length <= (single ? 1600 : 900) && Array.isArray(row.sourceRefs) && row.sourceRefs.length > 0
     && row.sourceRefs.every(ref => ref === 'S1' || /^M(?:0[1-9]|[12]\d|30)$/.test(ref)))
     && Array.isArray(job.checks) && job.checks.length <= 3 && job.checks.every(text => typeof text === 'string' && text.length <= 180);
 }

@@ -2,7 +2,7 @@ import React from 'react';
 import { createClientMessageId } from './message-model.js';
 import { cancelWrittenReply, createWrittenReply, getActiveWrittenReply, getWrittenReply } from './written-reply-api.js';
 import { recentReplyRange, replyBudgetMs, replyFailureMessage, replyRangeIssue, replyWaitDeadline, selectedReplyMessages,
-  validReplyJob, WRITTEN_REPLY_LIMITS, WRITTEN_REPLY_TIMING_VERSION } from './written-reply-model.js';
+  validReplyJob, SINGLE_REPLY_DRAFT_VERSION, WRITTEN_REPLY_LIMITS, WRITTEN_REPLY_TIMING_VERSION } from './written-reply-model.js';
 
 const empty = { phase: 'idle', reply: null, error: '' };
 const terminal = { failed: '추천을 만들지 못했습니다.', cancelled: '추천 생성을 취소했습니다.', expired: '대기 시간이 끝났습니다. 직접 답변을 작성하거나 다시 추천해주세요.', stale: '상담 상태나 답변에 사용한 자료가 변경됐습니다. 최신 자료로 다시 추천해주세요.' };
@@ -13,6 +13,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
   const [retryUntil, setRetryUntil] = React.useState(0), [retrySeconds, setRetrySeconds] = React.useState(0), [waiting, setWaiting] = React.useState(false);
   const [checkingApply, setCheckingApply] = React.useState(false);
   const [supportsPreviousContext, setSupportsPreviousContext] = React.useState(false);
+  const [supportsSingleDraft, setSupportsSingleDraft] = React.useState(false);
   const [includePreviousContext, setIncludePreviousContext] = React.useState(true);
   const active = React.useRef(null), probe = React.useRef(null), live = React.useRef(true), revision = React.useRef(0);
   const applyCheck = React.useRef(null);
@@ -45,6 +46,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
       if (!result.ok) { finish('error', result.error); return false; }
       const reply = result.data;
       if (!validReplyJob(reply, { range: job.range, jobId: job.jobId }) || job.version === 2 && reply.replyContractVersion !== 2
+          || job.single && reply.status === 'succeeded' && reply.evidence?.draftPolicyVersion !== SINGLE_REPLY_DRAFT_VERSION
           || job.budgetMs !== undefined && replyBudgetMs(reply) !== job.budgetMs
           || job.includePreviousContext !== Boolean(reply.previousContext)) { finish('error', '추천 응답을 확인하지 못했습니다. 다시 추천해주세요.'); return false; }
       job.jobId = reply.jobId;
@@ -102,6 +104,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
     replyVersion.current = info.replyContractVersion ?? 1;
     timingVersion.current = info.replyTimingVersion ?? null;
     setSupportsPreviousContext(info.supportsPreviousContext === true);
+    setSupportsSingleDraft(info.supportsSingleDraft === true);
     setRetryUntil(Date.now() + info.retryAfterMs); setWaiting(info.reason === 'running');
     const job = info.reply;
     if (job && (!expectedRange || job.startMessageId === expectedRange.start && job.endMessageId === expectedRange.end)
@@ -121,6 +124,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
   React.useEffect(() => { live.current = true; return () => { live.current = false; revision.current++; abortProbe(); cancelActive(false); applyCheck.current?.abort(); }; }, [cancelActive]);
   React.useEffect(() => {
     revision.current++; abortProbe(); cancelActive(); replyVersion.current = 1; timingVersion.current = null; setSupportsPreviousContext(false); setIncludePreviousContext(true);
+    setSupportsSingleDraft(false);
     setRange(null); setSelecting(false); setRetryUntil(0); setWaiting(false); setState(empty);
     if (enabled) void checkActive();
   }, [session?.sessionId, session?.replyContextVersion, enabled, cancelActive]);
@@ -141,9 +145,11 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
     revision.current++;
     const task = monitor(range), job = task.job;
     job.version = replyVersion.current;
+    job.single = job.version === 2 && supportsSingleDraft;
     job.includePreviousContext = job.version === 2 && supportsPreviousContext && includePreviousContext;
     const data = { caseId: job.caseId, expectedSessionId: job.sessionId, clientRequestId: createClientMessageId(), startMessageId: range.start, endMessageId: range.end,
       ...(job.version === 2 ? { replyContractVersion: 2 } : {}), ...(job.includePreviousContext ? { includePreviousContext: true } : {}),
+      ...(job.single ? { replyDraftPolicyVersion: SINGLE_REPLY_DRAFT_VERSION } : {}),
       ...(timingVersion.current === WRITTEN_REPLY_TIMING_VERSION ? { replyTimingVersion: timingVersion.current } : {}) };
     const discardLate = result => {
       if (job.cancelRequested && result.ok && /^REPLY_[a-f0-9]{64}$/.test(result.data?.jobId || '')) void cancelWrittenReply(binding, { caseId: job.caseId, expectedSessionId: job.sessionId, jobId: result.data.jobId });
@@ -181,7 +187,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
     }
   };
   return { ...state, range, selected, issue, selecting, choose, recent, generate, cancel, retrySeconds, confirmForApply, checkingApply,
-    supportsPreviousContext, includePreviousContext, setIncludePreviousContext,
+    supportsPreviousContext, includePreviousContext, setIncludePreviousContext, supportsSingleDraft,
     canRecheck: waiting || retrySeconds > 0, recheck: () => checkActive({ expectedRange: range?.end ? range : undefined }),
     beginSelection: () => { changeRange(null); setSelecting(true); }, clear: () => { changeRange(null); setSelecting(false); },
     hasNewMessages: Boolean(range?.end && messages.at(-1)?.messageId > range.end) };
