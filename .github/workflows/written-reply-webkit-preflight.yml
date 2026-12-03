@@ -1,0 +1,68 @@
+name: Verify written consultation in WebKit
+
+on:
+  push:
+    branches: [verification/written-reply-webkit-20261203]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  written-reply-webkit:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+      options: --user 1001 --ipc=host
+    env:
+      CANDIDATE_COMMIT: d8f3ac79ee0dc625573fa91c400a6cedce07ba21
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      PLAYWRIGHT_WEBKIT: '1'
+      STUDYCRACK_PREVIEW_ROOT: ${{ github.workspace }}/release-artifact/site
+    defaults:
+      run:
+        shell: bash
+        working-directory: studycrack-mobile-app
+    steps:
+      - name: Checkout candidate source
+        uses: actions/checkout@v4
+        with:
+          ref: d8f3ac79ee0dc625573fa91c400a6cedce07ba21
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: studycrack-mobile-app/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Download the candidate already built in preflight
+        uses: actions/download-artifact@v4
+        with:
+          name: public-site-candidate-d8f3ac79ee0dc625573fa91c400a6cedce07ba21-47069521279-1
+          path: release-artifact
+          github-token: ${{ github.token }}
+          run-id: '47069521279'
+      - name: Verify candidate bytes before testing
+        id: artifact
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT"
+          test ! -e dist
+          DIGEST="$(node ../tools/site-release.mjs verify ../release-artifact "$CANDIDATE_COMMIT")"
+          echo "Candidate manifest digest $DIGEST"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Verify preinstalled browser runtime
+        timeout-minutes: 2
+        run: node scripts/verify-ci-browser-runtime.mjs
+      - name: Test written-reply flows with WebKit
+        run: npm run test:e2e -- consulting-written-replies.spec.mjs --project=mobile-webkit --workers=1 --retries=0
+      - name: Verify candidate remained unchanged
+        if: ${{ !cancelled() && steps.artifact.outcome == 'success' }}
+        env:
+          CANDIDATE_DIGEST: ${{ steps.artifact.outputs.digest }}
+        run: node ../tools/site-release.mjs verify ../release-artifact "$CANDIDATE_COMMIT" "$CANDIDATE_DIGEST"
+      - name: Record timing and failures
+        if: ${{ !cancelled() && steps.artifact.outcome == 'success' }}
+        run: node scripts/summarize-e2e-results.mjs test-results/results.json
