@@ -34,6 +34,7 @@ async function enter(page, s, { desktop = false } = {}) {
       if (job?.replyBudgetMs) job.remainingMs = s.remainingMs;
       result = { reply: job || null, retryAfterMs: job ? job.remainingMs ?? 110000 : s.cooldownMs || 0, reason: job ? 'running' : s.cooldownMs ? 'cooldown' : 'ready',
         ...(s.contractV2 ? { replyContractVersion: 2 } : {}), ...(s.numerical?.evidence?.draftPolicyVersion === 3 ? { replyDraftPolicyVersion: 3 } : {}),
+        ...(s.singleDraft ? { supportsSingleDraft: true } : {}),
         ...(s.timed ? { replyTimingVersion: 1 } : {}),
         ...(s.supportsPreviousContext ? { supportsPreviousContext: true } : {}) };
     }
@@ -43,7 +44,9 @@ async function enter(page, s, { desktop = false } = {}) {
       const job = { jobId, status: 'queued', caseId: data.caseId, expectedSessionId: data.expectedSessionId, contextVersion: s.version || 'v1', startMessageId: data.startMessageId, endMessageId: data.endMessageId, messageCount: s.messages.filter(row => row.messageId >= data.startMessageId && row.messageId <= data.endMessageId).length,
         ...(data.replyContractVersion === 2 ? { replyContractVersion: 2 } : {}),
         ...(s.timed && data.replyTimingVersion === 1 ? { replyBudgetMs: 180000, remainingMs: s.remainingMs } : {}),
-        ...(data.includePreviousContext ? { previousContext: { coverage: 'complete', messageCount: s.messages.filter(row => row.messageId < data.startMessageId).length } } : {}) };
+        ...(data.includePreviousContext ? { previousContext: s.previousContext ?? {
+          coverage: 'complete', messageCount: s.messages.filter(row => row.messageId < data.startMessageId).length
+        }, ...(s.previousInspectedCount === undefined ? {} : { previousInspectedCount: s.previousInspectedCount }) } : {}) };
       s.jobs.set(jobId, job); result = { reply: job };
     } else if (type === 'counselor_get_written_reply') {
       s.polls++;
@@ -106,6 +109,31 @@ test('대기 중 수동 작성은 유지되고 기존 글에 이어 붙이기와
   await panel(page).getByRole('button', { name: '이 답변을 입력창으로' }).last().click();
   await panel(page).getByRole('button', { name: '작성 내용 바꾸기' }).click();
   await expect(composer).toHaveValue(bodies[1]); expect(sent(s)).toHaveLength(0);
+});
+
+test('한 개의 추천답변에서 비교 가능한 범위와 한계를 보고 입력창에 가져온다', async ({ page }) => {
+  const s = fixture();
+  s.singleDraft = true; s.contractV2 = true; s.complete = false; s.supportsPreviousContext = true;
+  s.previousContext = { coverage: 'partial', messageCount: 18 }; s.previousInspectedCount = 81;
+  const body = '현재 성적으로 어디까지 지원할 수 있는지에 대한 질문으로 이해했어요. 확인한 컷이 없어 합격 가능성은 아직 비교하기 어려워요. 같은 전형 기준선과 차이가 작다면 도전 후보에 두고, 차이가 크다면 실제로 다닐 의향이 있는 다른 후보도 같이 보세요.';
+  s.numerical = { drafts: [{ style: 'core', body, sourceRefs: ['S1', 'M01'] }], checks: [], evidence: {
+    version: 'written-reply-evidence-v2', draftPolicyVersion: 4, scoreBasis: 'unavailable', referenceYear: null, release: null,
+    units: [], documents: [], catalogMatches: [], searchIncomplete: false,
+    uses: [{ style: 'core', claims: [], catalogMatchIds: [] }],
+    questions: [{ id: 'Q1', kind: 'admission_comparison', status: 'source_unavailable', sourceRefs: ['M01'],
+      conditions: [], review: null, unitIds: [], catalogMatchIds: [], officialIndexes: [] }]
+  } };
+  await enter(page, s); await recent(page); await generate(page);
+  await expect(panel(page)).toContainText('추천답변을 준비하고 있습니다.');
+  expect(s.calls.find(call => call.type === 'counselor_create_written_reply').data).toMatchObject({ replyDraftPolicyVersion: 4, includePreviousContext: true });
+  s.complete = true;
+  await expect(panel(page).getByRole('heading', { name: '추천답변', exact: true })).toBeVisible();
+  await expect(panel(page)).toContainText('앞 대화 81개 확인 · 18개 참고');
+  await expect(panel(page).locator('.consulting-reply-card')).toHaveCount(1);
+  await expect(panel(page)).toContainText('도전 후보에 두고');
+  await panel(page).getByRole('button', { name: '이 답변을 입력창으로' }).click();
+  await expect(page.getByLabel('상담 메시지', { exact: true })).toHaveValue(body);
+  expect(sent(s)).toHaveLength(0);
 });
 test('새 메시지는 범위를 바꾸지 않고 알림만 표시하며 최신 조사서 변경은 추천을 지운다', async ({ page }) => {
   const s = fixture(); await enter(page, s, { desktop: true });

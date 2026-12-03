@@ -102,6 +102,26 @@ test('an extended job resumes with server time and repeated polls never extend i
   assert.equal(replyWaitDeadline(job, 11500, deadline), deadline);
   assert.equal(replyWaitDeadline({ ...job, remainingMs: 30000 }, 150000, deadline), 182000);
 });
+test('single drafts require the negotiated evidence format and remain within the message limit', () => {
+  assert.equal(validReplyAvailability({ reply: null, retryAfterMs: 0, reason: 'ready', replyContractVersion: 2, supportsSingleDraft: true }), true);
+  const body = '같은 전형의 컷과 가까우면 도전 후보로 볼 수 있어요.';
+  const draft = { style: 'core', body, sourceRefs: ['M01'] };
+  const evidence = { version: 'written-reply-evidence-v2', draftPolicyVersion: 4, scoreBasis: 'unavailable', referenceYear: null,
+    release: null, units: [], documents: [], catalogMatches: [], searchIncomplete: false,
+    uses: [{ style: 'core', claims: [], catalogMatchIds: [] }],
+    questions: [{ id: 'Q1', kind: 'admission_comparison', status: 'source_unavailable', sourceRefs: ['M01'],
+      conditions: [], review: null, unitIds: [], catalogMatchIds: [], officialIndexes: [] }] };
+  const job = { jobId: 'REPLY_' + 'a'.repeat(64), status: 'succeeded', replyContractVersion: 2, checks: [], drafts: [draft], evidence };
+  assert.equal(validReplyJob(job), true);
+  const contextual = { ...job, previousContext: { coverage: 'partial', messageCount: 18 }, previousInspectedCount: 81 };
+  assert.equal(validReplyJob(contextual), true);
+  assert.equal(validReplyJob({ ...contextual, previousInspectedCount: 17 }), false);
+  assert.equal(validReplyJob({ ...job, previousInspectedCount: 81 }), false);
+  assert.equal(validReplyJob({ ...job, drafts: [{ ...draft, body: '가'.repeat(1600) }] }), true);
+  assert.equal(validReplyJob({ ...job, drafts: [{ ...draft, body: '가'.repeat(1601) }] }), false);
+  assert.equal(validReplyJob({ ...job, drafts: [draft, { ...draft, style: 'empathic' }] }), false);
+  assert.equal(validReplyJob({ ...job, evidence: { ...evidence, draftPolicyVersion: 3 } }), false);
+});
 test('typed evidence binds visible units and original source roles while old completed replies stay compatible', () => {
   const sample = JSON.parse(readFileSync(new URL('../../studycrack-mobile-app/e2e/fixtures/written-reply-evidence.json', import.meta.url)));
   const job = { jobId: 'REPLY_' + 'a'.repeat(64), status: 'succeeded', ...sample };

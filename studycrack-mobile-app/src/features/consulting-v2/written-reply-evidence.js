@@ -43,10 +43,11 @@ export function evidenceUrl(value) {
 }
 export function validReplyEvidence(value) {
   const v2 = value?.version === 'written-reply-evidence-v2';
-  const questions = value?.draftPolicyVersion === 3;
+  const single = value?.draftPolicyVersion === 4;
+  const questions = value?.draftPolicyVersion === 3 || single;
   if (!value || !v2 && value.version !== 'written-reply-evidence-v1' || !['official_reviewed', 'historical_reference', 'student_reported', 'unavailable'].includes(value.scoreBasis)
       || ![null, 2026].includes(value.referenceYear) || !Array.isArray(value.units) || value.units.length > 12 || !Array.isArray(value.documents) || value.documents.length > 48
-      || !Array.isArray(value.uses) || value.uses.length !== 2 || JSON.stringify(value).length > 35000
+      || !Array.isArray(value.uses) || value.uses.length !== (single ? 1 : 2) || JSON.stringify(value).length > 35000
       || value.draftPolicyVersion !== undefined && !(v2 && questions) || questions !== (value.questions !== undefined)) return false;
   if ([...value.units, ...value.documents, ...value.uses].some(row => !row || typeof row !== 'object' || Array.isArray(row))
       || value.uses.some(use => !Array.isArray(use.claims) || use.claims.some(claim => !claim || typeof claim !== 'object' || Array.isArray(claim)))) return false;
