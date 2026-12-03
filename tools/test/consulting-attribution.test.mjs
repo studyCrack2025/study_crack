@@ -64,9 +64,9 @@ test('disabled application does not emit; open form is click only',()=>{
 
 test('transient attribution token failures retry only once with unchanged paid attribution',async()=>{
  const attributionSource=fs.readFileSync(new URL('../../js/consulting-ad-attribution.js',import.meta.url),'utf8');
- const run=async responses=>{
+ const run=async (responses,paid=true)=>{
   const requests=[],storage=new Map();
-  const window={location:{href:'https://studycrack.co.kr/2027-jungsi-consulting?utm_source=google&utm_campaign=consulting&utm_content=exact#consulting'},
+  const window={location:{href:'https://studycrack.co.kr/2027-jungsi-consulting'+(paid?'?utm_source=google&utm_campaign=consulting&utm_content=exact':'')+'#consulting'},
    CONFIG:{api:{consultingPublic:'https://example.invalid'}},
    sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)}};
   vm.runInNewContext(attributionSource,{window,URL,AbortController,setTimeout,clearTimeout,fetch:async(_,options)=>{
@@ -88,4 +88,7 @@ test('transient attribution token failures retry only once with unchanged paid a
  const invalid=await run([{ok:false,status:400},ok]);
  assert.equal(invalid.token,null);
  assert.equal(invalid.requests.length,1);
+ const untagged=await run([{ok:false,status:503},ok],false);
+ assert.equal(untagged.token,null);
+ assert.equal(untagged.requests.length,1);
 });
