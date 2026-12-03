@@ -79,7 +79,9 @@ test('active response validation accepts bounded waits and real message ranges, 
 test('previous context negotiation and job summaries accept only the public v2 shape', () => {
   const availability = { reply: null, retryAfterMs: 0, reason: 'ready', replyContractVersion: 2 };
   assert.equal(validReplyAvailability({ ...availability, supportsPreviousContext: true }), true);
+  assert.equal(validReplyAvailability({ ...availability, replyDraftPolicyVersion: 3 }), true);
   assert.equal(validReplyAvailability({ ...availability, replyContractVersion: undefined, supportsPreviousContext: true }), false);
+  assert.equal(validReplyAvailability({ ...availability, replyContractVersion: undefined, replyDraftPolicyVersion: 3 }), false);
   const job = { jobId: `REPLY_${'a'.repeat(64)}`, status: 'queued', replyContractVersion: 2 };
   assert.equal(validReplyJob(job), true);
   assert.equal(validReplyJob({ ...job, previousContext: { coverage: 'partial', messageCount: 4 } }), true);

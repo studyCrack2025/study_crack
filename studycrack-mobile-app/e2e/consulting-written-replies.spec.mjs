@@ -32,7 +32,8 @@ async function enter(page, s, { desktop = false } = {}) {
       let job = [...s.jobs.values()].findLast(row => row.caseId === data.caseId && row.expectedSessionId === data.expectedSessionId && ['queued', 'running'].includes(row.status));
       if (job && job.contextVersion !== (s.version || 'v1')) { job.status = 'stale'; job = null; }
       result = { reply: job || null, retryAfterMs: job ? 110000 : s.cooldownMs || 0, reason: job ? 'running' : s.cooldownMs ? 'cooldown' : 'ready',
-        ...(s.contractV2 ? { replyContractVersion: 2 } : {}), ...(s.supportsPreviousContext ? { supportsPreviousContext: true } : {}) };
+        ...(s.contractV2 ? { replyContractVersion: 2 } : {}), ...(s.numerical?.evidence?.draftPolicyVersion === 3 ? { replyDraftPolicyVersion: 3 } : {}),
+        ...(s.supportsPreviousContext ? { supportsPreviousContext: true } : {}) };
     }
     else if (type === 'counselor_create_written_reply') {
       if (s.busyOnce) { s.busyOnce = false; s.cooldownMs = 3000; return route.fulfill({ status: 429, json: { success: false, code: 'REPLY_BUSY' } }); }
@@ -354,22 +355,35 @@ test('후속 질문은 앞선 대화를 포함하고 수치 없는 모집 근거
   expect(sent(s)).toHaveLength(0);
 });
 
-test('성적 비교가 없는 질문도 공식 자료의 값과 원문을 상세에서 확인한다', async ({ page }) => {
+test('질문마다 공식 출처와 검토가 필요한 초안을 확인하고 입력창에 가져올 수 있다', async ({ page }) => {
   const s = fixture(), sample = structuredClone(numericalReply);
   s.contractV2 = true;
+  s.messages[0].body += ' 모집인원도 알고 싶어요.';
+  s.messages[2].body = '그러면 전과는 어떻게 하나요?';
   const doc = sample.evidence.documents[0];
-  s.numerical = { drafts: bodies.map((body, index) => ({ style: index ? 'empathic' : 'core', body, sourceRefs: ['S1', 'M03'] })), evidence: {
-    ...sample.evidence, version: 'written-reply-evidence-v2', units: [], searchIncomplete: false, catalogMatches: [], documents: [doc],
+  s.numerical = { drafts: bodies.map((body, index) => ({ style: index ? 'empathic' : 'core', body, sourceRefs: ['S1', 'M01', 'M03'] })),
+    checks: ['질문 2의 초안을 검토해 주세요.'], evidence: {
+    ...sample.evidence, version: 'written-reply-evidence-v2', draftPolicyVersion: 3, units: [], searchIncomplete: false, catalogMatches: [], documents: [doc],
     officialEvidence: [{ topic: 'history', target: '합성대학교 보건행정학과', year: 2027, status: 'verified',
       text: '2027학년도 모집인원은 14명이에요.', sourceIds: [doc.sourceId] }],
+    questions: [
+      { id: 'Q1', kind: 'admission_policy', status: 'comparable', sourceRefs: ['M01'], conditions: [], review: null, unitIds: [], catalogMatchIds: [], officialIndexes: [0] },
+      { id: 'Q2', kind: 'academic_transfer', status: 'source_unavailable', sourceRefs: ['M03'], conditions: [], review: 'draft_needed', unitIds: [], catalogMatchIds: [], officialIndexes: [] }
+    ],
     uses: ['core', 'empathic'].map(style => ({ style, claims: [], catalogMatchIds: [] })) } };
   await enter(page, s, { desktop: true });
   await panel(page).getByRole('button', { name: '최근 학생 질문 선택' }).click();
   await generate(page);
   const evidence = panel(page).locator('.consulting-reply-evidence').first();
+  await expect(evidence.locator(':scope > summary')).toContainText('공식 근거 1건');
   await evidence.locator(':scope > summary').click();
+  await expect(evidence.getByRole('heading', { name: '질문 1 · 모집 안내' })).toBeVisible();
+  await expect(evidence.getByRole('heading', { name: '질문 2 · 전과·복수전공' })).toBeVisible();
   await expect(evidence).toContainText('모집인원은 14명');
   await expect(evidence).toContainText('공식 자료 출처');
+  await expect(evidence).toContainText('이 질문의 답변 문장을 검토해 주세요.');
   await expect(evidence.getByRole('link')).toHaveAttribute('href', doc.url);
+  await panel(page).getByRole('button', { name: '이 답변을 입력창으로' }).first().click();
+  await expect(page.getByLabel('상담 메시지', { exact: true })).toHaveValue(bodies[0]);
   expect(sent(s)).toHaveLength(0);
 });
