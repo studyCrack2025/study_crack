@@ -1,4 +1,7 @@
-export const WRITTEN_REPLY_LIMITS = Object.freeze({ messages: 30, characters: 12000, waitMs: 120000 });
+export const WRITTEN_REPLY_LIMITS = Object.freeze({ messages: 30, characters: 12000, waitMs: 120000, standardBudgetMs: 110000, extendedBudgetMs: 180000 });
+export const WRITTEN_REPLY_TIMING_VERSION = 1;
+export const replyBudgetMs = job => job.replyBudgetMs ?? WRITTEN_REPLY_LIMITS.standardBudgetMs;
+export const replyWaitDeadline = (reply, at, previous = Infinity) => Math.min(previous, at + reply.remainingMs + 2000);
 const failureMessages = {
   REPLY_DISABLED: '추천 기능이 비활성 상태입니다. 운영 설정을 확인해주세요.',
   REPLY_SECRET_UNAVAILABLE: 'AI 연결 정보를 읽지 못했습니다. 서버 접근 권한을 확인해주세요.',
@@ -10,6 +13,7 @@ const failureMessages = {
   REPLY_PROVIDER_NETWORK: 'AI 서비스 연결이 끊겼습니다. 잠시 후 다시 추천해주세요.',
   REPLY_PROVIDER_TIMEOUT: 'AI 응답 시간이 초과됐습니다. 직접 답변을 작성하거나 다시 추천해주세요.',
   REPLY_PROVIDER_REFUSAL: '선택한 대화로 추천을 만들지 못했습니다. 질문 범위를 확인해주세요.',
+  REPLY_WORKER_TIMEOUT_CONFIG: '3분 추천을 위한 서버 실행 시간이 부족합니다. 운영 설정을 확인해주세요.',
   REPLY_PROVIDER_INCOMPLETE: 'AI 응답이 완료되지 않았습니다. 다시 추천해주세요.',
   REPLY_PROVIDER_INVALID: 'AI 응답 형식을 확인하지 못했습니다. 다시 추천해주세요.',
   REPLY_OUTPUT_INVALID: '추천답변 검증을 통과하지 못했습니다. 다시 추천해주세요.'
@@ -45,11 +49,14 @@ export function validReplyAvailability(value) {
   return Boolean(value && ['ready', 'running', 'cooldown'].includes(value.reason)
     && (value.replyContractVersion === undefined || value.replyContractVersion === 2)
     && (value.replyDraftPolicyVersion === undefined || value.replyDraftPolicyVersion === 3 && value.replyContractVersion === 2)
+    && (value.replyTimingVersion === undefined || value.replyTimingVersion === WRITTEN_REPLY_TIMING_VERSION && value.replyContractVersion === 2)
     && (value.supportsPreviousContext === undefined || value.supportsPreviousContext === true && value.replyContractVersion === 2)
-    && Number.isFinite(value.retryAfterMs) && value.retryAfterMs >= 0 && value.retryAfterMs <= 110000
+    && Number.isFinite(value.retryAfterMs) && value.retryAfterMs >= 0
+    && value.retryAfterMs <= (value.replyTimingVersion === WRITTEN_REPLY_TIMING_VERSION ? WRITTEN_REPLY_LIMITS.extendedBudgetMs : WRITTEN_REPLY_LIMITS.standardBudgetMs)
     && (value.reply === null || validReplyJob(value.reply) && ['queued', 'running'].includes(value.reply.status)
       && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(value.reply.startMessageId || '') && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(value.reply.endMessageId || '')
-      && value.reply.startMessageId <= value.reply.endMessageId));
+      && value.reply.startMessageId <= value.reply.endMessageId
+      && (value.reply.replyBudgetMs === undefined || value.replyTimingVersion === WRITTEN_REPLY_TIMING_VERSION)));
 }
 export function recentReplyRange(messages) {
   const index = messages.findLastIndex(row => row.senderRole === 'student' && row.body?.trim());
@@ -79,6 +86,9 @@ export function validReplyJob(job, { range, jobId } = {}) {
       || range && (job.startMessageId !== range.start || job.endMessageId !== range.end)
       || job.replyContractVersion !== undefined && job.replyContractVersion !== 2
       || !['queued', 'running', 'succeeded', 'failed', 'cancelled', 'expired', 'stale'].includes(job.status)) return false;
+  if (job.replyBudgetMs !== undefined && (job.replyContractVersion !== 2 || ![WRITTEN_REPLY_LIMITS.standardBudgetMs, WRITTEN_REPLY_LIMITS.extendedBudgetMs].includes(job.replyBudgetMs))
+    || job.remainingMs !== undefined && (!Number.isSafeInteger(job.remainingMs) || job.remainingMs < 0 || job.remainingMs > replyBudgetMs(job))
+    || job.replyBudgetMs !== undefined && job.remainingMs === undefined) return false;
   if (job.previousContext !== undefined) {
     const context = job.previousContext;
     if (job.replyContractVersion !== 2 || !context || !['complete', 'partial', 'unavailable'].includes(context.coverage)

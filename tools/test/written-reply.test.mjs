@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectedReplyMessages, replyRangeIssue, mergeReplyDraft, validReplyJob, validReplyAvailability, replyFailureMessage, writtenReplyUnavailableReason } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-model.js';
+import { selectedReplyMessages, replyRangeIssue, mergeReplyDraft, validReplyJob, validReplyAvailability, replyFailureMessage, replyWaitDeadline, writtenReplyUnavailableReason } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-model.js';
 import { createWrittenReply, getWrittenReply, cancelWrittenReply, getActiveWrittenReply } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-api.js';
 import { readFileSync } from 'node:fs';
 import { validReplyEvidence, unitEvidenceSources } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-evidence.js';
@@ -87,6 +87,20 @@ test('previous context negotiation and job summaries accept only the public v2 s
   assert.equal(validReplyJob({ ...job, previousContext: { coverage: 'partial', messageCount: 4 } }), true);
   for (const previousContext of [{ coverage: 'unavailable', messageCount: 1 }, { coverage: 'complete', messageCount: 19 },
     { coverage: 'complete', messageCount: 1, turns: [{ text: 'private' }] }]) assert.equal(validReplyJob({ ...job, previousContext }), false);
+});
+test('an extended job resumes with server time and repeated polls never extend its deadline', () => {
+  const job = { jobId: 'REPLY_' + 'f'.repeat(64), status: 'running', replyContractVersion: 2, replyBudgetMs: 180000, remainingMs: 179000,
+    startMessageId: '01K00000000000000000000001', endMessageId: '01K00000000000000000000003' };
+  const availability = { reply: job, retryAfterMs: 179000, reason: 'running', replyTimingVersion: 1, replyContractVersion: 2 };
+  assert.equal(validReplyAvailability(availability), true);
+  assert.equal(validReplyAvailability({ ...availability, replyTimingVersion: undefined }), false);
+  assert.equal(validReplyJob({ ...job, remainingMs: 181000 }), false);
+  assert.equal(validReplyJob({ ...job, replyBudgetMs: 125000 }), false);
+  assert.equal(validReplyJob({ ...job, replyBudgetMs: undefined }), false);
+  const deadline = replyWaitDeadline(job, 10000);
+  assert.equal(deadline, 191000);
+  assert.equal(replyWaitDeadline(job, 11500, deadline), deadline);
+  assert.equal(replyWaitDeadline({ ...job, remainingMs: 30000 }, 150000, deadline), 182000);
 });
 test('typed evidence binds visible units and original source roles while old completed replies stay compatible', () => {
   const sample = JSON.parse(readFileSync(new URL('../../studycrack-mobile-app/e2e/fixtures/written-reply-evidence.json', import.meta.url)));
