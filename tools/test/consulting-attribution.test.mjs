@@ -61,3 +61,31 @@ test('disabled application does not emit; open form is click only',()=>{
  assert.equal(s.events.length, 2);
  assert.ok(!s.events.some(e => /purchase|lead|sign_up/.test(e[0])));
 });
+
+test('transient attribution token failures retry only once with unchanged paid attribution',async()=>{
+ const attributionSource=fs.readFileSync(new URL('../../js/consulting-ad-attribution.js',import.meta.url),'utf8');
+ const run=async responses=>{
+  const requests=[],storage=new Map();
+  const window={location:{href:'https://studycrack.co.kr/2027-jungsi-consulting?utm_source=google&utm_campaign=consulting&utm_content=exact#consulting'},
+   CONFIG:{api:{consultingPublic:'https://example.invalid'}},
+   sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)}};
+  vm.runInNewContext(attributionSource,{window,URL,AbortController,setTimeout,clearTimeout,fetch:async(_,options)=>{
+   requests.push(JSON.parse(options.body));
+   const response=responses[requests.length-1];
+   if(response instanceof Error)throw response;
+   return response;
+  }});
+  return {token:await window.SCConsultingAttribution.getToken(),requests};
+ };
+ const ok={ok:true,status:200,json:async()=>({success:true,data:{token:'signed-token',expiresAt:new Date(Date.now()+60000).toISOString()}})};
+ for(const transient of [new TypeError('temporary network error'),{ok:false,status:503}]){
+  const result=await run([transient,ok]);
+  assert.equal(result.token,'signed-token');
+  assert.equal(result.requests.length,2);
+  assert.deepEqual(result.requests[0],result.requests[1]);
+  assert.deepEqual(result.requests[1].data,{source:'google',campaignId:'consulting',creativeId:'exact',productType:'consulting'});
+ }
+ const invalid=await run([{ok:false,status:400},ok]);
+ assert.equal(invalid.token,null);
+ assert.equal(invalid.requests.length,1);
+});
