@@ -31,15 +31,11 @@ function updateConsultingReportRevisionButtons() {
     reportRevisionNode('consultingReportRevisionBase').textContent = stale ? '작성 기준 본문이 바뀌었습니다. 입력은 보존했습니다. 최신 본문을 확인한 뒤 기준을 바꿔주세요.' : s.draft ? `본문 ${s.draft.baseContentRevision}을 기준으로 요청합니다. 원자료에 없는 내용은 새 사실로 반영하지 않습니다.` : '현재 본문이 준비되면 수정 요청을 작성할 수 있습니다.';
     if (typeof updateConsultingReportApprovalButtons === 'function') updateConsultingReportApprovalButtons();
 }
-function revisionEvidenceLabel(source) {
-    const labels = { conclusion:'상담 결론', requiredConditions:'필수 조건', flexibleConditions:'조정 가능한 조건', riskReason:'지원 성향의 근거', riskTolerance:'지원 성향', questions:'질문별 답변', clarifications:'상담에서 확인한 변경', comparisons:'비교 의견', planC:'추가 경로 의향', rationale:'판단 근거', furtherChecks:'추가 확인', unresolved:'미해결 사항', 'strategy.priorityOrder':'선택 기준 우선순위', 'preferences.rankedChoices':'희망 지원', 'conditions.repeatStudyAllowed':'재수 가능성', 'conditions.commuteLimit':'통학 범위' };
-    return `${source.kind === 'survey' ? '기초조사서' : '상담 정리'} · ${labels[source.path] || '지원 정보'}`;
-}
 function populateRevisionEvidence(selected = []) {
     const root = reportRevisionNode('consultingReportRevisionEvidence'); root.replaceChildren();
     for (const source of consultingReportRevisionState.context?.record?.content?.evidence || []) {
-        const label = reportRevisionElement('label', undefined, 'consulting-report-revision-evidence-row'), input = document.createElement('input'); input.type = 'checkbox'; input.value = source.id; input.checked = selected.includes(source.id); input.setAttribute('aria-label', revisionEvidenceLabel(source));
-        const copy = reportRevisionElement('span'); copy.append(reportRevisionElement('strong', revisionEvidenceLabel(source)), reportRevisionElement('span', source.value)); label.append(input, copy); root.append(label);
+        const label = reportRevisionElement('label', undefined, 'consulting-report-revision-evidence-row'), input = document.createElement('input'); input.type = 'checkbox'; input.value = source.id; input.checked = selected.includes(source.id); input.setAttribute('aria-label', reportContentEvidenceLabel(source));
+        const copy = reportRevisionElement('span'); copy.append(reportRevisionElement('strong', reportContentEvidenceLabel(source)), reportRevisionElement('span', source.value)); label.append(input, copy); root.append(label);
     }
 }
 function updateRevisionParagraphOptions() {
@@ -133,7 +129,7 @@ function revisionDiff(detail, comparison) {
     for (const diff of comparison.diff) {
         const section = reportRevisionElement('section', undefined, 'consulting-report-revision-change'); section.append(reportRevisionElement('h5', `${reportRevisionTargets[diff.target]} · 문단 ${diff.paragraphIndex + 1}`));
         const grid = reportRevisionElement('div', undefined, 'consulting-report-revision-diff');
-        for (const [side, label] of [['before', '수정 전'], ['after', '수정 후']]) { const card = reportRevisionElement('div'); card.dataset.side = side; card.append(reportRevisionElement('strong', label), reportRevisionElement('p', diff[side]?.text || (side === 'before' ? '추가된 문단입니다.' : '삭제된 문단입니다.'))); for (const id of diff[side]?.sourceRefs || []) { const source = comparison.evidence.find(e => e.id === id); if (source) card.append(reportRevisionElement('small', revisionEvidenceLabel(source))); } grid.append(card); }
+        for (const [side, label] of [['before', '수정 전'], ['after', '수정 후']]) { const card = reportRevisionElement('div'); card.dataset.side = side; card.append(reportRevisionElement('strong', label), reportRevisionElement('p', diff[side]?.text || (side === 'before' ? '추가된 문단입니다.' : '삭제된 문단입니다.'))); for (const id of diff[side]?.sourceRefs || []) { const source = comparison.evidence.find(e => e.id === id); if (source) card.append(reportRevisionElement('small', reportContentEvidenceLabel(source))); } grid.append(card); }
         section.append(grid); detail.append(section);
     }
     if (!comparison.diff.length) detail.append(reportRevisionElement('p', '본문 변경 없이 추가 검토 사항을 안내했습니다.'));

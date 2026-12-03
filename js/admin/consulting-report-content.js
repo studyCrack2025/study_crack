@@ -5,7 +5,7 @@ let consultingReportContentPoll = null;
 let consultingReportContentPolls = 0;
 const reportContentNode = id => document.getElementById(id);
 const reportContentMessage = (text, state = '') => consultingWorkspaceStatus('consultingReportContentStatus', text, state);
-const reportContentErrors = { AI_DISABLED: 'AI 생성이 중지돼 있습니다. 운영 설정을 확인해주세요.', AI_SECRET_UNAVAILABLE: 'AI 연결 설정을 확인하지 못했습니다.', AI_SECRET_INVALID: 'AI 연결 설정을 확인해주세요.', AI_PROVIDER_HTTP_401: 'AI 인증 설정을 확인해주세요.', AI_PROVIDER_HTTP_429: 'AI 사용 한도 또는 요청량을 확인해주세요.', AI_PROVIDER_TIMEOUT: 'AI 응답 시간이 초과됐습니다.', AI_PROVIDER_INCOMPLETE: '본문 생성을 마치지 못했습니다.', AI_PROVIDER_REFUSAL: '제공된 자료로 본문을 생성하지 못했습니다.', AI_CONTENT_SOURCE_CHANGED: '작성 기준이나 담당 권한이 변경되었습니다.', AI_CONTENT_UNSUPPORTED_CLAIM: '수치·표현 검사를 통과하지 못했습니다.', AI_CONTENT_REFERENCE_INVALID: '본문 근거 연결을 확인해야 합니다.', AI_CONTENT_SOURCE_NOT_REFLECTED: '조사서·상담 반영 검사를 통과하지 못했습니다.', AI_CONTENT_PII_DETECTED: '상담 정리에 포함된 개인정보를 확인해주세요.' };
+const reportContentErrors = { AI_DISABLED: 'AI 생성이 중지돼 있습니다. 운영 설정을 확인해주세요.', AI_SECRET_UNAVAILABLE: 'AI 연결 설정을 확인하지 못했습니다.', AI_SECRET_INVALID: 'AI 연결 설정을 확인해주세요.', AI_PROVIDER_HTTP_401: 'AI 인증 설정을 확인해주세요.', AI_PROVIDER_HTTP_429: 'AI 사용 한도 또는 요청량을 확인해주세요.', AI_PROVIDER_TIMEOUT: 'AI 응답 시간이 초과됐습니다.', AI_PROVIDER_INCOMPLETE: '본문 생성을 마치지 못했습니다.', AI_PROVIDER_REFUSAL: '제공된 자료로 본문을 생성하지 못했습니다.', AI_CONTENT_SOURCE_CHANGED: '작성 기준이나 담당 권한이 변경되었습니다.', AI_CONTENT_UNSUPPORTED_CLAIM: '수치·표현 검사를 통과하지 못했습니다.', AI_CONTENT_REFERENCE_INVALID: '본문 근거 연결을 확인해야 합니다.', AI_CONTENT_SOURCE_NOT_REFLECTED: '상담에서 확인한 조건이나 답변을 관련 문단에서 찾지 못했습니다.', AI_CONTENT_ANALYSIS_REQUIRED: '과목별 분석이나 플랜 비교 근거를 확인하지 못했습니다.', AI_CONTENT_PII_DETECTED: '상담 정리에 포함된 개인정보를 확인해주세요.' };
 function resetConsultingReportContent(preserveRevisions = false) {
     consultingReportContentGeneration++; clearTimeout(consultingReportContentPoll); consultingReportContentPoll = null; consultingReportContentPolls = 0;
     consultingReportContent = null; consultingReportContentBusy = false;
@@ -20,12 +20,22 @@ function updateConsultingReportContentButtons() {
     const blocked = (typeof consultingReportPdfBusy !== 'undefined' && consultingReportPdfBusy) || (typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || (typeof consultingReportRevisionBusy !== 'undefined' && consultingReportRevisionBusy) || consultingReportContentBusy || consultingReportSourceBusy || consultingReportSourceDirty || consultingReportFactsBusy;
     reportContentNode('consultingReportGenerateContent').disabled = blocked || consultingReportContent?.canGenerate !== true;
     reportContentNode('consultingReportRefreshContent').disabled = (typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || consultingReportContentBusy || (typeof consultingReportRevisionBusy !== 'undefined' && consultingReportRevisionBusy) || !consultingReportSource?.caseId;
-    reportContentNode('consultingReportGenerateContent').textContent = ['failed', 'stale'].includes(consultingReportContent?.status) ? '현재 기준으로 다시 생성' : 'AI 보고서 본문 생성';
+    const currentPlan = consultingReportSource?.reportFacts?.status === 'current' && typeof consultingReportSource.reportFacts.canRegenerate === 'boolean';
+    reportContentNode('consultingReportGenerateContent').textContent = currentPlan ? '이 플랜으로 보고서 생성'
+        : ['failed', 'stale'].includes(consultingReportContent?.status) ? '현재 기준으로 다시 생성' : 'AI 보고서 본문 생성';
+}
+function reportContentEvidenceLabel(source) {
+    const labels = {conclusion:'상담 결론',requiredConditions:'필수 조건',flexibleConditions:'조정 가능한 조건',riskTolerance:'지원 성향',riskReason:'지원 성향의 근거',questions:'질문별 답변',clarifications:'상담에서 확인한 변경',comparisons:'비교 의견',planC:'추가 경로 검토 의향',rationale:'판단 근거',furtherChecks:'추가 확인',unresolved:'미해결 사항','strategy.priorityOrder':'선택 기준 우선순위','strategy.riskTolerance':'지원 성향','conditions.repeatStudyAllowed':'재수 가능성','conditions.dormitoryAllowed':'기숙사 이용','conditions.commuteLimit':'통학 범위','preferences.rankedChoices':'희망 지원','preferences.additionalPreference':'추가 희망 사항','studentStatus.residenceRegion':'거주 지역','studentStatus.applicantType':'지원자 구분'};
+    const path = source.path.replace(/ \(연속 근거 [0-9]+\/[0-9]+\)$/, '').replace(/^(questions|clarifications|comparisons)\..+$/, '$1');
+    return `${source.kind === 'survey' ? '기초조사서' : '상담 정리'} · ${labels[path] || '지원 정보'}`;
 }
 function reportContentParagraph(parent, paragraph, evidence) {
     const block = reportFactElement('div', undefined, 'consulting-report-content-paragraph'); block.append(reportFactElement('p', paragraph.text));
     const detail = reportFactElement('details'), summary = reportFactElement('summary', '작성 근거 확인'); detail.append(summary);
-    for (const id of paragraph.sourceRefs || []) { const source = evidence.find(s => s.id === id); if (source) detail.append(reportFactElement('p', `${source.kind === 'survey' ? '기초조사서' : '상담 정리'} · ${({conclusion:'상담 결론',requiredConditions:'필수 조건',flexibleConditions:'조정 가능한 조건',riskTolerance:'지원 성향',riskReason:'지원 성향의 근거',questions:'질문별 답변',clarifications:'상담에서 확인한 변경',comparisons:'비교 의견',planC:'추가 경로 검토 의향',rationale:'판단 근거',furtherChecks:'추가 확인',unresolved:'미해결 사항','strategy.priorityOrder':'선택 기준 우선순위','strategy.riskTolerance':'지원 성향','conditions.repeatStudyAllowed':'재수 가능성','conditions.dormitoryAllowed':'기숙사 이용','conditions.commuteLimit':'통학 범위','preferences.rankedChoices':'희망 지원','preferences.additionalPreference':'추가 희망 사항','studentStatus.residenceRegion':'거주 지역','studentStatus.applicantType':'지원자 구분'})[source.path] || '학생이 작성한 지원 정보'}\n${source.value}`)); }
+    for (const id of paragraph.sourceRefs || []) {
+        const source = evidence.find(s => s.id === id);
+        if (source) detail.append(reportFactElement('p', `${reportContentEvidenceLabel(source)}\n${source.value}`));
+    }
     if (paragraph.factRefs?.length) detail.append(reportFactElement('p', '계산 자료 참조 · ' + paragraph.factRefs.join(', ')));
     block.append(detail); parent.append(block);
 }

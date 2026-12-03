@@ -24,6 +24,12 @@ async function prepare(page, options = {}) {
             frozen: null, sourceStatus: { status: 'not_frozen', reasons: [] }, history: [{ revision: 1, savedAt: summary.savedAt }], evidenceOptions: [{ id: '01K00000000000000000000001', label: '학생 · 기숙사 이용도 검토할 수 있어요.' }],
             consultation: { status: 'completed', endAt: '2026-12-07T01:30:00.000Z' } };
         window.__reportSource = { ws, calls: [], versions: [structuredClone(summary)], deferGet: options.deferGet, failSave: false, failGet: false };
+        if (options.draft) {
+            ws.canDraftConsultation = true;
+            ws.summary = null;
+            ws.questions = [...ws.questions, { id: 'Q_open', question: '기숙사 이용을 확인했나요?' }, { id: 'Q_optional', question: '지원 전략' }];
+            ws.optionalQuestionIds = ['Q_optional'];
+        }
         if (options.facts) {
             const facts = ['ga', 'na', 'da'].map((group, i) => ({ admissionUnitId: 'UNIT_TEST_00' + i, universityName: i === 0 ? '<svg onload=alert(1)> 대학' : '합성대학교', admissionUnitName: '긴 모집단위 이름을 정확하게 확인하는 합성학과', campusName: '합성캠퍼스', admissionGroup: group,
                 convertedScore: 0, maximumScore: 1000, expectedCutoff: i === 2 ? null : { low: 700, point: 710, high: 720 }, cutoffStatistic: i === 2 ? 'unconfirmed' : 'registered_70pct', scoreDelta: i === 2 ? null : -710,
@@ -36,6 +42,7 @@ async function prepare(page, options = {}) {
             window.__reportSource.factResult = result;
             if (options.withFactsResult) Object.assign(ws.reportFacts, { revision: 1, status: options.staleFacts ? 'stale' : 'current', record: { revision: 1, sourceRevision: 1, calculatedAt: summary.savedAt, result } });
         }
+        if (options.planReview) ws.reportFacts.canRegenerate = true;
         if (options.withContent) {
             const ws = window.__reportSource.ws, result = window.__reportSource.factResult;
             ws.reportContent = { canGenerate: !options.readOnly, status: 'not_generated', sourceDigest: ws.sourceDigest, factsDigest: 'sha256:' + 'b'.repeat(64), job: null, record: null };
@@ -126,6 +133,18 @@ async function prepare(page, options = {}) {
                 if (state.failGet) throw Object.assign(new Error('자료를 다시 불러오지 못했습니다.'), { status: 503 });
                 data = structuredClone(state.ws);
                 if (input.data.summaryRevision) { data.summary = structuredClone(state.versions.find(v => v.revision === input.data.summaryRevision)); data.canEdit = false; }
+            } else if (input.type === 'admin_queue_report_consultation_draft') {
+                data = { status: 'pending' };
+            } else if (input.type === 'admin_get_report_consultation_draft') {
+                data = { caseId, status: 'completed', summaryRevision: state.ws.currentSummaryRevision, surveyDigest: state.ws.surveyDigest,
+                    jobId: 'REPORT_CONTENT_CONSULTATION_DRAFT', optionalQuestionIds: state.ws.optionalQuestionIds,
+                    result: { conclusion: '통학을 우선합니다.', requiredConditions: '통학 90분 이내', openIssues: [],
+                        decisionDetails: { flexibleConditions: { text: '계열은 관련 전공까지 검토합니다.', refs: ['NOTE'] },
+                            rationale: { text: '전공보다 통학 조건이 우선입니다.', refs: ['NOTE'] },
+                            furtherChecks: { text: '모집요강에서 계열별 지원 조건을 확인합니다.', refs: ['NOTE'] } },
+                        questions: [{ id: 'Q_synthetic', status: 'answered', answer: '한 군은 안정 지원을 봅니다.' },
+                            { id: 'Q_open', status: 'open', answer: '기숙사 조건을 확인해야 합니다.' }],
+                        evidence: [{ id: 'NOTE', role: 'note', excerpt: '' }] } };
             } else if (input.type === 'admin_queue_report_content') {
                 if (state.deferContent) await new Promise(resolve => { state.resolveContent = resolve; });
                 state.ws.caseRevision++; Object.assign(state.ws.reportContent, { canGenerate: false, status: 'pending', job: { jobId: 'REPORT_CONTENT_SYNTHETIC', status: 'pending', attempts: 0 } });
@@ -182,9 +201,11 @@ async function prepare(page, options = {}) {
                 if (state.deferFacts) await new Promise(resolve => { state.resolveFacts = resolve; });
                 if (state.failFacts) throw Object.assign(new Error('원자료가 변경되어 결과를 저장하지 않았습니다.'), { status: 409 });
                 state.ws.caseRevision++;
-                Object.assign(state.ws.reportFacts, { status: 'current', revision: 1, record: { revision: 1, sourceRevision: 1, calculatedAt: summary.savedAt, result: state.factResult } });
+                const revision = (state.ws.reportFacts.revision || 0) + 1;
+                Object.assign(state.ws.reportFacts, { status: 'current', revision, record: { revision, sourceRevision: 1, calculatedAt: summary.savedAt, result: state.factResult } });
+                if (input.data.regenerate) state.ws.reportContent.factsDigest = 'sha256:' + 'e'.repeat(64);
                 if (state.failRefreshAfterFacts) state.failGet = true;
-                data = { revision: 1, unchanged: false, result: state.factResult };
+                data = { revision, unchanged: false, result: state.factResult };
             }
             return { json: async () => ({ success: true, data }) };
         };
@@ -731,4 +752,36 @@ test('정식 보고서도 현행식·기존자료·70% 단독의 기준과 범�
     await expect(cards.first()).toContainText('수치를 표시하지 않습니다');await expect(cards.first()).not.toContainText('250');
     await page.evaluate(()=>{const ws=window.__reportSource.ws.reportFacts;const r=ws.record.result.facts[0].referenceComparison;r.probability=null;r.offerEstimate.high=76;renderConsultingReportFacts(ws);});
     await expect(cards.first()).toContainText('수치를 표시하지 않습니다');await expect(cards.first()).not.toContainText('약 72%');
+});
+
+test('서면상담 초안은 답변과 미해결 질문을 채우고 참고 주제를 접은 뒤 명시적 저장을 기다린다', async ({ page }) => {
+    await prepare(page, { draft: true });
+    await expect(page.locator('[data-question-id="Q_optional"]')).toBeHidden();
+    await page.getByRole('button', { name: '상담 기록에서 초안 만들기' }).click();
+    await expect(page.locator('#consultingReportDraftPreview')).toContainText('통학을 우선합니다.');
+    await expect(page.locator('#consultingReportDraftPreview')).toContainText('상담 판단 근거 · 전공보다 통학 조건이 우선입니다.');
+    await page.getByLabel('조정할 수 있는 조건').fill('상담사가 확인한 조건 우선');
+    await page.getByRole('button', { name: '초안을 상담 정리에 반영' }).click();
+    await expect(page.getByLabel('상담 결론', { exact: true })).toHaveValue('통학을 우선합니다.');
+    await expect(page.getByLabel('미해결 질문 여부')).toHaveValue('open');
+    await expect(page.locator('[data-question-id="Q_synthetic"] [data-answer]')).toHaveValue('한 군은 안정 지원을 봅니다.');
+    expect(await page.evaluate(() => window.__reportSource.calls.some(call => call.type === 'admin_save_report_consultation_summary'))).toBe(false);
+    await page.locator('#consultingReportSaveSummary').click();
+    const saved = await page.evaluate(() => window.__reportSource.calls.find(call => call.type === 'admin_save_report_consultation_summary').data);
+    expect(saved.consultationDraftJobId).toBe('REPORT_CONTENT_CONSULTATION_DRAFT');
+    expect(saved.summary.questions).toContainEqual({ id: 'Q_optional', status: 'omitted', answer: '' });
+    expect(saved.summary).toMatchObject({ flexibleConditions: '상담사가 확인한 조건 우선', rationale: '전공보다 통학 조건이 우선입니다.',
+        furtherChecks: '모집요강에서 계열별 지원 조건을 확인합니다.' });
+});
+
+test('플랜 재추천은 본문을 생성하지 않고 확정 버튼만 최신 플랜으로 본문을 요청한다', async ({ page }) => {
+    await prepare(page, { facts: true, withFactsResult: true, withContent: true, planReview: true });
+    await page.getByRole('button', { name: '다른 플랜 A·B 추천' }).click();
+    await expect(page.locator('#consultingReportFactsStatus')).toContainText('계산 결과 2');
+    const calls = await page.evaluate(() => window.__reportSource.calls);
+    expect(calls.find(call => call.type === 'admin_calculate_report_facts').data).toMatchObject({ regenerate: true, expectedFactsRevision: 1 });
+    expect(calls.some(call => call.type === 'admin_queue_report_content')).toBe(false);
+    await page.getByRole('button', { name: '이 플랜으로 보고서 생성' }).click();
+    const generation = await page.evaluate(() => window.__reportSource.calls.find(call => call.type === 'admin_queue_report_content').data);
+    expect(generation.factsDigest).toBe('sha256:' + 'e'.repeat(64));
 });

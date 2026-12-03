@@ -46,7 +46,7 @@ function representativeCard(group, label, target, result) {
   return { group, label, status: score || notice || externalCutoff ? 'ready' : 'held', identity: { university: target.selection.universityName, campus: result.selectionCampusName ?? target.selection.campusName, unit: target.selection.unitName, track: target.selection.trackName }, score, cutoff: notice && !externalCutoff ? null : lines[0].value,
     ...(externalCutoff ? { cutoffLabel: lines[0].label } : {}),
     indicator: { ...calculatorIndicator(result), points: null, caption: notice ? '전형 확인' : '지원 단계' },
-    reference: score && !notice ? { label: '입결 기준', lines, note: reference?.historical70 ? HISTORICAL_CUTOFF_NOTE : null } : null, notes };
+    reference: (score && !notice || externalCutoff?.reference70) ? { label: '입결 기준', lines, note: reference?.historical70 ? HISTORICAL_CUTOFF_NOTE : null } : null, notes };
 }
 
 function portfolioSummary(profile, plan, compared, cards) {

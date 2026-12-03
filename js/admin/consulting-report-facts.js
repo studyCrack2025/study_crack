@@ -59,7 +59,12 @@ function resetConsultingReportFacts() {
     reportFactStatus(''); updateConsultingReportFactsButton();
 }
 function updateConsultingReportFactsButton() {
-    reportFactsNode('consultingReportCalculateFacts').disabled = (typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || consultingReportFactsBusy || consultingReportSourceBusy || consultingReportSourceDirty || consultingReportFacts?.canCalculate !== true || reportFactsWaitingCodes(consultingReportFacts).length > 0;
+    const disabled = (typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || consultingReportFactsBusy || consultingReportSourceBusy || consultingReportSourceDirty || consultingReportFacts?.canCalculate !== true || reportFactsWaitingCodes(consultingReportFacts).length > 0;
+    reportFactsNode('consultingReportCalculateFacts').disabled = disabled;
+    const regenerate = reportFactsNode('consultingReportRegeneratePlans');
+    regenerate.hidden = consultingReportFacts?.canRegenerate !== true;
+    regenerate.disabled = disabled || regenerate.hidden;
+    if (typeof consultingReportContentBusy !== 'undefined' && consultingReportContentBusy) regenerate.disabled = true;
 }
 function reportFactCard(fact, prefix) {
     const card = reportFactElement('article', undefined, 'consulting-report-fact-card');
@@ -165,14 +170,16 @@ function renderConsultingReportFacts(workspace) {
     for (const option of result.planC.alternatives) { const fact = facts.get(option.factId); if (fact) c.append(reportFactCard(fact, option.status === 'discussion_required' ? '학생 의향 추가 확인 필요' : '허용 범위 안의 조건부 검토')); }
     if (!result.planC.alternatives.length) c.append(reportFactElement('p', '현재 기준에서 제안할 검수된 대안이 없습니다.')); reportFactsWarnings(c, result.planC.reasonCodes); root.append(c);
 }
-async function calculateConsultingReportFacts() {
+async function calculateConsultingReportFacts(regenerate = false) {
+    if (regenerate && reportFactsNode('consultingReportRegeneratePlans').disabled) return;
     if ((typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || consultingReportFactsBusy || consultingReportSourceBusy || consultingReportSourceDirty || consultingReportFacts?.canCalculate !== true || reportFactsWaitingCodes(consultingReportFacts).length) return;
     const generation = consultingReportFactsGeneration, source = consultingReportSource;
     consultingReportFactsBusy = true; updateConsultingReportSourceButtons(); reportFactsNode('consultingReportFactsPanel').setAttribute('aria-busy', 'true'); reportFactStatus('전체 후보를 평가하고 점수·지원 플랜을 계산하고 있습니다.');
     try {
-        const result = await requestConsultingAdmin('admin_calculate_report_facts', { caseId: source.caseId, expectedCaseRevision: source.caseRevision, expectedSourceRevision: consultingReportFacts.sourceRevision, expectedSourceDigest: consultingReportFacts.sourceDigest });
+        const result = await requestConsultingAdmin('admin_calculate_report_facts', { caseId: source.caseId, expectedCaseRevision: source.caseRevision, expectedSourceRevision: consultingReportFacts.sourceRevision, expectedSourceDigest: consultingReportFacts.sourceDigest,
+            ...(regenerate ? { regenerate: true, expectedFactsRevision: consultingReportFacts.revision } : {}) });
         if (generation !== consultingReportFactsGeneration) return;
-        const loaded = await loadConsultingReportSource(source.caseId, undefined, result.unchanged ? '같은 기준의 기존 계산 결과를 확인했습니다.' : '점수 분석과 지원 플랜을 저장했습니다.', true);
+        const loaded = await loadConsultingReportSource(source.caseId, undefined, result.unchanged ? '같은 기준의 기존 계산 결과를 확인했습니다.' : regenerate ? '다른 플랜 A·B를 계산했습니다. 두 조합을 확인해주세요.' : '점수 분석과 지원 플랜을 저장했습니다.', true);
         if (!loaded && generation === consultingReportFactsGeneration) { consultingReportFacts.canCalculate = false; reportFactStatus('계산 응답은 받았지만 최신 자료를 다시 읽지 못했습니다. 작성 자료를 새로고침해주세요.', 'error'); }
     } catch (error) { if (generation === consultingReportFactsGeneration) reportFactStatus(error.message || '계산하지 못했습니다. 최신 작성 기준과 자료 연결을 확인해주세요.', 'error'); }
     finally { if (generation === consultingReportFactsGeneration) { consultingReportFactsBusy = false; reportFactsNode('consultingReportFactsPanel').setAttribute('aria-busy', 'false'); updateConsultingReportSourceButtons(); } }
