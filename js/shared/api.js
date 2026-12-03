@@ -36,7 +36,8 @@ function readSiteEnrollmentTransient() {
         if (value?.version !== 1 || !/^web_[0-9a-f-]{36}$/i.test(value.requestKey || '') || !/^[A-Za-z0-9_-]{43}$/.test(value.token || '')
             || !['consulting', 'calculator'].includes(value.productType) || !Number.isSafeInteger(value.capturedAt)
             || value.capturedAt > Date.now() || Date.now() - value.capturedAt > 86400000) return null;
-        return { version: 1, requestKey: value.requestKey, token: value.token, productType: value.productType, capturedAt: value.capturedAt };
+        return { version: 1, requestKey: value.requestKey, token: value.token, productType: value.productType, capturedAt: value.capturedAt,
+            ...(['saved', 'review_required'].includes(value.receiptState) ? { receiptState: value.receiptState } : {}) };
     } catch (_) { return null; }
 }
 
