@@ -10,6 +10,12 @@ export function formatCalculatorScore(value, preservePrecision = false) {
 export const referenceScoreLabel = reference => reference.scoreScope === 'csat_component' ? '수능 반영점수'
   : reference.legacyScore ? '기존 산식 환산점수' : '예상 환산점수';
 
+const trackLabels = new Map([
+  ['curriculum_excellence', '교과우수전형'], ['regional_balanced', '지역균형전형'],
+  ['general_contract', '일반전형'], ['christian', '기독교전형']
+]);
+export const calculatorTrackLabel = track => trackLabels.get(track) ?? track;
+
 const isScore = value => Number.isFinite(value) && value >= 0;
 const displayedCutoffs = possibility => ['available', 'reference_only'].includes(possibility?.status) ? possibility.cutoffs : null;
 
@@ -54,7 +60,7 @@ export function calculatorCutoffLines(reference, possibility, { showOffer = true
   }
   const external70 = pass === null ? externalCutoff?.reference70 : null;
   if (external70?.basis === 'peer_estimate') {
-    lines.push({ label: '유사 전형 기반 예상 70% 컷', value: `약 ${formatCalculatorScore(external70.score)}점` });
+    lines.push({ label: '유사학과 기반 추정 70% 컷', value: `약 ${formatCalculatorScore(external70.score)}점` });
   }
   const offer = showOffer && calculatorOfferLine(possibility);
   if (offer) lines.push(offer);

@@ -1,6 +1,6 @@
 import React from 'react';
 import CalculatorForecast, { calculatorForecastNote } from './CalculatorForecast.jsx';
-import { calculatorCardScoreComparison, calculatorOfferLine, formatCalculatorScore, OFFER_ESTIMATE_NOTE, referenceScoreLabel } from './calculator-display.js';
+import { calculatorCardScoreComparison, calculatorOfferLine, calculatorTrackLabel, formatCalculatorScore, OFFER_ESTIMATE_NOTE, referenceScoreLabel } from './calculator-display.js';
 import CalculatorReference, { CalculatorCautions, CalculatorCutoffLines, CARD_SCORE_COMPARISON_NOTE } from './CalculatorReference.jsx';
 import { calculatorSelectionNotice } from './calculator-indicators.js';
 
@@ -31,8 +31,8 @@ export default function CalculatorResult({ result, current, selectedId, onSelect
   const explanation = notice?.note || explanations[result.reasonCodes.find(code => explanations[code])] || '이 모집단위의 산식·지원 조건을 더 확인해야 합니다. 현재는 점수를 제공하지 않습니다.';
   const maximumNote = formal && (result.scoreScale === 'raw_points' ? '별도 기준 만점이 없는 점수입니다.' : `기준 만점 ${formatted(result.maximumScore)}점 · 가산점에 따라 초과할 수 있습니다.`);
   return <div className="jcalc-result" data-card={exactSelection || undefined}>
-    {!notice && !exactSelection && result.choices.length > 1 && <label className="jcalc-field"><span>캠퍼스·전형·모집군</span><select aria-label={`${result.university} ${result.major} 전형 선택`} value={selectedId || ''} onChange={event => onSelect(event.target.value)}><option value="">선택해주세요</option>{result.choices.map(option => <option key={option.admissionUnitId} value={option.admissionUnitId}>{option.campusName} · {option.unitName} · {option.trackName} · {groups[option.admissionGroup]}</option>)}</select></label>}
-    {current && !notice && !exactSelection && selected && <p className="jcalc-result-context">{selected.campusName} · {selected.unitName}<br />{selected.trackName} · {groups[selected.admissionGroup]}</p>}
+    {!notice && !exactSelection && result.choices.length > 1 && <label className="jcalc-field"><span>캠퍼스·전형·모집군</span><select aria-label={`${result.university} ${result.major} 전형 선택`} value={selectedId || ''} onChange={event => onSelect(event.target.value)}><option value="">선택해주세요</option>{result.choices.map(option => <option key={option.admissionUnitId} value={option.admissionUnitId}>{option.campusName} · {option.unitName} · {calculatorTrackLabel(option.trackName)} · {groups[option.admissionGroup]}</option>)}</select></label>}
+    {current && !notice && !exactSelection && selected && <p className="jcalc-result-context">{selected.campusName} · {selected.unitName}<br />{calculatorTrackLabel(selected.trackName)} · {groups[selected.admissionGroup]}</p>}
     {current ? formal ? <div className="jcalc-score"><span>예상 환산점수</span><strong>{formatted(result.convertedScore)}<small>점</small></strong>{!exactSelection && <small>{maximumNote}</small>}</div>
       : (notice || !previewCutoff && !hasReference) && <p className="jcalc-result-message">{!notice && status === 'ineligible' && <b>응시 조건 확인 필요<br /></b>}{explanation}</p>
       : <p className="jcalc-result-message">입력 조건이 바뀌었습니다. 환산점수를 다시 조회해주세요.</p>}
