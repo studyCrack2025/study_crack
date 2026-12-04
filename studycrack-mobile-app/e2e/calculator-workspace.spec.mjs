@@ -26,11 +26,13 @@ async function setup(page, options = {}) {
   const recommend = (route, recommendation) => {
     const { admissionGroup, preferences, previousUniversities } = recommendation;
     state.recommendationCalls ??= []; state.recommendationCalls.push(recommendation);
+    const base = { success: true, contractVersion: 'calculator-recommendations-v1', admissionYear: 2027,
+      admissionGroup, strategy: preferences.strategy, scoreBasis: 'estimated', repeatedUniversities: 0 };
+    if (state.recommendationReply) return route.fulfill({ json: { ...base, ...state.recommendationReply } });
     const rounds = [['예시서울대', '예시경기대'], ['새서울대', '새경기대'], ['다른서울대', '다른경기대']];
     const round = Math.min(2, previousUniversities.length / 2);
     const names = rounds[round];
-    return route.fulfill({ json: { success: true, contractVersion: 'calculator-recommendations-v1', admissionYear: 2027,
-      admissionGroup, strategy: preferences.strategy, scoreBasis: 'estimated', repeatedUniversities: 0,
+    return route.fulfill({ json: { ...base,
       items: groupedTargets.filter(row => row.selection.admissionGroup === admissionGroup).map((row, index) => ({
         target: { ...row, university: names[index], selection: { ...row.selection, universityName: names[index] } },
         universityKey: 'UNIV_' + String(index + round * 2 + 1).repeat(32),
@@ -157,6 +159,34 @@ async function addTarget(page) {
   await page.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('예시대학교'); await page.getByRole('button', { name: /예시대학교/ }).click();
   await page.getByRole('button', { name: '예시학과 후보에 추가', exact: true }).click();
 }
+
+test('지원 성향 밖 대안과 위험 후보만 있는 경우를 구분하고 대안을 지원 조합에 담는다', async ({ page }) => {
+  const state = await setup(page, { grouped: true, recommendations: true, eligibility: true });
+  const alternative = { target: groupedTargets[0], universityKey: 'UNIV_' + '1'.repeat(32), tier: 0,
+    riskBand: 'stable', convertedScore: 745, cutoffs: { pass: 700, registered70: 735 } };
+  state.recommendationReply = { items: [], alternative };
+  await saveScores(page, 'male');
+  await workspaceTab(page, '내 성적').click();
+  await page.getByRole('button', { name: '성적 수정', exact: true }).click();
+  await page.getByRole('combobox', { name: '지원 성향', exact: true }).selectOption('ambitious');
+  await page.getByRole('button', { name: '추천 조건 저장', exact: true }).click();
+  await expect(page.getByRole('region', { name: '저장한 내 성적', exact: true })).toBeVisible();
+  await workspaceTab(page, '지원 조합').click();
+  await page.getByRole('button', { name: '가군 후보 찾기', exact: true }).click();
+  const picker = page.getByRole('dialog');
+  await expect(picker).toContainText('다른 지원 단계의 후보를 보여드려요');
+  await expect(picker).toContainText('예시대학교 · 안정');
+  const reroll = picker.getByRole('button', { name: '다시 추천받기' });
+  state.recommendationReply = { items: [], emptyReason: 'risky_only' };
+  await reroll.click();
+  await expect(picker).toContainText('현재 성적으로 비교 가능한 후보는 모두 위험 단계입니다.');
+  await expect(picker.getByRole('button', { name: /이 후보 담기/ })).toHaveCount(0);
+  expect(state.recommendationCalls[1].previousUniversities).toEqual([alternative.universityKey]);
+  state.recommendationReply = { items: [], alternative };
+  await reroll.click();
+  await picker.getByRole('button', { name: '예시대학교 예시학과 이 후보 담기' }).click();
+  await expect(page.getByRole('region', { name: '가군 지원 후보', exact: true })).toContainText('예시대학교');
+});
 
 test('군별 추천은 저장한 조건을 사용하고 재추천 후 선택한 학과만 조합에 담는다', async ({ page }) => {
   const state = await setup(page, { grouped: true, recommendations: true, eligibility: true });

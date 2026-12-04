@@ -11,6 +11,7 @@
     const recover = document.getElementById('jungsiEnrollmentRecover');
     const newApplication = document.getElementById('jungsiEnrollmentNew');
     const newSection = document.getElementById('jungsiEnrollmentNewSection');
+    const newHint = newSection.querySelector('p');
     const copyAccount = document.getElementById('jungsiReceiptCopyAccount');
     const copyNumber = document.getElementById('jungsiReceiptCopyNumber');
     const copyStatus = document.getElementById('jungsiEnrollmentCopyStatus');
@@ -31,6 +32,7 @@
     const consentFields = ['privacyConsent', 'termsConsent'];
     let productType = 'consulting', requestedProduct = 'consulting', offer = null, controller = null, trigger = null, busy = false, renderedReceipt = null;
     let retryAvailableAt = 0;
+    let receiptState = null;
     const amountText = value => value.amount.toLocaleString('ko-KR') + '원';
     const timeText = value => new Date(value).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
     function showPeriod(id, value) {
@@ -76,7 +78,14 @@
         const googleForm = document.getElementById('jungsiGoogleForm');
         googleForm.hidden = productType === 'calculator' || googleForm.dataset.available !== 'true';
     }
-    function saved() { return window.readSiteEnrollmentTransient?.() || null; }
+    function saved() {
+        const application = window.readSiteEnrollmentTransient?.() || null;
+        return application && receiptState?.requestKey === application.requestKey ? { ...application, receiptState: receiptState.state } : application;
+    }
+    function rememberReceipt(application, state) {
+        receiptState = { requestKey: application.requestKey, state };
+        try { sessionStorage.setItem(key, JSON.stringify({ ...application, receiptState: state })); } catch {}
+    }
     function message(text, error = false) { status.textContent = text; status.dataset.state = error ? 'error' : ''; }
     function valid(value, isReceipt = false) {
         return value && Object.hasOwn(names, value.productType) && value.productType === productType && value.productName === names[productType]
@@ -103,10 +112,13 @@
     }
     function lock(value) { busy = value; fields.disabled = value || !offer; dialog.setAttribute('aria-busy', String(value)); submit.disabled = value || !offer; retry.disabled = value; recover.disabled = value; newApplication.disabled = value; copyAccount.disabled = value; copyNumber.disabled = value; }
     function newRequest() { controller?.abort(); controller = new AbortController(); return controller; }
-    function renderReceipt(value) {
+    function renderReceipt(value, application) {
         if (!valid(value, true)) throw new Error();
+        rememberReceipt(application, 'saved');
         retryAvailableAt = 0;
         renderedReceipt = value; form.hidden = true; receipt.hidden = false; retry.hidden = true; recover.hidden = false; newSection.hidden = false; copyStatus.textContent = '';
+        newApplication.textContent = '새 신청 작성';
+        newHint.textContent = '새로 작성해도 기존 신청은 취소되지 않습니다.';
         receipt.querySelector('details').open = productType === 'consulting';
         document.getElementById('jungsiReceiptProduct').textContent = value.productName;
         document.getElementById('jungsiReceiptNumber').textContent = productType === 'calculator' ? '' : value.applicationId;
@@ -149,6 +161,15 @@
         message(accessExpired ? '계산기 이용 기간이 종료됐습니다. 이용 내역은 운영팀에 문의해주세요.' : onHold ? '입금 확인을 보류했습니다. 추가 입금 전에 운영팀에 문의해주세요.' : paymentReview && expired ? productType === 'calculator' ? '계산기 결제 기한이 종료됐습니다. 추가로 입금하지 말고 운영팀에 문의해주세요.' : '얼리버드 입금 기한이 지났습니다. 이체 전에 운영팀에 신청 금액을 확인해주세요.' : states[value.applicationState]);
         document.getElementById('jungsiSavedApplication').hidden = false;
         dialog.scrollTop = 0;
+    }
+    function needsReceiptReview(application) {
+        rememberReceipt(application, 'review_required');
+        renderedReceipt = null;
+        form.hidden = true; receipt.hidden = true; retry.hidden = true; recover.hidden = false; newSection.hidden = false;
+        newApplication.textContent = '기존 접수 확인 후 새 신청';
+        newHint.textContent = '운영팀에서 기존 접수·입금 내역을 확인한 뒤 진행해주세요.';
+        document.getElementById('jungsiSavedApplication').hidden = false;
+        message('기존 신청을 확인하지 못했습니다. 신청 상태를 다시 확인하거나 070-8128-1126으로 문의해주세요. 입금은 확인 후 진행해주세요.', true);
     }
     async function copyReceipt(kind) {
         const value = renderedReceipt;
@@ -208,17 +229,18 @@
         const application = saved();
         if (!application) { recover.hidden = true; await loadOffer(); return; }
         const own = newRequest(); productType = application.productType; syncProduct(); lock(true); recover.hidden = false; retry.hidden = true;
+        form.hidden = true; receipt.hidden = true; newSection.hidden = true; renderedReceipt = null;
         document.getElementById('jungsiEnrollmentTitle').textContent = names[productType] + ' 신청';
         message('저장된 신청 상태를 확인하고 있습니다.');
         try {
             const value = await request('public_get_site_application', { requestKey: application.requestKey, token: application.token });
             if (controller !== own || !dialog.open) return;
-            renderReceipt(value);
+            renderReceipt(value, application);
         } catch (error) {
             if (controller !== own || !dialog.open) return;
             if (error.status === 404 && error.code === 'SITE_APPLICATION_NOT_FOUND') {
-                recover.hidden = true;
-                await loadOffer(offer);
+                if (application.receiptState) needsReceiptReview(application);
+                else { recover.hidden = true; await loadOffer(offer); }
             } else message('저장 결과를 아직 확인하지 못했습니다. 중복 신청·추가 입금 없이 신청 상태를 다시 확인해주세요.', true);
         } finally { if (controller === own) lock(false); }
     }
@@ -244,6 +266,7 @@
         const values = Object.fromEntries(new FormData(form));
         let application = saved();
         const isRetry = application?.productType === productType;
+        if (isRetry && application.receiptState) { void restore(); return; }
         if (!isRetry) {
             const bytes = crypto.getRandomValues(new Uint8Array(32));
             application = { version: 1, requestKey: 'web_' + crypto.randomUUID(), token: btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), productType, capturedAt: Date.now() };
@@ -260,10 +283,12 @@
                 ...(googleClick ? { googleConversionConsent: { ...googleClick, revision: googleConsentRevision, granted: true } } : {}),
                 acceptedAmount: offer.amount, ...(productType === 'calculator' ? { acceptedAccessEndsAt: offer.accessEndsAt } : {}), privacyConsent: values.privacyConsent === 'on', termsConsent: values.termsConsent === 'on' });
             if (controller !== own || !dialog.open) return;
-            renderReceipt(value); form.reset();
+            renderReceipt(value, application); form.reset();
         } catch (error) {
             if (controller !== own || !dialog.open) return;
-            if (error.code === 'CALCULATOR_SALES_CLOSED') {
+            if (error.status === 404 && error.code === 'SITE_APPLICATION_NOT_FOUND') {
+                needsReceiptReview(application);
+            } else if (error.code === 'CALCULATOR_SALES_CLOSED') {
                 if (!isRetry) sessionStorage.removeItem(key);
                 offer = null; form.hidden = true; recover.hidden = !isRetry;
                 message('계산기 결제 기한이 종료됐습니다. 추가로 입금하지 말고 운영팀에 문의해주세요.', true);
@@ -299,7 +324,12 @@
     copyNumber.addEventListener('click', () => { void copyReceipt('number'); });
     newApplication.addEventListener('click', () => {
         if (busy) return;
-        sessionStorage.removeItem(key); productType = requestedProduct; form.reset(); recover.hidden = true;
+        const needsReview = saved()?.receiptState === 'review_required';
+        if (needsReview && !window.confirm('운영팀에서 기존 접수와 입금 내역을 확인하셨나요? 확인 후 새 신청을 작성해주세요.')) return;
+        try { sessionStorage.removeItem(key); } catch { message('신청을 이어가려면 이 브라우저의 저장 기능을 허용해주세요.', true); return; }
+        receiptState = null;
+        if (!needsReview || productType !== requestedProduct) form.reset();
+        productType = requestedProduct; recover.hidden = true;
         document.getElementById('jungsiSavedApplication').hidden = true;
         void loadOffer();
     });

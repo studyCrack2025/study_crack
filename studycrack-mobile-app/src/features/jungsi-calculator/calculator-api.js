@@ -108,12 +108,13 @@ function safeExternalCutoff(value, row, target, preview, possibility) {
     && (ref.institution === undefined || text(ref.institution))
     && (ref.scoreKind === undefined || ref.scoreKind === 'selection_total');
   const estimated = valid70 && ref.basis === 'peer_estimate' && ref.year === 2027
-    && value.match === 'same_cohort' && value.scale === 'calculator' && ref.score > value.pass;
+    && value.match === 'same_cohort' && (ref.scale ?? 'calculator') === value.scale && ref.score > value.pass;
   return { pass: value.pass, sourcePass: value.sourcePass, match: value.match, sourceGroup: value.sourceGroup, scale: value.scale,
     ...(historical || estimated ? { reference70: { basis: ref.basis, year: ref.year, score: ref.score,
       ...(historical && ref.group ? { group: ref.group } : {}),
       ...(historical && ref.combinedUnit ? { combinedUnit: ref.combinedUnit } : {}),
       ...(historical && ref.institution ? { institution: ref.institution } : {}),
+      ...(estimated && ref.scale === 'source' ? { scale: 'source' } : {}),
       ...(historical && ref.scoreKind ? { scoreKind: ref.scoreKind } : {}) } } : {}) };
 }
 

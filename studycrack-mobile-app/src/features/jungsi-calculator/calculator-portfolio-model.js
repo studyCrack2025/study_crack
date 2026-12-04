@@ -2,7 +2,7 @@ import { SUBJECTS } from './calculator-model.js';
 import { calculatorComparisonScores } from './calculator-execution.js';
 import { calculatorIndicator, calculatorSelectionNotice } from './calculator-indicators.js';
 import { CALCULATOR_GROUPS, validRepresentatives } from './calculator-plan-model.js';
-import { CALCULATOR_STAGE_NOTE, calculatorCutoffLines, externalCutoffNote, formatCalculatorScore as format, HISTORICAL_CUTOFF_NOTE, OFFER_ESTIMATE_NOTE, previewScoreLabel, previewScoreNote, referenceCaution, referenceScoreLabel } from './calculator-display.js';
+import { CALCULATOR_STAGE_NOTE, calculatorCutoffLines, calculatorTrackLabel, externalCutoffNote, formatCalculatorScore as format, HISTORICAL_CUTOFF_NOTE, OFFER_ESTIMATE_NOTE, previewScoreLabel, previewScoreNote, referenceCaution, referenceScoreLabel } from './calculator-display.js';
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 
@@ -43,7 +43,7 @@ function representativeCard(group, label, target, result) {
   const lines = calculatorCutoffLines(reference, cutoff, { externalCutoff });
   if (externalCutoff) notes.push(externalCutoffNote(externalCutoff));
   if (formal && hasReference) lines.push({ label: '별도 산식 환산점수', value: `${format(reference.convertedScore)}점` });
-  return { group, label, status: score || notice || externalCutoff ? 'ready' : 'held', identity: { university: target.selection.universityName, campus: result.selectionCampusName ?? target.selection.campusName, unit: target.selection.unitName, track: target.selection.trackName }, score, cutoff: notice && !externalCutoff ? null : lines[0].value,
+  return { group, label, status: score || notice || externalCutoff ? 'ready' : 'held', identity: { university: target.selection.universityName, campus: result.selectionCampusName ?? target.selection.campusName, unit: target.selection.unitName, track: calculatorTrackLabel(target.selection.trackName) }, score, cutoff: notice && !externalCutoff ? null : lines[0].value,
     ...(externalCutoff ? { cutoffLabel: lines[0].label } : {}),
     indicator: { ...calculatorIndicator(result), points: null, caption: notice ? '전형 확인' : '지원 단계' },
     reference: (score && !notice || externalCutoff?.reference70) ? { label: '입결 기준', lines, note: reference?.historical70 ? HISTORICAL_CUTOFF_NOTE : null } : null, notes };

@@ -6,6 +6,13 @@ import { requestCalculatorRecommendations } from './calculator-recommendation-ap
 
 const labels = new Map(CALCULATOR_RISK_BANDS);
 const historyLimit = 8;
+const emptyMessages = {
+  no_eligible_candidates: '이 모집군에 현재 지원 자격으로 추천할 수 있는 전형이 없습니다.',
+  no_matching_fields: '선택한 희망 계열에 해당하는 후보가 없습니다.',
+  no_comparable_cutoffs: '현재 성적으로 환산점수와 합격 컷을 비교할 수 있는 후보가 없습니다.',
+  risky_only: '현재 성적으로 비교 가능한 후보는 모두 위험 단계입니다.'
+};
+const visibleRecommendations = data => data?.alternative ? [data.alternative] : data?.items ?? [];
 
 export default function CalculatorRecommendationPanel({ group, binding, recommendation, saved, onResults, currentTarget, onPick, denyAccess, disabled, canAdd = true, alreadyAdded }) {
   const { scores, preferences, revision, eligibilityEnabled, applicationId, onEditPreferences } = recommendation;
@@ -17,6 +24,7 @@ export default function CalculatorRecommendationPanel({ group, binding, recommen
   const requestKey = JSON.stringify([applicationId, group, revision, scores, preferences]);
   const current = saved?.key === requestKey ? saved : null;
   const shown = current?.data;
+  const shownItems = visibleRecommendations(shown);
 
   React.useEffect(() => {
     let active = true;
@@ -44,9 +52,9 @@ export default function CalculatorRecommendationPanel({ group, binding, recommen
       if (request.signal.aborted) return;
       if (result.code === 'CALCULATOR_ACCESS_REQUIRED' || [401, 403].includes(result.status)) { denyAccess(); return; }
       if (!result.ok) { setError(result.error); return; }
-      const keys = result.data.items.map(item => item.universityKey);
-      const unchanged = excludePrevious && keys.length > 0 && keys.length === shown?.items.length
-        && keys.every(key => shown.items.some(item => item.universityKey === key));
+      const keys = visibleRecommendations(result.data).map(item => item.universityKey);
+      const unchanged = excludePrevious && keys.length > 0 && keys.length === shownItems.length
+        && keys.every(key => shownItems.some(item => item.universityKey === key));
       onResults({ key: requestKey, data: result.data, unchanged,
         history: [...new Set([...keys, ...previousUniversities])].slice(0, historyLimit) });
     } catch (_) {
@@ -65,8 +73,9 @@ export default function CalculatorRecommendationPanel({ group, binding, recommen
     {pending && <CalculatorNote role="status">지원 후보를 찾고 있습니다…</CalculatorNote>}
     {error && <p className="jcalc-error" role="alert">{error}</p>}
     {shown && <div aria-live="polite">
-      {shown.items.length === 0 ? <CalculatorNote>조건을 넓혀도 해당 지원 단계의 후보가 없습니다. 대학·학과를 직접 검색할 수 있습니다.</CalculatorNote> : <>
-        <ul className="jcalc-recommendation-list">{shown.items.map(item => {
+      {shown.alternative && <CalculatorNote>선택한 지원 성향에 해당하는 후보가 없어 다른 지원 단계의 후보를 보여드려요.</CalculatorNote>}
+      {shownItems.length === 0 ? <CalculatorNote>{emptyMessages[shown.emptyReason] ?? '조건을 넓혀도 해당 지원 단계의 후보가 없습니다.'} 대학·학과를 직접 검색할 수 있습니다.</CalculatorNote> : <>
+        <ul className="jcalc-recommendation-list">{shownItems.map(item => {
           const { target, riskBand, offerEstimate } = item;
           const { selection } = target, selected = alreadyAdded ? alreadyAdded(target) : currentTarget?.selection.key === selection.key;
           return <li key={selection.key}><div>

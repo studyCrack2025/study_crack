@@ -214,6 +214,29 @@ test('저장 후 HTML 404 응답은 상태 조회로 접수증을 복구한다',
   await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
   expect(state.submits).toHaveLength(1);
 });
+test('제출이 기존 접수 확인 404로 막힌 경우 같은 키를 반복하지 않고 명시적으로 새 신청을 시작한다', async ({ page }) => {
+  const state = await prepare(page, { rejectFirst: { status: 404, json: { success: false, code: 'SITE_APPLICATION_NOT_FOUND' } } });
+  await page.locator('#consultingApply').click(); await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('기존 신청을 확인하지 못했습니다.');
+  await page.locator('#jungsiEnrollmentRecover').click();
+  await expect(page.locator('#jungsiEnrollmentForm')).toBeHidden();
+  await page.goto('/2027-jungsi-consulting#application');
+  await page.reload();
+  await expect(page.locator('#jungsiEnrollmentNew')).toHaveText('기존 접수 확인 후 새 신청');
+  await expect(page.locator('#jungsiEnrollmentForm')).toBeHidden();
+  expect(state.submits).toHaveLength(1);
+  page.once('dialog', alert => alert.dismiss());
+  await page.locator('#jungsiEnrollmentNew').click();
+  await expect(page.locator('#jungsiEnrollmentForm')).toBeHidden();
+  page.once('dialog', alert => alert.accept());
+  await page.locator('#jungsiEnrollmentNew').click();
+  await expect(page.locator('#jungsiEnrollmentPrice')).toContainText('200,000원');
+  await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
+  expect(state.submits).toHaveLength(2);
+  expect(state.submits[1].requestKey).not.toBe(state.submits[0].requestKey);
+  expect(state.submits[1].token).not.toBe(state.submits[0].token);
+});
 test('재시도 시간 안내가 있는 429는 접수를 조회할 수 있고 대기 중 재전송을 막는다', async ({ page }) => {
   const state = await prepare(page, { rejectFirst: { status: 429, json: { code: 'SITE_RATE_LIMITED', retryAfterSeconds: 20 } } });
   await page.locator('#consultingApply').click(); await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();

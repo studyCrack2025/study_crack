@@ -67,6 +67,8 @@ test('the external fallback accepts a past cutoff or a comparable 70% estimate',
   for (const [scale, reference70, expected] of [
     ['calculator', peer, peer],
     ['source', peer, undefined],
+    ['source', { ...peer, scale: 'source' }, { ...peer, scale: 'source' }],
+    ['calculator', { ...peer, scale: 'source' }, undefined],
     ['source', history, history],
     ['calculator', { ...peer, score: 739 }, undefined],
     ['calculator', { ...history, year: 2027 }, undefined],
