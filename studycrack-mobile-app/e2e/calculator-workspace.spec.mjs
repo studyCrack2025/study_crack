@@ -681,12 +681,14 @@ test('입결 자료 보류 전형의 검색, 저장 및 포트폴리오에 보�
   const dialog = page.getByRole('dialog', { name: '가군 후보 찾기', exact: true });
   await dialog.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('예시');
   await dialog.getByRole('button', { name: /예시대학교/ }).click();
-  const held = dialog.getByRole('listitem').filter({ has: dialog.getByRole('button', { name: /일반전형1 후보에 추가$/ }) });
-  const regular = dialog.getByRole('listitem').filter({ has: dialog.getByRole('button', { name: /일반전형2 후보에 추가$/ }) });
+  const heldButton = { name: '예시대학교 예시학과 일반전형1 후보에 추가', exact: true };
+  const regularButton = { name: '예시대학교 예시학과 일반전형2 후보에 추가', exact: true };
+  const held = dialog.getByRole('listitem').filter({ has: page.getByRole('button', heldButton) });
+  const regular = dialog.getByRole('listitem').filter({ has: page.getByRole('button', regularButton) });
   await expect(held.getByText('입결 자료 확인 중', { exact: true })).toBeVisible();
   await expect(regular).toBeVisible();
   await expect(regular.getByText('입결 자료 확인 중', { exact: true })).toHaveCount(0);
-  await held.getByRole('button', { name: /일반전형1 후보에 추가$/ }).click();
+  await held.getByRole('button', heldButton).click();
 
   const label = '지원 단계: 입결 자료 확인 중';
   const note = /계산과 추천을 보류합니다/;

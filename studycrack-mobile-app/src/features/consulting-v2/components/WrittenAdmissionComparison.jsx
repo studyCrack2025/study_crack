@@ -12,11 +12,17 @@ const reasons = {
   university_required: '대학을 확인하면 계열별 컷을 비교할 수 있어요.',
   university_unresolved: '선택한 대학을 기준 자료에서 찾지 못했어요.',
   university_ambiguous: '일치하는 대학이 여러 곳이에요. 대학명과 캠퍼스를 확인해주세요.',
+  region_unverified: '해당 전형의 캠퍼스 위치 확인 필요',
   track_unresolved: '선택한 계열을 기준 자료에서 확인해주세요.',
   no_matching_units: '해당 대학·계열에서 비교할 수능위주 전형이 없어요.',
   score_unavailable: '선택 과목과 영어·한국사 등급 등 비교에 필요한 수능 성적을 확인해주세요.',
   ineligible: '지원 자격 또는 반영 과목 조건 미충족',
   eligibility_unverified: '대학의 전형별 지원 자격 확인 필요',
+  eligibility_review: '전형별 지원 조건과 제출 서류 확인 필요',
+  practical_review: '실기 성적과 반영 기준 확인 필요',
+  school_record_review: '학생부 교과 성적과 반영 기준 확인 필요',
+  formula_pending: '대학 환산 기준 확인 필요',
+  external_reference_pending: '동일 전형의 입결 자료 확인 중',
   cut_unavailable: '같은 환산 기준의 컷 확인 필요',
   carryover: '수시 이월이 있을 때 모집'
 };
