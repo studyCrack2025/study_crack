@@ -28,9 +28,13 @@
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),2500);
   const promise=(async()=>{
    try{
-    const r=await fetch(root.CONFIG.api.consultingPublic,{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'create_consulting_ad_attribution',data:input}),signal:controller.signal});
+    const request=()=>fetch(root.CONFIG.api.consultingPublic,{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'create_consulting_ad_attribution',data:input}),signal:controller.signal});
+    let r=await request().catch(error=>{if(controller.signal.aborted)throw error;return null;});
+    // Token issuance has no application side effect. Retry transient failures within the original deadline.
+    if(input.source!=='unknown'&&!controller.signal.aborted&&(!r||[502,503,504].includes(r.status)))r=await request();
+    if(!r?.ok)return null;
     const b=await r.json(),d=b.data;
-    if(!r.ok||b.success!==true||typeof d?.token!=='string'||!d.token.length||d.token.length>1600||!(Date.parse(d.expiresAt)>Date.now())||d.productType&&d.productType!==product||product==='calculator'&&d.productType!=='calculator')return null;
+    if(b.success!==true||typeof d?.token!=='string'||!d.token.length||d.token.length>1600||!(Date.parse(d.expiresAt)>Date.now())||d.productType&&d.productType!==product||product==='calculator'&&d.productType!=='calculator')return null;
     try{root.sessionStorage.setItem(tokenKey(product),JSON.stringify({...d,signature}));}catch{}
     return d.token;
    }catch{return null;}finally{clearTimeout(timer);if(pending.get(product)?.signature===signature)pending.delete(product);}
