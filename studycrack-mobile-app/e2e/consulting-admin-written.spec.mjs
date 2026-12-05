@@ -20,11 +20,14 @@ test('배정된 관리자 계정은 학생 API 없이 운영자 서면상담 화
         if(request.type==='counselor_list_written_sessions')data={sessions:[session]};
         else if(request.type==='counselor_get_written_session')data={session,note:{body:'상담 정리',revision:0}};
         else if(request.type==='counselor_get_written_preparation'){
-          data={preparation:{scores:{records:[{area:'korean',selection:'언어와매체',rawScore:85}]},preferences:{rankedChoices:[{university:'가천대',track:'공학'},{university:'동국대',track:'공학'}]}}};
+          data={preparation:{scores:{records:[{area:'korean',selection:'언어와매체',rawScore:85}]},preferences:{rankedChoices:[{university:'가천대',track:'공학'},{university:'동국대',track:'공학'},{university:'이화여자대학교',track:'경영·경제'}]}}};
           if(request.data.includeComparison)data.comparison={status:'available',scoreBasis:'estimated',ranks:[
             {rank:1,university:'가천대학교',track:'공학',status:'available',counts:{evaluated:1,atOrAbove70:0,between:1,belowPass:0,unavailable:0},ranges:[],rows:[
               {key:'1',campusName:'글로벌캠퍼스',unitName:'건설환경공학과',trackName:'수능 일반전형1',admissionGroup:'na',status:'comparable',score:84.7,pass:84.5,registered70:84.9,passDelta:0.2,registered70Delta:-0.2,sourceYear:2026,scoreScope:'admission_score'}]},
-            {rank:2,university:'동국대학교',track:'공학',status:'no_matching_units',counts:{evaluated:0,atOrAbove70:0,between:0,belowPass:0,unavailable:0},ranges:[],rows:[]}
+            {rank:2,university:'동국대학교',track:'공학',status:'no_matching_units',counts:{evaluated:0,atOrAbove70:0,between:0,belowPass:0,unavailable:0},ranges:[],rows:[]},
+            {rank:3,university:'이화여자대학교',track:'경영·경제',status:'available',counts:{evaluated:0,atOrAbove70:0,between:0,belowPass:0,unavailable:2},ranges:[],rows:[
+              {key:'ewha-humanities',campusName:'서울',unitName:'계열별 통합선발(인문)',trackName:'일반전형',admissionGroup:'na',status:'eligibility_unverified',entryMajors:['경영학부','경제학과']},
+              {key:'ewha-science',campusName:'서울',unitName:'계열별 통합선발(자연)',trackName:'일반전형',admissionGroup:'na',status:'eligibility_unverified',entryMajors:['경영학부','경제학과']}]}
           ]};
         }
         else if(request.type==='counselor_mark_written_read')data={marked:true};
@@ -47,9 +50,16 @@ test('배정된 관리자 계정은 학생 API 없이 운영자 서면상담 화
     await expect(comparison.getByRole('heading', { name: '1지망 · 가천대학교 · 공학' })).toBeVisible();
     await expect(comparison.getByText('합격 컷 이상 · 70% 컷 미만')).toBeVisible();
     await expect(comparison.getByText('해당 대학·계열에서 비교할 수능위주 전형이 없어요.')).toBeVisible();
-    await comparison.getByText('모집단위별 점수 보기').click();
+    const gachon = comparison.getByRole('article').filter({ has: comparison.getByRole('heading', { name: '1지망 · 가천대학교 · 공학' }) });
+    await gachon.getByText('모집단위별 점수 보기').click();
     await expect(comparison.getByText('84.5점 (+0.2점)')).toBeVisible();
     await expect(comparison.getByText('84.9점 (-0.2점)')).toBeVisible();
+    const ewha = comparison.getByRole('article').filter({ has: comparison.getByRole('heading', { name: '3지망 · 이화여자대학교 · 경영·경제' }) });
+    await expect(ewha.getByText('2개 전형 중 0개 비교 · 확인 필요 2개')).toBeVisible();
+    await expect(ewha.getByText('대학의 전형별 지원 자격 확인 필요')).toBeVisible();
+    await ewha.getByText('모집단위별 점수 보기').click();
+    await expect(ewha.getByText('입학 후 경영학부·경제학과 선택 가능')).toHaveCount(2);
+    await expect(ewha.getByText(/계열별 통합선발/)).toHaveCount(2);
     await page.getByRole('button', { name: '대화', exact: true }).click();
     await page.locator('.consulting-written-chat footer textarea').fill('운영팀 상담 답변');
     await page.getByRole('button', { name: '전송', exact: true }).click();

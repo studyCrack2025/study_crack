@@ -794,8 +794,13 @@
                 <div id="consultingCurrentSessionCopy"></div>
                 <div class="consulting-actions"><button id="consultingProposeSessionBtn" type="button" class="consulting-btn consulting-btn-primary" onclick="openConsultingScheduleChoice(currentConsultingSchedule.caseId)">변경 시간 제안</button>
                     <button id="consultingManualSessionBtn" type="button" class="consulting-btn consulting-btn-secondary" onclick="openConsultingScheduleChoice(currentConsultingSchedule.caseId, true)">직접 합의 후 수동 변경</button>
-                    <button id="consultingCancelSessionBtn" type="button" class="consulting-btn consulting-btn-danger" onclick="cancelConsultingWrittenSession()">현재 일정 취소</button></div>
+                    <button id="consultingCancelSessionBtn" type="button" class="consulting-btn consulting-btn-danger" onclick="cancelConsultingWrittenSession()">현재 일정 취소</button>
+                    <button id="consultingReopenSessionBtn" type="button" class="consulting-btn consulting-btn-secondary" onclick="reopenConsultingWrittenSession()" hidden>서면상담 다시 진행</button></div>
             </section>
+            <details id="consultingWrittenHistory" class="consulting-admin-tools" hidden>
+                <summary>이전 상담 이력</summary>
+                <div id="consultingWrittenHistoryBody"></div>
+            </details>
             <div id="consultingScheduleCandidatesBody" class="consulting-schedule-recommendations" aria-label="추천 상담 일정"></div>
             <details id="consultingScheduleManual" class="consulting-admin-tools">
                 <summary>직접 다른 시간 선택</summary>
