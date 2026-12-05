@@ -5,7 +5,7 @@ import CalculatorResult from './CalculatorResult.jsx';
 import CalculatorCandidate from './CalculatorCandidate.jsx';
 import CalculatorRiskScale from './CalculatorRiskScale.jsx';
 import { requestCalculatorCatalog } from './calculator-catalog-api.js';
-import { calculatorIndicator } from './calculator-indicators.js';
+import { calculatorIndicator, calculatorSelectionNotice } from './calculator-indicators.js';
 import { calculatorTrackLabel } from './calculator-display.js';
 import { CALCULATOR_GROUPS, planTargetKey, samePlanSelection } from './calculator-plan-model.js';
 import { MAX_CANDIDATES } from './calculator-model.js';
@@ -68,8 +68,8 @@ function CalculatorCatalogDialog({ group, trigger, onClose, denyAccess }) {
       <section aria-label="대학 목록" tabIndex={0}><h3>대학</h3><CatalogList group={group} binding={binding} denyAccess={denyAccess} label="대학"
         renderRow={row => <li key={row.universityKey}><button type="button" aria-pressed={school?.universityKey === row.universityKey} onClick={() => selectSchool(row)}>{row.name}</button></li>} /></section>
       <section aria-label="학과 목록" tabIndex={0}><h3>{school?.name ?? '학과'}</h3>{school ? <CatalogList key={school.universityKey} group={group} school={school} binding={binding} denyAccess={denyAccess} label="학과"
-        renderRow={({ selection: unit }, rows) => <li key={unit.key}>{unit.unitName}{rows.some(({ selection }) => selection.key !== unit.key && selection.unitName === unit.unitName)
-          && <small>{unit.campusName} · {calculatorTrackLabel(unit.trackName)}</small>}</li>} /> : <CalculatorNote>대학을 선택해주세요.</CalculatorNote>}</section>
+        renderRow={({ selection: unit, calculationHoldReason }, rows) => <li key={unit.key}>{unit.unitName}{rows.some(({ selection }) => selection.key !== unit.key && selection.unitName === unit.unitName)
+          && <small>{unit.campusName} · {calculatorTrackLabel(unit.trackName)}</small>}{calculationHoldReason && <small>{calculatorSelectionNotice({ reasonCodes: [calculationHoldReason] })?.label}</small>}</li>} /> : <CalculatorNote>대학을 선택해주세요.</CalculatorNote>}</section>
     </div>
   </PickerDialog>;
 }
@@ -149,11 +149,12 @@ function UnitPicker({ group, trigger, currentTarget, onClose, onAdd, denyAccess,
       if (!university) return <li key={target.universityKey}><button className="jcalc-university-choice" type="button" data-university={target.universityKey} onClick={() => selectUniversity(target)}><strong>{target.name}</strong><small>{target.unitCount}개 모집단위·전형 · {target.campuses.join(' · ')}</small><span aria-hidden="true">학과 보기 →</span></button></li>;
       const selected = inline ? alreadyAdded(target) : currentTarget?.selection.key === target.selection.key && currentTarget.selection.catalogDigest === target.selection.catalogDigest;
       const action = currentTarget ? '후보로 바꾸기' : '후보에 추가';
-      const { recommendationEligibility, ...candidate } = target;
+      const { recommendationEligibility, calculationHoldReason, ...candidate } = target;
       const eligibilityNote = recommendationEligibility === 'review' ? '지원 자격 확인 필요'
         : recommendationEligibility === 'female' && recommendation?.applicantGender !== 'female' ? '여성 지원 자격 확인 필요' : '';
       const track = calculatorTrackLabel(target.selection.trackName);
-      return <li key={target.selection.key}><div><span>{target.selection.unitName}</span><small>{target.selection.campusName} · {track}</small>{eligibilityNote && <small>{eligibilityNote}</small>}</div><CalculatorButton disabled={selected || locked || full} aria-label={`${target.selection.universityName} ${target.selection.unitName} ${track} ${action}`} onClick={() => add(candidate)}>{selected ? inline ? '담은 후보' : '선택됨' : currentTarget ? '이 후보로 바꾸기' : '후보 추가'}</CalculatorButton></li>;
+      const holdLabel = calculationHoldReason && calculatorSelectionNotice({ reasonCodes: [calculationHoldReason] })?.label;
+      return <li key={target.selection.key}><div><span>{target.selection.unitName}</span><small>{target.selection.campusName} · {track}</small>{holdLabel && <small>{holdLabel}</small>}{eligibilityNote && <small>{eligibilityNote}</small>}</div><CalculatorButton disabled={selected || locked || full} aria-label={`${target.selection.universityName} ${target.selection.unitName} ${track} ${action}`} onClick={() => add(candidate)}>{selected ? inline ? '담은 후보' : '선택됨' : currentTarget ? '이 후보로 바꾸기' : '후보 추가'}</CalculatorButton></li>;
     })}</ul>
     {resource.nextCursor !== null && <CalculatorButton disabled={resource.status !== 'ready'} onClick={() => setCursor(resource.nextCursor)}>{university ? '학과 더 보기' : '대학 더 보기'}</CalculatorButton>}
     </>}

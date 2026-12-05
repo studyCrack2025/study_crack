@@ -68,9 +68,12 @@ function renderConsultingCurrentSession(data) {
     consultingScheduleNode('consultingManualSessionBtn').hidden = data?.canManage === false || !data?.canChange;
     consultingScheduleNode('consultingProposeSessionBtn').hidden = data?.canManage === false || !data?.canChange || Boolean(data?.change);
     consultingScheduleNode('consultingCancelSessionBtn').hidden = data?.canManage === false || !data?.canChange;
+    const reopen = consultingScheduleNode('consultingReopenSessionBtn');
+    if (reopen) reopen.hidden = data?.canReopen !== true;
     const copy = consultingScheduleNode('consultingCurrentSessionCopy');
     if (!session) { copy.textContent = ''; return; }
-    copy.textContent = `확정 일정 · ${consultingWrittenDateTime(session.startAt)} · ${consultingCounselorLabel(session)}`;
+    const label = session.archivedAt ? '이전 일정' : data.recommendationStatus === 'session_ended' ? '종료 일정' : '확정 일정';
+    copy.textContent = `${label} · ${consultingWrittenDateTime(session.startAt)} · ${consultingCounselorLabel(session)}`;
     if (data.change) {
         const detail = document.createElement('p');
         const offers = data.change.offers || (data.change.offer ? [data.change.offer] : []);
@@ -78,6 +81,27 @@ function renderConsultingCurrentSession(data) {
             ? `학생 응답 대기 · ${offers.map(offer => consultingWrittenDateTime(offer.startAt)).join(' / ')}`
             : '학생이 다른 가능 시간을 제출했습니다.';
         copy.append(detail);
+    }
+}
+
+function renderConsultingWrittenHistory(sessions = []) {
+    const history = consultingScheduleNode('consultingWrittenHistory');
+    if (!history) return;
+    const body = consultingScheduleNode('consultingWrittenHistoryBody');
+    history.hidden = sessions.length === 0;
+    if (history.hidden) history.open = false;
+    body.replaceChildren();
+    for (const session of sessions) {
+        const entry = document.createElement('section');
+        const date = document.createElement('h4');
+        date.textContent = `${consultingWrittenDateTime(session.startAt)} · ${consultingCounselorLabel(session)}`;
+        entry.append(date);
+        if (session.note) {
+            const note = document.createElement('blockquote');
+            note.textContent = session.note;
+            entry.append(note);
+        }
+        body.append(entry);
     }
 }
 
@@ -94,7 +118,8 @@ const consultingRecommendationMessages = {
     period_changed: '학생이 선택한 시간이 현재 운영 기간에 포함되지 않습니다. 가능 시간을 다시 확인해주세요.',
     no_open_slot: '학생이 선택한 시간에 배정 가능한 담당자가 없습니다. 확정 일정과 불가 시간을 확인해주세요.',
     shared_schedule: '다른 학생의 선택 시간과 함께 조정이 필요합니다. 직접 선택에서 가능한 시간을 확인할 수 있습니다.',
-    waiting_student: '학생이 현재 변경 제안에 답하기를 기다리고 있습니다.'
+    waiting_student: '학생이 현재 변경 제안에 답하기를 기다리고 있습니다.',
+    session_ended: '서면상담 일정이 종료되었습니다.'
 };
 function renderConsultingScheduleCandidates(data) {
     const body = consultingScheduleNode('consultingScheduleCandidatesBody');
@@ -135,6 +160,7 @@ async function loadConsultingScheduleCandidates() {
         if (generation !== consultingScheduleGeneration) return;
         currentConsultingSchedule = data;
         renderConsultingCurrentSession(data);
+        renderConsultingWrittenHistory(data.pastSessions);
         renderConsultingScheduleCandidates(data);
         const count = (data.recommendations || data.candidates || []).length;
         consultingScheduleNode('consultingScheduleManual').open = false;
@@ -143,6 +169,7 @@ async function loadConsultingScheduleCandidates() {
         if (generation !== consultingScheduleGeneration) return;
         currentConsultingSchedule = null;
         renderConsultingCurrentSession(null);
+        renderConsultingWrittenHistory();
         renderConsultingScheduleCandidates({ candidates: [] });
         setConsultingScheduleStatus(error.message || '배정 후보를 불러오지 못했습니다.', 'error');
     } finally {
@@ -211,10 +238,21 @@ function renderConsultingScheduleBoard(data) {
 function populateConsultingScheduleSettings(settings) {
     const form = consultingScheduleNode('consultingScheduleSettings');
     if (form.dataset.dirty === 'true') return;
-    for (const key of ['startDate', 'endDate', 'lunchStart', 'lunchEnd', 'lunchMode']) form.elements[key].value = settings[key];
+    const testPeriod = Boolean(settings.devTestWindow);
+    const periodLocked = settings.periodLocked === true || testPeriod;
+    for (const key of ['startDate', 'endDate', 'lunchStart', 'lunchEnd', 'lunchMode']) {
+        form.elements[key].value = settings[key];
+        form.elements[key].disabled = periodLocked;
+    }
+    form.elements.compactDays.disabled = testPeriod;
     form.elements.compactDays.checked = settings.compactDays;
     consultingScheduleSettingsRevision = settings.revision;
-    form.querySelector('[type="submit"]').disabled = !consultingScheduleCanManage;
+    form.querySelector('[type="submit"]').disabled = !consultingScheduleCanManage || testPeriod;
+    const clock = hour => `${String(hour).padStart(2, '0')}:00`;
+    const hours = `매일 ${clock(settings.startHour ?? (testPeriod ? 0 : 10))}~${clock(settings.endHour ?? (testPeriod ? 24 : 20))} · 한국시간`;
+    consultingScheduleNode('consultingSchedulePeriod').textContent = testPeriod
+        ? `DEV 초대로 연결된 학생의 테스트 시간 · ${hours}`
+        : hours;
 }
 
 function populateConsultingTeamAvailability(team) {
@@ -320,9 +358,9 @@ async function reloadConsultingScheduleSettings() {
 }
 
 async function saveConsultingScheduleSettings() {
-    if (consultingScheduleSettingsRevision == null) return;
     const form = consultingScheduleNode('consultingScheduleSettings');
     const submit = form.querySelector('[type="submit"]');
+    if (consultingScheduleSettingsRevision == null || submit.disabled) return;
     const fields = Object.fromEntries(new FormData(form));
     const status = (message, state) => setConsultingScheduleStatus(message, state, 'consultingScheduleSettingsStatus');
     submit.disabled = true;
@@ -331,7 +369,7 @@ async function saveConsultingScheduleSettings() {
         status('배정 옵션을 저장했습니다.', 'success');
         await reloadConsultingScheduleSettings();
     } catch (error) { status(error.message || '옵션을 저장하지 못했습니다.', 'error'); }
-    finally { submit.disabled = false; }
+    finally { submit.disabled = !consultingScheduleCanManage || form.elements.compactDays.disabled; }
 }
 
 async function openConsultingScheduleChoice(caseId, manual = false, preselected) {
@@ -480,6 +518,23 @@ async function cancelConsultingWrittenSession() {
     } finally { button.disabled = false; }
 }
 
+async function reopenConsultingWrittenSession() {
+    const generation = consultingScheduleGeneration;
+    const current = currentConsultingSchedule;
+    const button = consultingScheduleNode('consultingReopenSessionBtn');
+    if (!current?.canReopen || !current.session || button.disabled
+        || !confirm('이전 상담 기록을 보관하고 학생이 상담 가능 시간을 다시 제출하도록 할까요?')) return;
+    button.disabled = true;
+    try {
+        await requestConsultingAdmin('admin_reopen_written_session', { caseId: current.caseId, expectedCaseRevision: current.caseRevision,
+            expectedSessionId: current.session.sessionId, expectedSessionRevision: current.session.revision });
+        if (generation !== consultingScheduleGeneration) return;
+        if (await refreshConsultingWorkspaceStudent()) setConsultingScheduleStatus('학생이 상담 가능 시간을 다시 제출할 수 있습니다.', 'success');
+    } catch (error) {
+        if (generation === consultingScheduleGeneration) setConsultingScheduleStatus(error.message || '서면상담을 다시 열지 못했습니다.', 'error');
+    } finally { button.disabled = false; }
+}
+
 function openConsultingReportReview() {
     const caseId = consultingScheduleNode('consultingReportCaseId')?.value.trim() || '';
     if (!/^CASE_[0-9a-f-]{36}$/i.test(caseId)) return setConsultingScheduleStatus('올바른 케이스 ID를 입력해주세요.', 'error');
@@ -500,6 +555,7 @@ function resetConsultingSchedule() {
     currentConsultingSchedule = null;
     const manualPanel = consultingScheduleNode('consultingScheduleManual'); if (manualPanel) manualPanel.open = false;
     renderConsultingCurrentSession(null);
+    renderConsultingWrittenHistory();
     consultingScheduleNode('consultingScheduleCandidatesBody')?.replaceChildren();
     const input = consultingScheduleNode('consultingScheduleCaseId'); if (input) input.value = '';
     const button = consultingScheduleNode('consultingLoadCandidatesBtn'); if (button) button.disabled = false;
@@ -521,6 +577,7 @@ function resetConsultingScheduleBoard() {
     form.reset();
     form.dataset.dirty = 'false';
     form.querySelector('[type="submit"]').disabled = true;
+    consultingScheduleNode('consultingSchedulePeriod').textContent = '';
     consultingScheduleBoardFailures = 0;
     consultingScheduleCanManage = false;
     consultingTeamAvailability = null;

@@ -59,6 +59,7 @@ function safePossibility(value, row, body) {
 
 function safePreviewCutoff(value, row, body, target, comparisonScores) {
   if (!value || !target.selection || comparisonScores.basis !== 'official'
+    || row.reasonCodes.includes('SELECTION_EXTERNAL_REFERENCE_PENDING')
     || !Number.isFinite(value.convertedScore) || value.convertedScore < 0 || !validCutoffs(value.cutoffs)
     || value.scoreScope !== undefined && value.scoreScope !== 'csat_component') return null;
   const modeled = value.model === '2027-cohort-cut-estimate-v1';
@@ -93,7 +94,7 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
 function safeExternalCutoff(value, row, target, preview, possibility) {
   if (!value || !target.selection || preview || possibility?.cutoffs
     || !['available', 'unavailable'].includes(row.status)
-    || row.reasonCodes.some(code => ['UNIT_SELECTION_CHANGED', 'SELECTION_NON_CSAT_TRACK', 'SELECTION_CARRYOVER_ONLY'].includes(code))
+    || row.reasonCodes.some(code => ['UNIT_SELECTION_CHANGED', 'SELECTION_NON_CSAT_TRACK', 'SELECTION_CARRYOVER_ONLY', 'SELECTION_EXTERNAL_REFERENCE_PENDING'].includes(code))
     || value.targetYear !== 2027 || value.selectionKey !== target.selection.key || value.admissionUnitId !== target.admissionUnitId
     || !['ga', 'na', 'da'].includes(value.sourceGroup) || !['same_cohort', 'shared_unit', 'different_group'].includes(value.match)
     || (value.sourceGroup !== target.selection.admissionGroup) !== (value.match === 'different_group')

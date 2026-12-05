@@ -62,7 +62,9 @@ async function setup(page, options = {}) {
         return route.fulfill({ json: { success: true, contractVersion: 'calculator-universities-v1', admissionYear: 2027, catalogDigest, admissionGroup, query, total: items.length, items, nextCursor: null } });
       }
       expect(view).toBe('units'); expect(universityKey).toBe(schoolKey);
-      const rows = groupedTargets.filter(row => row.selection.admissionGroup === admissionGroup && (!query || row.university.includes(query)));
+      const rows = groupedTargets.filter(row => row.selection.admissionGroup === admissionGroup && (!query || row.university.includes(query)))
+        .map(row => row.selection.key === options.holdSelectionKey
+          ? { ...row, calculationHoldReason: 'SELECTION_EXTERNAL_REFERENCE_PENDING' } : row);
       return route.fulfill({ json: { success: true, contractVersion: 'calculator-catalog-v1', admissionYear: 2027, catalogDigest, admissionGroup, query, universityKey, total: rows.length, items: rows.slice(cursor), nextCursor: null } });
     }
     expect(body.type).toBe('get_calculator_conversion'); const converted = calculatorRawPreviewFixture(body.data.scores, body.data.targets);
@@ -667,6 +669,44 @@ test('수시 이월과 학생부 전형의 실제 수능 최저 결과를 지원
     await expect(card.getByText(note)).toBeVisible();
     await expect(card).not.toContainText(/판단 대기|산출 보류/);
   }
+});
+
+test('입결 자료 보류 전형의 검색, 저장 및 포트폴리오에 보류 사유를 표시한다', async ({ page }) => {
+  const target = groupedTargets[0];
+  const state = await setup(page, { grouped: true, holdSelectionKey: target.selection.key, externalCutoff: true,
+    referenceMissingGroups: ['ga'], selectionNotices: { ga: 'SELECTION_EXTERNAL_REFERENCE_PENDING' } });
+  await saveScores(page);
+  await page.getByRole('navigation', { name: '모집군 선택', exact: true }).getByRole('button', { name: /가군/ }).click();
+  await page.getByRole('button', { name: '가군 후보 찾기', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '가군 후보 찾기', exact: true });
+  await dialog.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('예시');
+  await dialog.getByRole('button', { name: /예시대학교/ }).click();
+  const heldButton = { name: '예시대학교 예시학과 일반전형1 후보에 추가', exact: true };
+  const regularButton = { name: '예시대학교 예시학과 일반전형2 후보에 추가', exact: true };
+  const held = dialog.getByRole('listitem').filter({ has: page.getByRole('button', heldButton) });
+  const regular = dialog.getByRole('listitem').filter({ has: page.getByRole('button', regularButton) });
+  await expect(held.getByText('입결 자료 확인 중', { exact: true })).toBeVisible();
+  await expect(regular).toBeVisible();
+  await expect(regular.getByText('입결 자료 확인 중', { exact: true })).toHaveCount(0);
+  await held.getByRole('button', heldButton).click();
+
+  const label = '지원 단계: 입결 자료 확인 중';
+  const note = /계산과 추천을 보류합니다/;
+  const cutoff = /외부 CSV 추정 합격 컷|70% 컷|855\.53점/;
+  const candidate = page.getByRole('region', { name: '가군 지원 후보', exact: true });
+  await expect(candidate.getByLabel(label, { exact: true })).toBeVisible();
+  await expect(candidate).toContainText(note);
+  await expect(candidate).not.toContainText(cutoff);
+  await page.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+  await page.getByRole('button', { name: '포트폴리오 보기', exact: true }).click();
+  const card = page.getByRole('region', { name: '나의 정시 포트폴리오', exact: true })
+    .getByRole('article', { name: '가군 지원 후보', exact: true });
+  await expect(card.getByLabel(label, { exact: true })).toBeVisible();
+  await card.getByText('상세 보기', { exact: true }).click();
+  await expect(card).toContainText(note);
+  await expect(card).not.toContainText(cutoff);
+  await expect(card.getByText('—', { exact: true })).toHaveCount(2);
+  expect(state.record.plans[0].targets).toEqual([target]);
 });
 
 test('저장된 제외 전형은 재접속 후에도 계산 제외 사유를 표시한다', async ({ page }) => {
