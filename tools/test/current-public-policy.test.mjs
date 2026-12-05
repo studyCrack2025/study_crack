@@ -40,6 +40,19 @@ test('dependency diagnostics report every missing reference in one failure', () 
   });
 });
 
+test('retired 2026 survey experiment is absent from the administrator assets', async () => {
+  const policy = await loadPublicPolicy();
+  const script = 'js/admin/consulting-reference.js';
+  assert.ok(!policy.files.includes(script));
+  const html = await readFile(new URL('../../admin_index.html', import.meta.url), 'utf8');
+  const materials = await readFile(new URL('../../js/admin/consulting-materials.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /consultingReferenceExperiment|consulting-reference\.js|2026 참고자료로 추천 실험/);
+  assert.match(html, /id="consultingMaterialDetail"/);
+  assert.doesNotMatch(materials, /prepareConsultingReference|resetConsultingReference|admin_(?:get|run)_reference_experiment/);
+  const { createPrivateCleanupCommands } = await import('../private-site-paths.mjs');
+  assert.ok(createPrivateCleanupCommands('test.example').some(args => args.includes(`s3://test.example/${script}`)));
+});
+
 test('both verification scopes retain public artifact smoke before deployment', async () => {
   const workflow = await readFile(new URL('../../.github/workflows/deploy.yml', import.meta.url), 'utf8');
   const { e2eSuiteSelection } = await import('../../studycrack-mobile-app/scripts/e2e-suite-policy.mjs');

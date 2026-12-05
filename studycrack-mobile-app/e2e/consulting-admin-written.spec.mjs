@@ -50,11 +50,11 @@ test('배정된 관리자 계정은 학생 API 없이 운영자 서면상담 화
     await expect(comparison.getByRole('heading', { name: '1지망 · 가천대학교 · 공학' })).toBeVisible();
     await expect(comparison.getByText('합격 컷 이상 · 70% 컷 미만')).toBeVisible();
     await expect(comparison.getByText('해당 대학·계열에서 비교할 수능위주 전형이 없어요.')).toBeVisible();
-    const gachon = comparison.getByRole('article').filter({ has: comparison.getByRole('heading', { name: '1지망 · 가천대학교 · 공학' }) });
+    const gachon = comparison.getByRole('article').filter({ has: page.getByRole('heading', { name: '1지망 · 가천대학교 · 공학' }) });
     await gachon.getByText('모집단위별 점수 보기').click();
     await expect(comparison.getByText('84.5점 (+0.2점)')).toBeVisible();
     await expect(comparison.getByText('84.9점 (-0.2점)')).toBeVisible();
-    const ewha = comparison.getByRole('article').filter({ has: comparison.getByRole('heading', { name: '3지망 · 이화여자대학교 · 경영·경제' }) });
+    const ewha = comparison.getByRole('article').filter({ has: page.getByRole('heading', { name: '3지망 · 이화여자대학교 · 경영·경제' }) });
     await expect(ewha.getByText('2개 전형 중 0개 비교 · 확인 필요 2개')).toBeVisible();
     await expect(ewha.getByText('대학의 전형별 지원 자격 확인 필요')).toBeVisible();
     await ewha.getByText('모집단위별 점수 보기').click();

@@ -82,9 +82,27 @@ test('시간표 권한 403은 자동 재조회를 멈추고 수동 재시도로 
 
 test('초대 취소 확인은 정확한 문구를 받고 취소된 신청을 별도 분류한다', async ({ page }) => {
     const state = await prepare(page);
-    Object.assign(state.students[0], { stageVerified: true, activeInviteId: 'INVITE_synthetic' });
+    Object.assign(state.students[0], { stageVerified: true, activeInviteId: 'INVITE_synthetic', deletion: { available: true } });
     Object.assign(state.students[0].application, { applicationState: 'INVITED' });
     await enterConsulting(page); await openStudent(page);
+    for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(page.locator('#consultingDeleteApplicationSection')).toBeVisible();
+        await expectConsultingLayout(page);
+        const spacing = await page.locator('#consultingStudentPanel').evaluate(panel => {
+            const box = id => panel.querySelector('#' + id).getBoundingClientRect();
+            const identifiers = panel.querySelector('#consultingStudentIdentifiers').closest('details').getBoundingClientRect();
+            const cancel = box('consultingRevokeBtn'), reissue = box('consultingReissueBtn');
+            return {
+                inviteToIdentifiers: identifiers.top - box('consultingInviteActions').bottom,
+                identifiersToDelete: box('consultingDeleteApplicationSection').top - identifiers.bottom,
+                inviteButtons: Math.max(reissue.left - cancel.right, reissue.top - cancel.bottom)
+            };
+        });
+        expect(spacing.inviteToIdentifiers).toBeGreaterThanOrEqual(16);
+        expect(spacing.identifiersToDelete).toBeGreaterThanOrEqual(16);
+        expect(spacing.inviteButtons).toBeGreaterThanOrEqual(10);
+    }
     page.on('dialog', dialog => dialog.type() === 'prompt' ? dialog.accept('초대 취소') : dialog.accept());
     await page.getByRole('button', { name: '미사용 초대 취소' }).click();
     await expect.poll(() => state.calls.filter(item => item.type === 'admin_revoke_consulting_invite').length).toBe(1);
@@ -607,6 +625,7 @@ test('관리자는 항목별 보완 내용을 미리 확인해 한 번에 보내
     await enterConsulting(page);
     await page.getByRole('combobox', { name: '컨설팅 진행 단계' }).selectOption('onboarding');
     await openStudent(page);
+    await expect(page.locator('#consultingReferenceExperiment')).toHaveCount(0);
     await page.getByLabel('거주 지역 보완 메모 추가', { exact: true }).click();
     await page.getByRole('textbox', { name: '거주 지역 보완 메모' }).fill('구 단위로 적어주세요.');
     await page.getByRole('tab', { name: '희망 지원', exact: true }).click();
@@ -638,6 +657,7 @@ test('관리자는 항목별 보완 내용을 미리 확인해 한 번에 보내
     const approvals = state.calls.filter(({ type }) => type === 'admin_approve_v2_survey');
     expect(approvals).toHaveLength(1);
     expect(approvals[0].data).toEqual({ caseId, expectedSurveyRevision: 0 });
+    expect(state.calls.some(({ type }) => /admin_(get|run)_reference_experiment/.test(type))).toBe(false);
     expect(state.calls.some(({ type }) => type === 'admin_verify_v2_materials' || type === 'admin_review_v2_scores')).toBe(false);
     await expect(page.locator('#consultingSurveyApprovalStatus')).toContainText('공식 성적 미확인');
 });
@@ -921,6 +941,9 @@ test('학생과 직접 합의한 예외 변경은 확인과 사유를 입력한 
     await enterConsulting(page);
     await openStudent(page, 1);
     await page.locator('[data-student-tab="written"]').click();
+    await page.setViewportSize({ width: 320, height: 900 });
+    await expect(page.locator('#consultingCurrentSession')).toBeVisible();
+    await expectConsultingLayout(page);
     await page.getByRole('button', { name: '직접 합의 후 수동 변경' }).click();
     const dialog = page.getByRole('dialog', { name: '학생과 합의한 시간으로 변경' });
     await dialog.getByLabel('가능한 시간').selectOption(manual.slotId);
@@ -983,6 +1006,11 @@ test('공개 후 성적 재검수는 기존 검수값과 동시 편집 방지값
     await page.getByText('보고서 정정을 위한 성적 재검수', { exact: true }).click();
     await expect(page.getByLabel('국어 표준점수', { exact: true })).toHaveValue('126');
     await expect(page.getByLabel('영어 등급', { exact: true })).toHaveValue('2');
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect(await page.locator('#consultingMaterialReason').evaluate(node => {
+        const field = node.getBoundingClientRect(), label = node.parentElement.getBoundingClientRect();
+        return field.top > label.top && field.left >= label.left && field.right <= label.right + 1;
+    })).toBe(true);
     await page.getByLabel('국어 표준점수', { exact: true }).fill('127');
     await page.locator('#consultingMaterialReason').fill('성적표를 다시 확인하여 정정합니다.');
     page.once('dialog', dialog => dialog.accept());
