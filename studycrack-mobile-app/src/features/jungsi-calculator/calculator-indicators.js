@@ -4,6 +4,7 @@ const teacherRule = '학생부 100% 전형입니다. 수능 최저는 국어·�
 const selectionNotices = new Map([
   ['SELECTION_NON_CSAT_TRACK', { label: '현재 계산 대상 제외', note: '수능위주 전형만 계산할 수 있습니다. 지원 조합에서 다른 후보를 선택할 수 있습니다.' }],
   ['SELECTION_SCORE_POLICY_UNCONFIRMED', { label: '현재 계산 대상 제외', note: '대학의 환산 규정 확인이 남아 있습니다. 지원 조합에서 다른 후보를 선택할 수 있습니다.' }],
+  ['SELECTION_EXTERNAL_REFERENCE_PENDING', { label: '입결 자료 확인 중', note: '동일 전형의 입결 자료 확인이 끝날 때까지 계산과 추천을 보류합니다.' }],
   ['CSAT_MINIMUM_MET', { label: '수능 최저 충족', note: teacherRule }],
   ['CSAT_MINIMUM_NOT_MET', { label: '수능 최저 미충족', note: teacherRule }],
   ['CSAT_MINIMUM_GRADE_REQUIREMENT', { label: '수능 최저 미충족', note: '입력한 성적 기준입니다. 대학 모집요강에서 이 전형의 영역별 기준을 확인해주세요.' }],

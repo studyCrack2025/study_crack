@@ -846,6 +846,37 @@ test('전체 서면상담 추천을 자동 갱신하고 학생이 고른 다른 
     });
 });
 
+test('서면상담 운영 기간은 고정하고 DEV 초대 테스트 기간은 환경 설정 시간으로 보여준다', async ({ page }) => {
+    const state = await prepare(page);
+    const settings = { startDate: '2026-12-14', endDate: '2026-12-31', lunchStart: '12:00', lunchEnd: '13:00',
+        lunchMode: 'allow', compactDays: true, revision: 7, periodLocked: true, startHour: 12, endHour: 20 };
+    state.board = { settings, placements: [], unassigned: [], confirmed: [], canManage: true };
+    await enterConsulting(page);
+    await page.getByText('서면상담 전체 시간표', { exact: true }).click();
+    await page.getByText('배정 옵션·나의 불가 시간', { exact: true }).click();
+    const form = page.locator('#consultingScheduleSettings');
+    const period = page.locator('#consultingSchedulePeriod');
+    const save = form.getByRole('button', { name: '옵션 저장', exact: true });
+    await expect(period).toContainText('매일 12:00~20:00');
+    await expect(form.getByLabel('시작일')).toHaveValue('2026-12-14');
+    await expect(form.getByLabel('종료일')).toHaveValue('2026-12-31');
+    await expect(form.getByLabel('시작일')).toBeDisabled();
+    await expect(form.getByLabel('점심 배정')).toBeDisabled();
+    await form.getByLabel('가능한 한 같은 날짜에 모으기').uncheck();
+    await save.click();
+    await expect(page.locator('#consultingScheduleSettingsStatus')).toContainText('배정 옵션을 저장했습니다.');
+    expect(state.calls.find(call => call.type === 'admin_save_written_schedule_settings').data).toEqual({
+        expectedRevision: 7, compactDays: false
+    });
+    state.board.settings = { ...settings, startDate: '2026-12-05', endDate: '2026-12-08',
+        startHour: 0, endHour: 24, devTestWindow: '20261205-20261208' };
+    await form.getByRole('button', { name: '저장된 옵션 다시 보기' }).click();
+    await expect(period).toContainText('DEV 초대로 연결된 학생');
+    await expect(period).toContainText('매일 00:00~24:00');
+    await expect(form.getByLabel('시작일')).toHaveValue('2026-12-05');
+    await expect(save).toBeDisabled();
+});
+
 test('학생과 직접 합의한 예외 변경은 확인과 사유를 입력한 뒤에만 전송한다', async ({ page }) => {
     const state = await prepare(page);
     state.students[1].case.workflowState = 'WRITTEN_SESSION_BOOKED';

@@ -211,10 +211,21 @@ function renderConsultingScheduleBoard(data) {
 function populateConsultingScheduleSettings(settings) {
     const form = consultingScheduleNode('consultingScheduleSettings');
     if (form.dataset.dirty === 'true') return;
-    for (const key of ['startDate', 'endDate', 'lunchStart', 'lunchEnd', 'lunchMode']) form.elements[key].value = settings[key];
+    const testPeriod = Boolean(settings.devTestWindow);
+    const periodLocked = settings.periodLocked === true || testPeriod;
+    for (const key of ['startDate', 'endDate', 'lunchStart', 'lunchEnd', 'lunchMode']) {
+        form.elements[key].value = settings[key];
+        form.elements[key].disabled = periodLocked;
+    }
+    form.elements.compactDays.disabled = testPeriod;
     form.elements.compactDays.checked = settings.compactDays;
     consultingScheduleSettingsRevision = settings.revision;
-    form.querySelector('[type="submit"]').disabled = !consultingScheduleCanManage;
+    form.querySelector('[type="submit"]').disabled = !consultingScheduleCanManage || testPeriod;
+    const clock = hour => `${String(hour).padStart(2, '0')}:00`;
+    const hours = `매일 ${clock(settings.startHour ?? (testPeriod ? 0 : 10))}~${clock(settings.endHour ?? (testPeriod ? 24 : 20))} · 한국시간`;
+    consultingScheduleNode('consultingSchedulePeriod').textContent = testPeriod
+        ? `DEV 초대로 연결된 학생의 테스트 시간 · ${hours}`
+        : hours;
 }
 
 function populateConsultingTeamAvailability(team) {
@@ -320,9 +331,9 @@ async function reloadConsultingScheduleSettings() {
 }
 
 async function saveConsultingScheduleSettings() {
-    if (consultingScheduleSettingsRevision == null) return;
     const form = consultingScheduleNode('consultingScheduleSettings');
     const submit = form.querySelector('[type="submit"]');
+    if (consultingScheduleSettingsRevision == null || submit.disabled) return;
     const fields = Object.fromEntries(new FormData(form));
     const status = (message, state) => setConsultingScheduleStatus(message, state, 'consultingScheduleSettingsStatus');
     submit.disabled = true;
@@ -331,7 +342,7 @@ async function saveConsultingScheduleSettings() {
         status('배정 옵션을 저장했습니다.', 'success');
         await reloadConsultingScheduleSettings();
     } catch (error) { status(error.message || '옵션을 저장하지 못했습니다.', 'error'); }
-    finally { submit.disabled = false; }
+    finally { submit.disabled = !consultingScheduleCanManage || form.elements.compactDays.disabled; }
 }
 
 async function openConsultingScheduleChoice(caseId, manual = false, preselected) {
@@ -521,6 +532,7 @@ function resetConsultingScheduleBoard() {
     form.reset();
     form.dataset.dirty = 'false';
     form.querySelector('[type="submit"]').disabled = true;
+    consultingScheduleNode('consultingSchedulePeriod').textContent = '';
     consultingScheduleBoardFailures = 0;
     consultingScheduleCanManage = false;
     consultingTeamAvailability = null;
