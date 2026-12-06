@@ -133,6 +133,19 @@ html.jungsi-app-root[data-written-chat="open"] { --consulting-page-height:100%; 
 .consulting-reply-checks ul { margin:8px 0 0; padding-left:18px; }
 .consulting-reply-choice { display:grid; gap:8px; padding:12px; border:1px solid var(--sc-line-strong); border-radius:8px; line-height:1.65; }
 .consulting-reply-choice p { margin:0; }
+.consulting-written-calculator { display:var(--consulting-reply-display,block); min-width:0; padding:14px 16px; border:1px solid var(--sc-line-subtle); border-radius:14px; background:var(--sc-surface-card); font-size:.85rem; }
+.consulting-written-calculator > summary { cursor:pointer; color:var(--sc-brand-navy-deep); font-weight:750; padding-block:4px; }
+.consulting-calculator-body { display:grid; gap:12px; min-width:0; padding-top:12px; }
+.consulting-calculator-score-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.consulting-calculator-preferences { margin-block:10px 14px; }
+.consulting-calculator-preferences > summary { cursor:pointer; margin-bottom:8px; font-weight:700; }
+.consulting-written-calculator .jcalc-panel { padding:12px; }
+.consulting-written-calculator .jcalc-section-head { margin-bottom:10px; }
+.consulting-written-calculator .jcalc-subjects { grid-template-columns:minmax(0,1fr); gap:10px; margin-top:12px; }
+.consulting-written-calculator .jcalc-field { display:grid; }
+.consulting-written-calculator .jcalc-representative-summary ul { grid-template-columns:minmax(0,1fr); }
+.jcalc-numeric-candidate { display:grid; gap:6px; }
+.jcalc-numeric-candidate > p { margin:0; }
 .consulting-written[data-tab="chat"] { --consulting-chat-tools-display:var(--consulting-mobile-tools-hidden,grid); }
 .consulting-written[data-tab="preparation"] { --consulting-chat-display:var(--consulting-mobile-chat-hidden,flex); --consulting-chat-notes-display:var(--consulting-mobile-notes-hidden,grid); --consulting-reply-display:var(--consulting-mobile-reply-hidden,grid); }
 .consulting-written[data-tab="notes"] { --consulting-chat-display:var(--consulting-mobile-chat-hidden,flex); --consulting-chat-materials-display:var(--consulting-mobile-materials-hidden,block); --consulting-reply-display:var(--consulting-mobile-reply-hidden,grid); }

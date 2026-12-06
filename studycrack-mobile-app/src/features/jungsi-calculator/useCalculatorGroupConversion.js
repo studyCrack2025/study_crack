@@ -15,8 +15,8 @@ function sameCalculationBasis(responses) {
   return [contexts, referenceBundles, cutPublications, estimateModels].every(values => new Set(values.filter(Boolean)).size <= 1);
 }
 
-export default function useCalculatorGroupConversion({ active, mode, profile, targets, binding, denyAccess }) {
-  const scope = active ? JSON.stringify([mode, profile?.revision, profile?.scores]) : null;
+export default function useCalculatorGroupConversion({ active, mode, profile, targets, binding, denyAccess, applicantGender }) {
+  const scope = active ? JSON.stringify([mode, profile?.revision, profile?.scores, applicantGender]) : null;
   const targetListKey = JSON.stringify(targets);
   const [resource, setResource] = React.useState({ scope: null, entries: empty });
   const cache = React.useRef(resource);
@@ -40,7 +40,7 @@ export default function useCalculatorGroupConversion({ active, mode, profile, ta
     const missing = targets.filter(target => !entries.has(targetKey(target)));
     if (!missing.length) return;
     const controller = new AbortController();
-    const request = selected => requestCalculatorConversion({ ...binding, scores: profile.scores, targets: selected, signal: controller.signal });
+    const request = selected => requestCalculatorConversion({ ...binding, scores: profile.scores, targets: selected, applicantGender, signal: controller.signal });
     const storeResult = (next, selected, response) => {
       for (const [index, target] of selected.entries()) {
         next.set(targetKey(target), response.ok

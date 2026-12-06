@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { requestCalculatorAccess, requestCalculatorConversion } from '../../studycrack-mobile-app/src/features/jungsi-calculator/calculator-api.js';
-import { calculatorCutoffLines, previewScoreNote } from '../../studycrack-mobile-app/src/features/jungsi-calculator/calculator-display.js';
+import { calculatorCutoffLines, calculatorOfferLine, previewScoreNote } from '../../studycrack-mobile-app/src/features/jungsi-calculator/calculator-display.js';
 import { calculatorAccessAfterRefresh } from '../../studycrack-mobile-app/src/features/jungsi-calculator/useCalculatorAccess.js';
 
 const entitlement = { applicationId: 'APP_123e4567-e89b-12d3-a456-426614174000', accessEndsAt: '2027-01-07T14:59:59.999Z' };
@@ -52,6 +52,13 @@ test('CSV-calibrated cutoffs preserve the third decimal place and identify their
   assert.equal(previewCutoff.convertedScore, 743.1256);
   assert.deepEqual(calculatorCutoffLines(null, previewCutoff).map(line => line.value), ['740.255점', '742.205점']);
   assert.match(previewScoreNote(previewCutoff), /외부 CSV 예상 컷/);
+
+  Object.assign(body.results[0].previewCutoff, { scoreScope: 'csat_component',
+    offerEstimate: { policy: 'consulting-offer-estimate-1.1.0', scope: 'csat_component', percent: 75, low: 72, high: 78 } });
+  const scoped = (await run(body, { targets: [target] })).data.results[0].previewCutoff;
+  assert.equal(scoped.scoreScope, 'csat_component');
+  assert.deepEqual(calculatorCutoffLines(null, scoped, { showOffer: false }).map(line => line.value), ['740.255점', '742.205점']);
+  assert.equal(calculatorOfferLine(scoped).summary, '수능 기준 약 75%');
 });
 
 test('the external fallback accepts a past cutoff or a comparable 70% estimate', async () => {

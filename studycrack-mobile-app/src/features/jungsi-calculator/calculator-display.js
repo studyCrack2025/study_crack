@@ -28,10 +28,14 @@ function comparableCutoffs(possibility) {
 
 export function calculatorOfferLine(possibility) {
   const estimate = displayedCutoffs(possibility) && possibility.offerEstimate;
-  return estimate ? {
-    label: estimate.scope === 'csat_component' ? '수능 반영분 추정 합격 가능성' : '추정 합격 가능성',
-    value: `약 ${estimate.percent}% (${estimate.low}~${estimate.high}%)`
-  } : null;
+  if (!estimate) return null;
+  const csatComponent = estimate.scope === 'csat_component';
+  const percent = `약 ${estimate.percent}%`;
+  return {
+    label: csatComponent ? '수능 반영분 추정 합격 가능성' : '추정 합격 가능성',
+    value: `${percent} (${estimate.low}~${estimate.high}%)`,
+    summary: csatComponent ? `수능 기준 ${percent}` : percent
+  };
 }
 
 export const EXTERNAL_CUTOFF_LABEL = '외부 CSV 추정 합격 컷';

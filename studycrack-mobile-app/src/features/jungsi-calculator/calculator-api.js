@@ -78,7 +78,7 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
   const historicalGuideComparison = value.historicalGuideComparison === true;
   if (value.historicalGuideComparison !== undefined && (!historicalGuideComparison || !modeled || status !== 'reference_only'
     || value.peerEstimate || value.projectedInputs)) return null;
-  const csvCalibrated = modeled && !historicalGuideComparison && !value.scoreScope && value.csvCalibrated === true;
+  const csvCalibrated = modeled && !historicalGuideComparison && value.csvCalibrated === true;
   const estimate = historicalGuideComparison ? null : safeOfferEstimate(value.offerEstimate, value.scoreScope);
   return { status, convertedScore: value.convertedScore,
     cutoffs: { pass: value.cutoffs.pass, registered70: value.cutoffs.registered70 }, sourceYear: value.sourceYear, targetYear: value.targetYear,
@@ -143,9 +143,10 @@ function validResponse(body, scores, targets) {
   });
 }
 
-export async function requestCalculatorConversion({ apiFetch, analysisApiUrl, scores, targets, signal }) {
+export async function requestCalculatorConversion({ apiFetch, analysisApiUrl, scores, targets, applicantGender, signal }) {
   const response = await postJson({ apiFetch, url: analysisApiUrl, signal,
-    payload: { type: 'get_calculator_conversion', data: { scores, targets } }, fallbackError: '환산점수를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.' });
+    payload: { type: 'get_calculator_conversion', data: { scores, targets, ...(applicantGender ? { applicantGender } : {}) } },
+    fallbackError: '환산점수를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.' });
   if (!response.ok) {
     if (response.code === 'CALCULATOR_ACCESS_REQUIRED') return apiFailure('이용 권한이 변경되었습니다. 이용 정보를 다시 확인해주세요.', response);
     if (response.code === 'CALCULATOR_NOT_OPEN') return apiFailure('계산 결과는 정식 공개 후 조회할 수 있습니다. 성적과 지원 후보는 미리 저장할 수 있습니다.', response);
