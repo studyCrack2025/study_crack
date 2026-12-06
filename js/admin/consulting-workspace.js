@@ -481,6 +481,12 @@ async function showConsultingStudentTab(requested) {
     document.getElementById('consultingMaterialAccess').hidden = !canWork || allowed.materials;
     document.querySelectorAll('[data-student-tab]').forEach(button => { button.disabled = !allowed[button.dataset.studentTab]; button.setAttribute('aria-current', button.dataset.studentTab === tab ? 'page' : 'false'); });
     document.querySelectorAll('[data-workspace-pane]').forEach(pane => { pane.hidden = pane.dataset.workspacePane !== tab; });
+    if (tab === 'written') {
+        if (data.case.hasWrittenSession || data.case.hasWrittenHistory || ['AVAILABILITY_REQUIRED', 'SCHEDULING', 'WRITTEN_SESSION_BOOKED', 'WRITTEN_SESSION_COMPLETED'].includes(data.case.workflowState)) {
+            await loadConsultingScheduleCandidates();
+        } else setConsultingScheduleStatus('이 단계에서는 서면상담 신규 배정이 필요하지 않습니다.');
+        return;
+    }
     if (consultingWorkspaceLoadedTabs.has(tab)) return;
     if (tab === 'report' && typeof loadConsultingReportSource === 'function') {
         const loaded = await loadConsultingReportSource(data.case.caseId);
@@ -494,9 +500,7 @@ async function showConsultingStudentTab(requested) {
         return;
     }
     consultingWorkspaceLoadedTabs.add(tab);
-    if (tab === 'written' && (data.case.hasWrittenSession || data.case.hasWrittenHistory || ['SCHEDULING', 'WRITTEN_SESSION_BOOKED', 'WRITTEN_SESSION_COMPLETED'].includes(data.case.workflowState))) await loadConsultingScheduleCandidates();
-    else if (tab === 'written') setConsultingScheduleStatus(data.case.workflowState === 'AVAILABILITY_REQUIRED' ? '학생이 상담 가능 시간을 제출하면 일정 후보를 확인할 수 있습니다.' : '이 단계에서는 서면상담 신규 배정이 필요하지 않습니다.');
-    else if (tab === 'service') await loadConsultingServiceControl();
+    if (tab === 'service') await loadConsultingServiceControl();
 }
 async function openConsultingWorkspaceCase(item) {
     const tab = { serviceControl: 'service', schedule: 'written', finalCall: 'final', materials: 'materials' }[item.destination] || 'report';
