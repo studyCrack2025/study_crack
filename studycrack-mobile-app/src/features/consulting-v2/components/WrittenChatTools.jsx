@@ -4,17 +4,27 @@ import { COMMUTE_OPTIONS, CONSULTATION_TOPIC_LABELS } from '../survey-model.js';
 import { WrittenAdmissionComparison } from './WrittenAdmissionComparison.jsx';
 
 export const WRITTEN_CHECKLIST = [['questionsAddressed', '추가 질문에 답변함'], ['scoresConfirmed', '성적·지원 조건을 확인함'], ['followUpCaptured', '보고서 반영 사항을 정리함']];
-export function WrittenPreparation({ binding, caseId, revision }) {
-  const [resource, setResource] = React.useState({ status: 'loading' }), [attempt, setAttempt] = React.useState(0);
+export function useWrittenPreparation(binding, caseId, revision) {
+  const [resource, setResource] = React.useState(null), [attempt, setAttempt] = React.useState(0);
   React.useEffect(() => {
+    if (!caseId) return;
     const controller = new AbortController();
+    const finish = (status, data = null) => {
+      if (!controller.signal.aborted) setResource({ status, data, caseId, revision, attempt });
+    };
     getWrittenPreparation(binding, caseId, controller.signal).then(result => {
-      if (!controller.signal.aborted) setResource(result.ok ? { status: 'ready', data: result.data.preparation, revision } : { status: 'error', revision });
-    }).catch(() => { if (!controller.signal.aborted) setResource({ status: 'error', revision }); });
+      if (result.ok) finish('ready', result.data.preparation);
+      else finish('error');
+    }).catch(() => finish('error'));
     return () => controller.abort();
   }, [binding, caseId, attempt, revision]);
-  if (resource.status === 'loading' || resource.revision !== revision) return <p>기초조사서를 불러오는 중…</p>;
-  if (resource.status === 'error') return <div><p>기초조사서를 불러오지 못했어요.</p><button type="button" onClick={() => setAttempt(value => value + 1)}>자료 다시 불러오기</button></div>;
+  const current = caseId && resource?.caseId === caseId && resource.revision === revision && resource.attempt === attempt;
+  return { ...(current ? resource : { status: 'loading', data: null }), retry: () => setAttempt(value => value + 1) };
+}
+
+export function WrittenPreparation({ binding, caseId, revision, resource }) {
+  if (resource.status === 'loading') return <p>기초조사서를 불러오는 중…</p>;
+  if (resource.status === 'error') return <div><p>기초조사서를 불러오지 못했어요.</p><button type="button" onClick={resource.retry}>자료 다시 불러오기</button></div>;
   const data = resource.data;
   if (!data) return <p>제출된 기초조사서가 없습니다.</p>;
   const records = Array.isArray(data.scores?.records) ? data.scores.records : [];

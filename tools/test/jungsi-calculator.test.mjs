@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CALCULATOR_PATH, candidateKey, clearCalculatorDrafts, editableScores, emptyScores, prepareCalculatorScores, readCalculatorDraft, scoresChanged, uniqueCandidates, universityMatches, writeCalculatorDraft } from '../../studycrack-mobile-app/src/features/jungsi-calculator/calculator-model.js';
+import { writtenCalculatorScores } from '../../studycrack-mobile-app/src/features/consulting-v2/written-calculator-scores.js';
 
 function memoryStorage() {
   const map = new Map();
@@ -28,6 +29,54 @@ test('calculator keeps 2027 official and raw inputs separate without inventing c
   assert.equal(scoresChanged(editableScores(official.data), official.data), false);
   const edited = editableScores(official.data); edited.exam.math.std = '128';
   assert.equal(scoresChanged(edited, official.data), true);
+});
+
+const savedSurveyScores = { examYear: 2026, examType: 'csat', records: [
+  { area: 'korean', selection: '언매', commonRawScore: 65, electiveRawScore: 0 },
+  { area: 'math', selection: '확통', commonRawScore: 60, electiveRawScore: 20 },
+  { area: 'inquiry', subject: '사회문화', rawScore: 42 },
+  { area: 'inquiry', subject: '생활과 윤리', rawScore: 45 },
+  { area: 'english', rawScore: 85 }, { area: 'korean_history', grade: 1 },
+  { area: 'foreign_language', subject: '일본어Ⅰ', grade: 2 }
+] };
+
+test('the written calculator starts from the student’s saved raw scores and absolute grades', () => {
+  const result = writtenCalculatorScores({ scores: savedSurveyScores });
+  assert.equal(result.label, '기초조사서 가채점');
+  assert.equal(result.profile.scores.basis, 'raw');
+  assert.deepEqual(result.profile.scores.exam.kor, { opt: '언어와매체', common: 65, elective: 0, raw: 65 });
+  assert.deepEqual(result.profile.scores.exam.inq1, { name: '사회·문화', raw: 42 });
+  assert.deepEqual(result.profile.scores.exam.foreign, { name: '일본어Ⅰ', grd: 2 });
+  assert.equal(result.profile.scores.exam.eng.grd, 2);
+});
+
+test('reviewed scores take precedence and estimated metrics do not become official', () => {
+  const reviewed = { ...savedSurveyScores, records: savedSurveyScores.records.map(({ rawScore, commonRawScore, electiveRawScore, ...row }, index) =>
+    index < 4 ? { ...row, standardScore: 128 - index * 21, percentile: 93, grade: 2 } : { ...row, grade: row.grade ?? 1 }) };
+  const prep = { scores: savedSurveyScores, verifiedScores: reviewed };
+  const official = writtenCalculatorScores(prep);
+  assert.equal(official.label, '검수한 성적표');
+  assert.deepEqual(official.profile.scores.exam.kor, { opt: '언어와매체', std: 128, pct: 93, grd: 2 });
+  assert.equal(writtenCalculatorScores({ ...prep, verifiedScores: { ...reviewed, examType: 'september_mock' } }).profile.scores.basis, 'raw');
+  const incompleteReview = { ...reviewed, records: reviewed.records.filter(row => row.area !== 'korean_history') };
+  assert.equal(writtenCalculatorScores({ ...prep, verifiedScores: incompleteReview }).profile.scores.basis, 'raw');
+
+  const partial = writtenCalculatorScores({ scores: { ...reviewed, records: reviewed.records.map(row =>
+    row.area === 'korean' ? { ...row, commonRawScore: 63, conversionExamType: 'csat_estimate' } : row) } });
+  assert.equal(partial.profile, null);
+  assert.equal(partial.scores.exam.kor.std, '');
+  assert.equal(partial.scores.exam.kor.common, '63');
+  assert.equal(partial.scores.exam.math.opt, '확률과통계');
+});
+
+test('a partial saved survey prefills only known subjects and scores', () => {
+  const scores = { ...savedSurveyScores, records: [savedSurveyScores.records[0], savedSurveyScores.records[4]] };
+  const partial = writtenCalculatorScores({ scores });
+  assert.equal(partial.profile, null);
+  assert.equal(partial.scores.exam.kor.elective, '0');
+  assert.equal(partial.scores.exam.eng.grd, '2');
+  assert.equal(partial.scores.exam.math.common, '');
+  assert.equal(partial.scores.exam.inq2.name, '');
 });
 
 test('blank, exponent, out-of-range and duplicate-subject scores cannot be confirmed', () => {
