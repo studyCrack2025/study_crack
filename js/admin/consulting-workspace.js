@@ -494,7 +494,7 @@ async function showConsultingStudentTab(requested) {
         return;
     }
     consultingWorkspaceLoadedTabs.add(tab);
-    if (tab === 'written' && (data.case.hasWrittenHistory || ['SCHEDULING', 'WRITTEN_SESSION_BOOKED', 'WRITTEN_SESSION_COMPLETED'].includes(data.case.workflowState))) await loadConsultingScheduleCandidates();
+    if (tab === 'written' && (data.case.hasWrittenSession || data.case.hasWrittenHistory || ['SCHEDULING', 'WRITTEN_SESSION_BOOKED', 'WRITTEN_SESSION_COMPLETED'].includes(data.case.workflowState))) await loadConsultingScheduleCandidates();
     else if (tab === 'written') setConsultingScheduleStatus(data.case.workflowState === 'AVAILABILITY_REQUIRED' ? '학생이 상담 가능 시간을 제출하면 일정 후보를 확인할 수 있습니다.' : '이 단계에서는 서면상담 신규 배정이 필요하지 않습니다.');
     else if (tab === 'service') await loadConsultingServiceControl();
 }

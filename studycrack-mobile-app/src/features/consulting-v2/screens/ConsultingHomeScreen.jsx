@@ -20,16 +20,19 @@ export function ConsultingHomeScreen({ binding }) {
   const { alerts, nextAction, nextDueAt, serviceHold, workflowState, writtenSessionStartAt } = resource.data;
   const held = serviceHold === true;
   const completed = workflowState === 'SERVICE_COMPLETED';
-  const writtenBooked = !held && workflowState === 'WRITTEN_SESSION_BOOKED';
+  const writtenEnded = !held && workflowState === 'WRITTEN_SESSION_BOOKED' && resource.data.writtenSessionEnded;
+  const writtenBooked = !held && workflowState === 'WRITTEN_SESSION_BOOKED' && !writtenEnded;
   const writtenStart = writtenBooked ? formatWrittenSessionStart(writtenSessionStartAt) : '';
   const actionPath = held ? '' : actionPathForState(workflowState);
   const current = Object.hasOwn(HOME_GUIDANCE, nextAction) ? HOME_GUIDANCE[nextAction] : null;
   const guidance = held
     ? { title: '서비스가 일시 보류되었습니다.', description: '입력과 처리가 잠시 멈춰 있어요. 운영팀에서 확인을 마치면 진행을 재개합니다.' }
+    : writtenEnded
+      ? { title: '서면 상담 시간이 끝났어요.', description: '상담사가 대화를 확인하고 있어요. 다음 단계가 준비되면 이 화면에서 확인할 수 있어요.', button: '상담 대화 내역 보기' }
     : completed
       ? { title: '모든 컨설팅 과정이 완료되었습니다.', description: '함께 정리한 지원 전략과 공개 보고서를 다시 확인할 수 있어요.' }
       : current || { title: '진행 상황을 확인해주세요.', description: '상담 준비나 제출 자료의 현재 상태를 확인할 수 있어요.', button: '내 진행 내용 보기' };
-  const due = held || completed ? '' : formatConsultingDueAt(nextDueAt);
+  const due = held || completed || writtenEnded ? '' : formatConsultingDueAt(nextDueAt);
   return <HomeFrame calculator={resource.data?.calculator}>
     <section className="consulting-v2-home-hero">
       <p>2027학년도 정시</p>
@@ -55,7 +58,9 @@ export function ConsultingHomeScreen({ binding }) {
         <button className="consulting-v2-secondary" type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.finalCall)}>통화 완료 확인</button>
       </div> : null}
     </section>
-    {resource.data.writtenUnread && !held ? <section className="consulting-v2-home-help" aria-label="새 상담 메시지"><a href={CONSULTING_ROUTES.writtenSession} onClick={event => { event.preventDefault(); navigateConsulting(CONSULTING_ROUTES.writtenSession); }}><span><strong>새 상담 메시지가 도착했어요</strong><small>서면상담 대화에서 확인해주세요.</small></span><span aria-hidden="true">→</span></a></section> : null}
+    {!held && !writtenEnded && (resource.data.writtenUnread || (resource.data.writtenHistoryAvailable && !writtenBooked)) ? <section className="consulting-v2-home-help" aria-label="서면상담 대화">
+      <a href={CONSULTING_ROUTES.writtenSession} onClick={event => { event.preventDefault(); navigateConsulting(CONSULTING_ROUTES.writtenSession); }}><span><strong>{resource.data.writtenUnread ? '새 상담 메시지가 도착했어요' : '상담 대화 내역 보기'}</strong><small>서면상담에서 나눈 대화를 확인할 수 있어요.</small></span><span aria-hidden="true">→</span></a>
+    </section> : null}
     {alerts.length ? <section className="consulting-v2-alerts" aria-label="알림">{alerts.map(alert => <p key={alert}>{alert}</p>)}</section> : null}
     {writtenBooked && <section className="consulting-v2-home-help" aria-label="서면상담 일정">
       <a href={CONSULTING_ROUTES.schedule} onClick={event => { event.preventDefault(); navigateConsulting(CONSULTING_ROUTES.schedule); }}><span><strong>{resource.data.writtenChangePending ? '새 상담 시간 제안이 도착했어요' : '상담 일정 확인·변경'}</strong><small>{resource.data.writtenChangePending ? '제안된 시간을 확인하고 답해주세요.' : '확정 일정을 확인하거나 시작 2시간 전까지 변경을 요청할 수 있어요.'}</small></span><span aria-hidden="true">→</span></a>

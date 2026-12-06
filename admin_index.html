@@ -737,21 +737,12 @@
 </div>
                 <div id="consultingWorkspaceWritten" data-workspace-pane="written" hidden>            <div class="consulting-heading-row consulting-schedule-heading">
                 <div>
-                    <h2 class="page-title">🗓️ 서면상담 일정 배정</h2>
-                    <p class="consulting-caption">학생이 선택한 가능 시간에서 확정하세요. 예약을 변경할 때는 학생에게 새 시간을 제안할 수 있습니다.</p>
+                    <h2 class="page-title">🗓️ 서면상담 관리</h2>
+                    <p id="consultingScheduleGuide" class="consulting-caption">학생이 선택한 가능 시간에서 일정을 확정하세요.</p>
                 </div>
             </div>
             <div id="consultingScheduleStatus" class="consulting-status" role="status" aria-live="polite"></div>
             <p><a id="consultingWrittenChatLink" class="consulting-btn consulting-btn-primary" hidden>서면상담 대화 열기 →</a></p>
-            <div class="consulting-schedule-tools">
-                <section>
-                    <h3>선택 학생의 일정 후보</h3>
-                    <div class="consulting-lookup-row">
-                        <input id="consultingScheduleCaseId" type="hidden">
-                        <button id="consultingLoadCandidatesBtn" type="button" class="consulting-btn consulting-btn-secondary" onclick="loadConsultingScheduleCandidates()">후보 조회</button>
-                    </div>
-                </section>
-            </div>
             <section id="consultingCurrentSession" class="consulting-current-session" hidden>
                 <div id="consultingCurrentSessionCopy"></div>
                 <div class="consulting-actions"><button id="consultingProposeSessionBtn" type="button" class="consulting-btn consulting-btn-primary" onclick="openConsultingScheduleChoice(currentConsultingSchedule.caseId)">변경 시간 제안</button>
@@ -763,6 +754,15 @@
                 <summary>이전 상담 이력</summary>
                 <div id="consultingWrittenHistoryBody"></div>
             </details>
+            <div class="consulting-schedule-tools">
+                <section>
+                    <h3 id="consultingScheduleLookupTitle">선택 학생의 일정 후보</h3>
+                    <div class="consulting-lookup-row">
+                        <input id="consultingScheduleCaseId" type="hidden">
+                        <button id="consultingLoadCandidatesBtn" type="button" class="consulting-btn consulting-btn-secondary" onclick="loadConsultingScheduleCandidates()">후보 조회</button>
+                    </div>
+                </section>
+            </div>
             <div id="consultingScheduleCandidatesBody" class="consulting-schedule-recommendations" aria-label="추천 상담 일정"></div>
             <details id="consultingScheduleManual" class="consulting-admin-tools">
                 <summary>직접 다른 시간 선택</summary>
