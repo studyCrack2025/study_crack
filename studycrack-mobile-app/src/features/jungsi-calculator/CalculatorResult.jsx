@@ -33,7 +33,7 @@ export default function CalculatorResult({ result, current, selectedId, onSelect
   return <div className="jcalc-result" data-card={exactSelection || undefined}>
     {!notice && !exactSelection && result.choices.length > 1 && <label className="jcalc-field"><span>캠퍼스·전형·모집군</span><select aria-label={`${result.university} ${result.major} 전형 선택`} value={selectedId || ''} onChange={event => onSelect(event.target.value)}><option value="">선택해주세요</option>{result.choices.map(option => <option key={option.admissionUnitId} value={option.admissionUnitId}>{option.campusName} · {option.unitName} · {calculatorTrackLabel(option.trackName)} · {groups[option.admissionGroup]}</option>)}</select></label>}
     {current && !notice && !exactSelection && selected && <p className="jcalc-result-context">{selected.campusName} · {selected.unitName}<br />{calculatorTrackLabel(selected.trackName)} · {groups[selected.admissionGroup]}</p>}
-    {current ? formal ? <div className="jcalc-score"><span>예상 환산점수</span><strong>{formatted(result.convertedScore)}<small>점</small></strong>{!exactSelection && <small>{maximumNote}</small>}</div>
+    {current ? formal ? <div className="jcalc-score"><span>{result.scoreScope === 'csat_component' ? '수능 반영점수' : '예상 환산점수'}</span><strong>{formatted(result.convertedScore)}<small>점</small></strong>{!exactSelection && <small>{maximumNote}</small>}</div>
       : (notice || !previewCutoff && !hasReference) && <p className="jcalc-result-message">{!notice && status === 'ineligible' && <b>응시 조건 확인 필요<br /></b>}{explanation}</p>
       : <p className="jcalc-result-message">입력 조건이 바뀌었습니다. 환산점수를 다시 조회해주세요.</p>}
     {current && !exactSelection && <CalculatorForecast result={result} />}

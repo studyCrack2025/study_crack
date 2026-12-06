@@ -7,10 +7,12 @@ import { calculatorIndicator } from './calculator-indicators.js';
 import './calculator-portfolio.css';
 
 function PortfolioCandidate({ card }) {
+  const scoreNote = card.score?.scope === 'csat_component' ? '수능 반영분'
+    : card.score?.label === '기존 산식 환산점수' ? card.score.label : null;
   return <article className="jcalc-portfolio-card" aria-label={`${card.label} 지원 후보`}>
     <div className="jcalc-portfolio-row">
       <div className="jcalc-portfolio-candidate"><h3>{card.label}</h3>{card.identity ? <div><strong>{card.identity.unit}</strong><small>{card.identity.university} · {card.identity.campus} · {card.identity.track}</small></div> : <p>미선택</p>}</div>
-      <div className="jcalc-portfolio-metric"><span>내 환산점수</span><strong>{card.score?.value ?? '—'}</strong>{card.score?.label === '기존 산식 환산점수' && <small>{card.score.label}</small>}</div>
+      <div className="jcalc-portfolio-metric"><span>내 환산점수</span><strong>{card.score?.value ?? '—'}</strong>{scoreNote && <small>{scoreNote}</small>}</div>
       <div className="jcalc-portfolio-metric"><span>{card.cutoffLabel ?? '예상 합격 컷'}</span><strong>{card.cutoff ?? '—'}</strong></div>
       <div className="jcalc-portfolio-stage">{card.indicator ? <CalculatorRiskScale band={card.indicator.band} label={card.indicator.label} /> : <span>—</span>}</div>
     </div>

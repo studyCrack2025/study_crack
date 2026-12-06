@@ -30,7 +30,9 @@ function browserFixture() {
 }
 
 test('1080px export aligns the three group summaries and leaves out subject scores, detailed cutoffs and incidental identifiers', () => {
-  const scene = layoutCalculatorPortfolio(model(), context()); assert.equal(scene.width, 1080); assert.ok(scene.height > 400 && scene.height < 900);
+  const value = model();
+  value.cards[0].score.scope = 'csat_component';
+  const scene = layoutCalculatorPortfolio(value, context()); assert.equal(scene.width, 1080); assert.ok(scene.height > 400 && scene.height < 900);
   const text = scene.commands.filter(item => item.type === 'text').map(item => item.text).join('');
   for (const required of ['기본 조합', '가채점 기준', '730.12점', '650.00점', '산출 보류', '예시대학교', '안정', '판단 대기', '다군미선택', '참고용입니다']) assert.ok(text.includes(required), required);
   assert.ok(text.indexOf('가군') < text.indexOf('나군') && text.indexOf('나군') < text.indexOf('다군'));
@@ -38,6 +40,10 @@ test('1080px export aligns the three group summaries and leaves out subject scor
   const separators = scene.commands.filter(item => item.type === 'rect' && item.fill === 'line'); assert.equal(separators.length, 3);
   const amounts = scene.commands.filter(item => item.type === 'text' && item.text === '730.12점');
   assert.equal(amounts.length, 2); assert.ok(amounts.every(amount => amount.align === 'right' && amount.x === amounts[0].x));
+  const scoreNotes = scene.commands.filter(item => item.type === 'text' && item.text === '수능 반영분');
+  assert.equal(scoreNotes.length, 1);
+  assert.equal(scoreNotes[0].x, amounts[0].x);
+  assert.ok(scoreNotes[0].y > amounts[0].y && scoreNotes[0].y < amounts[1].y);
   for (const command of scene.commands) { assert.ok(command.x >= 0 && command.y >= 0); assert.ok(command.y + (command.height || command.size * 1.55) <= scene.height); if (command.type === 'rect') assert.ok(command.x + command.width <= scene.width); }
 });
 
