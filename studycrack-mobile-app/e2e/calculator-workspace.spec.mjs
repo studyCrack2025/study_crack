@@ -76,13 +76,15 @@ async function setup(page, options = {}) {
       row.selectionKey = target.selection.key;
       Object.assign(row.referenceComparison, { recordId: target.selection.recordId, candidateAdmissionIdentity: { admissionUnitId: target.admissionUnitId }, riskBand: 'stable' });
       if (options.approvedRawCutoff && target.selection.admissionGroup === 'ga') {
+        const csatComponent = target.selection.trackId === options.csatComponentTrackId;
         row.reasonCodes = ['RAW_SCOREBOARD_NOT_RELEASED'];
         row.referenceComparison.historical70 = { year: 2026, score: 704.2 };
         row.previewCutoff = { status: 'available', dataReleaseId: converted.release.dataReleaseId, admissionUnitId: target.admissionUnitId,
           convertedScore: options.multiCandidate && target.selection.trackId === 'TRACK_TEST_2' ? 726.50 : 720.36,
           cutoffs: { pass: 700, registered70: 715 }, riskBand: 'stable', publicationId: 'CUT_RELEASE_TEST',
           publicationDigest: catalogDigest, referenceDigest: catalogDigest, sourceYear: 2026, targetYear: 2027,
-          offerEstimate: { policy: 'consulting-offer-estimate-1.1.0', scope: 'converted_score', percent: 75, low: 72, high: 78 } };
+          ...(csatComponent ? { scoreScope: 'csat_component' } : {}),
+          offerEstimate: { policy: 'consulting-offer-estimate-1.1.0', scope: csatComponent ? 'csat_component' : 'converted_score', percent: 75, low: 72, high: 78 } };
       }
       const notice = options.selectionNotices?.[target.selection.admissionGroup];
       if (notice) row.reasonCodes = [notice];
@@ -349,7 +351,7 @@ async function addGroupTarget(page, label, track = 1, replace = false) {
 }
 
 test('모바일에서 같은 군 후보를 직접 담고 대표 변경·저장·포트폴리오를 확인한다', async ({ page }) => {
-  const state = await setup(page, { grouped: true, multiCandidate: true, approvedRawCutoff: true });
+  const state = await setup(page, { grouped: true, multiCandidate: true, approvedRawCutoff: true, csatComponentTrackId: 'TRACK_TEST_2' });
   await expect(workspaceTab(page, '내 성적')).toHaveAttribute('aria-selected', 'true');
   await workspaceTab(page, '포트폴리오').click();
   await expect(page.getByText('성적을 저장하고 지원 후보를 담아주세요.', { exact: true })).toBeVisible();
@@ -384,7 +386,7 @@ test('모바일에서 같은 군 후보를 직접 담고 대표 변경·저장·
   const cards = ga.locator('.jcalc-group-candidates > li');
   await expect(cards).toHaveCount(2);
   await expect(cards.first().getByText('약 75%', { exact: true })).toBeVisible();
-  await expect(cards.nth(1).getByText('약 75%', { exact: true })).toBeVisible();
+  await expect(cards.nth(1).getByText('수능 기준 약 75%', { exact: true })).toBeVisible();
   await expect(cards.first().getByText('720.36점', { exact: true })).toBeHidden();
   const details = cards.nth(1).locator('details.jcalc-candidate-details');
   const disclosure = details.locator('summary').first();

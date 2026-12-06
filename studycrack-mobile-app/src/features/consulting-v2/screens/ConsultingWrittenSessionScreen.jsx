@@ -14,6 +14,19 @@ import { installWrittenChatViewport, shouldSendWrittenEnter } from '../written-c
 
 const dateLabel = value => { const date = new Date(value); return Number.isFinite(+date) ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date) : ''; };
 const connectionLabels = { connecting: '연결 중', connected: '연결됨', paused: '연결 일시 중지', offline: '인터넷 연결을 확인해주세요', reconnecting: '다시 연결하는 중', denied: '접근 권한 확인 필요', changed: '상담 일정 변경됨' };
+const WrittenCalculator = React.lazy(() => import('../components/WrittenCalculator.jsx'));
+
+function WrittenCalculatorPanel() {
+  const [open, setOpen] = React.useState(false), [loaded, setLoaded] = React.useState(false);
+  return <details className="consulting-written-calculator" onToggle={event => {
+    const next = event.currentTarget.open;
+    setOpen(next);
+    if (next) setLoaded(true);
+  }}>
+    <summary>합격 계산기</summary>
+    {loaded && <React.Suspense fallback={<p role="status">합격 계산기를 불러오고 있습니다…</p>}><WrittenCalculator open={open} /></React.Suspense>}
+  </details>;
+}
 
 function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
   const browser = getBrowser();
@@ -137,7 +150,10 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
       {feedback ? <p className="consulting-written-feedback" role="status">{feedback}</p> : null}
       {finished && !manager ? <div className="consulting-chat-finished"><strong>상담을 마쳤어요</strong><p>이 대화는 언제든 다시 볼 수 있어요. 확인한 내용을 바탕으로 보고서를 준비하겠습니다.</p><button type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.home)}>나의 컨설팅</button></div> : null}
     </section>
-    {manager ? <aside ref={tools} className="consulting-written-tools"><WrittenReplySuggestions suggestion={suggestion} draft={draft} onSelectRange={selectReplyRange} onApply={applyReply} unavailable={replyUnavailable} onReconnect={chat.refresh} /><section className="consulting-chat-materials"><h2>상담 자료</h2><WrittenPreparation binding={binding} caseId={session.caseId} revision={session.preparationRevision} /></section><section className="consulting-chat-notes"><h2>상담사 전용</h2>{session.observer ? <p>담당자가 작성한 메모를 확인하는 검수 화면입니다.</p> : null}<label>내부 메모<textarea maxLength="4000" value={note || ''} disabled={!canManage || session.serviceHold || finished || working} onChange={event => setNote(event.target.value)} /></label><button type="button" disabled={!canManage || session.serviceHold || finished || working || note === savedNote} onClick={saveNote}>내부 메모 저장</button><fieldset disabled={!canManage || session.serviceHold || finished || working}><legend>완료 체크리스트</legend>{WRITTEN_CHECKLIST.map(([key, label]) => <label key={key}><input type="checkbox" checked={checklist[key]} onChange={event => setChecklist(value => ({ ...value, [key]: event.target.checked }))} />{label}</label>)}</fieldset><button className="consulting-written-complete" type="button" disabled={!canManage || session.serviceHold || finished || working || unsaved || serverTime < Date.parse(session.endAt) || !Object.values(checklist).every(Boolean)} onClick={complete}>상담 완료 및 기록 고정</button><p>종료 시각 이후, 미전송 메시지·사진과 메모를 정리한 뒤 완료해주세요.</p><p>내부 메모는 학생과 보고서 본문에 노출되지 않습니다.</p>{finished ? <a className="consulting-chat-report-link" href={binding.userRole === 'admin' ? `/admin#consulting?case=${encodeURIComponent(session.caseId)}&tab=report` : `${CONSULTING_ROUTES.report}?caseId=${encodeURIComponent(session.caseId)}`}>보고서 반영 내용 정리하기 →</a> : null}</section>{feedback ? <p className="consulting-written-feedback" role="status">{feedback}</p> : null}</aside> : null}</div>
+    {manager ? <aside ref={tools} className="consulting-written-tools">
+      <WrittenReplySuggestions suggestion={suggestion} draft={draft} onSelectRange={selectReplyRange} onApply={applyReply} unavailable={replyUnavailable} onReconnect={chat.refresh} />
+      {canManage && !session.observer && !session.serviceHold && !['denied', 'changed'].includes(connection) && <WrittenCalculatorPanel />}
+      <section className="consulting-chat-materials"><h2>상담 자료</h2><WrittenPreparation binding={binding} caseId={session.caseId} revision={session.preparationRevision} /></section><section className="consulting-chat-notes"><h2>상담사 전용</h2>{session.observer ? <p>담당자가 작성한 메모를 확인하는 검수 화면입니다.</p> : null}<label>내부 메모<textarea maxLength="4000" value={note || ''} disabled={!canManage || session.serviceHold || finished || working} onChange={event => setNote(event.target.value)} /></label><button type="button" disabled={!canManage || session.serviceHold || finished || working || note === savedNote} onClick={saveNote}>내부 메모 저장</button><fieldset disabled={!canManage || session.serviceHold || finished || working}><legend>완료 체크리스트</legend>{WRITTEN_CHECKLIST.map(([key, label]) => <label key={key}><input type="checkbox" checked={checklist[key]} onChange={event => setChecklist(value => ({ ...value, [key]: event.target.checked }))} />{label}</label>)}</fieldset><button className="consulting-written-complete" type="button" disabled={!canManage || session.serviceHold || finished || working || unsaved || serverTime < Date.parse(session.endAt) || !Object.values(checklist).every(Boolean)} onClick={complete}>상담 완료 및 기록 고정</button><p>종료 시각 이후, 미전송 메시지·사진과 메모를 정리한 뒤 완료해주세요.</p><p>내부 메모는 학생과 보고서 본문에 노출되지 않습니다.</p>{finished ? <a className="consulting-chat-report-link" href={binding.userRole === 'admin' ? `/admin#consulting?case=${encodeURIComponent(session.caseId)}&tab=report` : `${CONSULTING_ROUTES.report}?caseId=${encodeURIComponent(session.caseId)}`}>보고서 반영 내용 정리하기 →</a> : null}</section>{feedback ? <p className="consulting-written-feedback" role="status">{feedback}</p> : null}</aside> : null}</div>
   </main>;
 }
 

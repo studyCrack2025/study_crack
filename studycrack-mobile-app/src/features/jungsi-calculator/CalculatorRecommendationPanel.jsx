@@ -15,13 +15,13 @@ const emptyMessages = {
 const visibleRecommendations = data => data?.alternative ? [data.alternative] : data?.items ?? [];
 
 export default function CalculatorRecommendationPanel({ group, binding, recommendation, saved, onResults, currentTarget, onPick, denyAccess, disabled, canAdd = true, alreadyAdded }) {
-  const { scores, preferences, revision, eligibilityEnabled, applicationId, onEditPreferences } = recommendation;
+  const { scores, preferences, revision, eligibilityEnabled, applicationId, onEditPreferences, manualApplicantGender } = recommendation;
   const consulting = React.useMemo(() => getMobileApiBinding('consulting', 'consultingApiUrl'), []);
   const strategy = preferences.strategy;
   const [pending, setPending] = React.useState(false);
   const [error, setError] = React.useState('');
   const controller = React.useRef(null);
-  const requestKey = JSON.stringify([applicationId, group, revision, scores, preferences]);
+  const requestKey = JSON.stringify([applicationId, group, revision, scores, preferences, manualApplicantGender]);
   const current = saved?.key === requestKey ? saved : null;
   const shown = current?.data;
   const shownItems = visibleRecommendations(shown);
@@ -48,7 +48,7 @@ export default function CalculatorRecommendationPanel({ group, binding, recommen
       const previousUniversities = excludePrevious ? current?.history ?? [] : [];
       const result = await requestCalculatorRecommendations(eligibilityEnabled ? consulting : binding, { scores, admissionGroup: group, preferences,
         profile: eligibilityEnabled ? { applicationId, profileRevision: revision } : null,
-        previousUniversities, signal: request.signal });
+        previousUniversities, applicantGender: manualApplicantGender, signal: request.signal });
       if (request.signal.aborted) return;
       if (result.code === 'CALCULATOR_ACCESS_REQUIRED' || [401, 403].includes(result.status)) { denyAccess(); return; }
       if (!result.ok) { setError(result.error); return; }

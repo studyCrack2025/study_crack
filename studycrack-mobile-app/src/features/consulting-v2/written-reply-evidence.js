@@ -24,7 +24,8 @@ function validQuestions(questions, unitIds, catalogIds, officialCount, uses) {
 
 export const evidenceGroup = value => ({ ga: '가군', na: '나군', da: '다군', other: '기타군' })[value] || '';
 export const evidenceBand = value => ({ stable: '안정', appropriate: '적정', neutral: '중립', challenge: '도전', risky: '위험', unknown: '판단 보류' })[value] || '';
-export const assessmentLabel = row => row.reasonCodes.includes('CUT_DISTANCE_LARGE') ? '컷과 차이 큼'
+export const assessmentLabel = row => row.reasonCodes.includes('FEMALE_APPLICANT_ELIGIBILITY_UNCONFIRMED') ? '여대 지원 자격 충족 가정'
+  : row.reasonCodes.includes('CUT_DISTANCE_LARGE') ? '컷과 차이 큼'
   : row.role === 'reach' && row.reasonCodes.includes('NEAR_PASS_LINE') ? '컷 근처·상향'
     : ({ stable: '안정 검토', appropriate: '적정 검토', near: '컷 근처', reach: '상향', conditional: '조건부 검토' })[row.role] || '';
 export const catalogReason = code => ({ AMBIGUOUS_ENTITY: '캠퍼스·모집단위 확인 필요', FORMULA_REVIEW_PENDING: '환산식 검수 중', CUT_UNAVAILABLE: '비교 가능한 컷 미확인',

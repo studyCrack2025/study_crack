@@ -16,11 +16,11 @@ function recommendationItem(row, admissionGroup, bands) {
     offerEstimate: safeOfferEstimate(row.offerEstimate, row.scoreScope) };
 }
 
-export async function requestCalculatorRecommendations(binding, { scores, admissionGroup, preferences, previousUniversities, profile, signal }) {
+export async function requestCalculatorRecommendations(binding, { scores, admissionGroup, preferences, previousUniversities, profile, applicantGender, signal }) {
   const result = await postJson({ apiFetch: binding.apiFetch, url: profile ? binding.consultingApiUrl : binding.analysisApiUrl, signal,
     payload: profile
       ? { type: 'student_get_calculator_profile_recommendations', data: { ...profile, admissionGroup, previousUniversities } }
-      : { type: 'get_calculator_recommendations', data: { scores, admissionGroup, preferences, previousUniversities } },
+      : { type: 'get_calculator_recommendations', data: { scores, admissionGroup, preferences, previousUniversities, ...(applicantGender ? { applicantGender } : {}) } },
     fallbackError: '추천을 불러오지 못했습니다. 다시 시도해주세요.' });
   if (!result.ok) return result;
   const value = result.data;

@@ -17,7 +17,7 @@ export function CalculatorCandidateDetails({ target, entry, indicator, represent
       <div className="jcalc-candidate-title">{(label || representative) && <small>{label || '대표'}</small>}<strong>{universityName}</strong><span>{unitName}</span></div>
       <div className="jcalc-candidate-status">
         {indicator ? <CalculatorRiskScale band={indicator.band} label={indicator.label} /> : <small>{status}</small>}
-        {offer && <strong className="jcalc-candidate-estimate" aria-label={offer.label + ' ' + offer.value}>{offer.value.split(' (')[0]}</strong>}
+        {offer && <strong className="jcalc-candidate-estimate" aria-label={offer.label + ' ' + offer.value}>{offer.summary}</strong>}
       </div>
     </header>
     <details className="jcalc-candidate-details" open={portfolio || undefined}>
