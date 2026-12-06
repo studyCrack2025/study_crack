@@ -4,6 +4,7 @@ import { useConsultingHome } from '../use-consulting-home.js';
 import { actionPathForState, formatConsultingDueAt, HOME_GUIDANCE } from '../progress-model.js';
 import { calculatorApplicationLabels } from '../../jungsi-calculator/calculator-application-api.js';
 import { CONSULTING_ROUTES, navigateConsulting } from '../route-model.js';
+import { formatWrittenSessionStart } from '../schedule-model.js';
 
 function HomeFrame({ children, calculator }) {
   const application = calculator?.items?.find(item => item.accessActive) || calculator?.items?.[0];
@@ -16,9 +17,11 @@ export function ConsultingHomeScreen({ binding }) {
   if (resource.status === 'loading') return <HomeFrame calculator={resource.data?.calculator}><section className="consulting-v2-home-empty" aria-busy="true"><p className="consulting-v2-kicker">나의 컨설팅</p><h1>진행 현황을 확인하고 있어요</h1><p role="status">잠시만 기다려주세요.</p></section></HomeFrame>;
   if (resource.status === 'error') return <HomeFrame calculator={resource.data?.calculator}><section className="consulting-v2-home-empty"><p className="consulting-v2-kicker">나의 컨설팅</p><h1>진행 현황을 불러오지 못했습니다</h1><p role="alert">연결 상태를 확인하고 다시 시도해주세요.</p><button className="consulting-v2-primary" type="button" onClick={resource.retry}>다시 시도</button></section></HomeFrame>;
   if (!resource.data.available) return <HomeFrame calculator={resource.data?.calculator}><section className="consulting-v2-home-empty"><p className="consulting-v2-kicker">이용 인증 안내</p><h1>등록된 컨설팅이 없습니다</h1><p>알림톡·문자로 받은 초대 링크에서<br />이메일 인증코드로 이용 인증을 완료해주세요.</p><a className="consulting-v2-primary" href={CONSULTING_ROUTES.landing}>서비스 안내 보기</a></section></HomeFrame>;
-  const { alerts, nextAction, nextDueAt, serviceHold, workflowState } = resource.data;
+  const { alerts, nextAction, nextDueAt, serviceHold, workflowState, writtenSessionStartAt } = resource.data;
   const held = serviceHold === true;
   const completed = workflowState === 'SERVICE_COMPLETED';
+  const writtenBooked = !held && workflowState === 'WRITTEN_SESSION_BOOKED';
+  const writtenStart = writtenBooked ? formatWrittenSessionStart(writtenSessionStartAt) : '';
   const actionPath = held ? '' : actionPathForState(workflowState);
   const current = Object.hasOwn(HOME_GUIDANCE, nextAction) ? HOME_GUIDANCE[nextAction] : null;
   const guidance = held
@@ -38,6 +41,7 @@ export function ConsultingHomeScreen({ binding }) {
         <p className="consulting-v2-next-label">{held ? '운영팀 확인 중' : completed ? '컨설팅 완료' : '크랙이의 안내'}</p>
         <h2 id="nextTitle">{guidance.title}</h2>
         <p className="consulting-v2-next-description">{guidance.description}</p>
+        {writtenStart ? <p className="consulting-v2-next-due"><span>확정 상담 일정</span> <strong><time dateTime={writtenSessionStartAt}>{writtenStart}</time> 시작</strong> <span>한국시간</span></p> : null}
         {due ? <p className="consulting-v2-next-due"><span>기한</span> <strong>{due}</strong></p> : null}
       </div>
       {!held ? <div className="consulting-v2-next-art" aria-hidden="true">
@@ -53,7 +57,7 @@ export function ConsultingHomeScreen({ binding }) {
     </section>
     {resource.data.writtenUnread && !held ? <section className="consulting-v2-home-help" aria-label="새 상담 메시지"><a href={CONSULTING_ROUTES.writtenSession} onClick={event => { event.preventDefault(); navigateConsulting(CONSULTING_ROUTES.writtenSession); }}><span><strong>새 상담 메시지가 도착했어요</strong><small>서면상담 대화에서 확인해주세요.</small></span><span aria-hidden="true">→</span></a></section> : null}
     {alerts.length ? <section className="consulting-v2-alerts" aria-label="알림">{alerts.map(alert => <p key={alert}>{alert}</p>)}</section> : null}
-    {!held && workflowState === 'WRITTEN_SESSION_BOOKED' && <section className="consulting-v2-home-help" aria-label="서면상담 일정">
+    {writtenBooked && <section className="consulting-v2-home-help" aria-label="서면상담 일정">
       <a href={CONSULTING_ROUTES.schedule} onClick={event => { event.preventDefault(); navigateConsulting(CONSULTING_ROUTES.schedule); }}><span><strong>{resource.data.writtenChangePending ? '새 상담 시간 제안이 도착했어요' : '상담 일정 확인·변경'}</strong><small>{resource.data.writtenChangePending ? '제안된 시간을 확인하고 답해주세요.' : '확정 일정을 확인하거나 시작 2시간 전까지 변경을 요청할 수 있어요.'}</small></span><span aria-hidden="true">→</span></a>
     </section>}
     {!['ONBOARDING', 'SURVEY_DRAFT'].includes(workflowState) && <section className="consulting-v2-home-help" aria-label="내 기초조사서">

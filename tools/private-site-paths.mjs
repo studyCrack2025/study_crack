@@ -28,6 +28,7 @@ export const PRIVATE_SITE_FILES = Object.freeze([
   'README.md',
   'css/promotion-kcc01.css',
   'css/style.css.bak',
+  'js/admin/consulting-reference.js',
   'js/dev-mock.local.example.js',
   'js/promotion-kcc01.js',
   'promotion/kcc01',

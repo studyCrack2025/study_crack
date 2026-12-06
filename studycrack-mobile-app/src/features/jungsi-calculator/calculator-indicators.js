@@ -4,6 +4,7 @@ const teacherRule = '학생부 100% 전형입니다. 수능 최저는 국어·�
 const selectionNotices = new Map([
   ['SELECTION_NON_CSAT_TRACK', { label: '현재 계산 대상 제외', note: '수능위주 전형만 계산할 수 있습니다. 지원 조합에서 다른 후보를 선택할 수 있습니다.' }],
   ['SELECTION_SCORE_POLICY_UNCONFIRMED', { label: '현재 계산 대상 제외', note: '대학의 환산 규정 확인이 남아 있습니다. 지원 조합에서 다른 후보를 선택할 수 있습니다.' }],
+  ['SELECTION_EXTERNAL_REFERENCE_PENDING', { label: '입결 자료 확인 중', note: '동일 전형의 입결 자료 확인이 끝날 때까지 계산과 추천을 보류합니다.' }],
   ['CSAT_MINIMUM_MET', { label: '수능 최저 충족', note: teacherRule }],
   ['CSAT_MINIMUM_NOT_MET', { label: '수능 최저 미충족', note: teacherRule }],
   ['CSAT_MINIMUM_GRADE_REQUIREMENT', { label: '수능 최저 미충족', note: '입력한 성적 기준입니다. 대학 모집요강에서 이 전형의 영역별 기준을 확인해주세요.' }],
@@ -14,7 +15,7 @@ const selectionNotices = new Map([
   ['BIOLOGY_INQUIRY_REQUIRED', { label: '탐구 응시 요건 미충족', note: '이 모집단위에 지원하려면 생명과학Ⅰ 또는 Ⅱ에 응시해야 합니다.' }],
   ['SNU_SCIENCE_FIELD_COMBINATION_NOT_ALLOWED', { label: '탐구 응시 요건 미충족', note: '대학이 지정한 서로 다른 과학탐구 분야의 조합을 확인해주세요.' }],
   ['SNU_PHYSICS_OR_CHEMISTRY_REQUIRED', { label: '탐구 응시 요건 미충족', note: '이 모집단위에 지원하려면 물리학 또는 화학에 응시해야 합니다.' }],
-  ['SELECTION_CARRYOVER_ONLY', { label: '수시 이월 때 선발', note: '수시 이월 인원이 발생하면 선발합니다. 대학의 최종 정시 모집인원을 확인해주세요.' }]
+  ['SELECTION_CARRYOVER_ONLY', { label: '수시 이월 대기중', note: '수시 이월 인원이 발생하면 선발합니다. 대학의 최종 정시 모집인원을 확인해주세요.' }]
 ]);
 const ineligibleNotice = { label: '지원 요건 미충족', note: '입력한 성적 기준입니다. 대학 모집요강에서 이 전형의 지원 요건을 확인해주세요.' };
 

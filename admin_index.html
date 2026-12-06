@@ -413,16 +413,9 @@
             <header class="calculator-admin-head"><div><p class="consulting-eyebrow">STUDYCRACK · 합격 계산기</p><h1>계산기 신청자 관리</h1><p class="consulting-caption">신청부터 입금 확인, 이용권 연결까지 한곳에서 관리하세요.</p></div><button type="button" class="consulting-btn consulting-btn-secondary" onclick="refreshCalculatorAdmin()">계산기 정보 새로고침</button></header>
             <p id="calculatorAdminOpeningNotice" class="calculator-admin-notice">합격 계산기는 11월 29일 오후 6시 공개 예정입니다. 승인 후에도 신청별 이용 기간을 확인해주세요.</p>
             <div id="calculatorAdminList">
-                <nav class="consulting-phases" aria-label="계산기 신청 상태">
-                    <button type="button" class="consulting-phase" data-calculator-phase="all" onclick="selectCalculatorAdminPhase('all')">전체 신청</button>
-                    <button type="button" class="consulting-phase" data-calculator-phase="intake" onclick="selectCalculatorAdminPhase('intake')">입금 대기</button>
-                    <button type="button" class="consulting-phase" data-calculator-phase="onboarding" onclick="selectCalculatorAdminPhase('onboarding')">이용 인증 대기</button>
-                    <button type="button" class="consulting-phase" data-calculator-phase="completed" onclick="selectCalculatorAdminPhase('completed')">이용권 활성</button>
-                    <button type="button" class="consulting-phase" data-calculator-phase="expired" onclick="selectCalculatorAdminPhase('expired')">기간 종료</button>
-                    <button type="button" class="consulting-phase" data-calculator-phase="attention" onclick="selectCalculatorAdminPhase('attention')">보류·거절·확인 필요</button>
-                </nav>
+                <label class="directory-phase-filter">계산기 신청 상태<select id="calculatorDirectoryFilter" onchange="selectCalculatorAdminPhase(this.value)"><option value="all">전체 신청</option><option value="intake">입금 대기</option><option value="onboarding">이용 인증 대기</option><option value="completed">이용권 활성</option><option value="expired">기간 종료</option><option value="attention">보류·거절·확인 필요</option></select></label>
                 <p id="calculatorAdminListStatus" class="consulting-status" tabindex="-1" role="status" aria-live="polite"></p>
-                <div class="calculator-admin-table-wrap"><table class="calculator-admin-table consulting-directory-table"><caption class="calculator-admin-sr-only">합격 계산기 신청자와 이용 상태</caption><thead><tr><th scope="col">이용자</th><th scope="col">신청 상태</th><th scope="col">다음 할 일</th><th scope="col">이용 기간</th><th scope="col">상세</th></tr></thead><tbody id="calculatorAdminListBody"></tbody></table></div>
+                <div class="calculator-admin-table-wrap"><table class="calculator-admin-table consulting-directory-table"><caption class="calculator-admin-sr-only">합격 계산기 신청자와 이용 상태</caption><thead><tr><th scope="col">이용자</th><th scope="col">신청 상태</th><th scope="col">다음 할 일</th><th scope="col">신청일</th><th scope="col">승인일</th><th scope="col">상세</th></tr></thead><tbody id="calculatorAdminListBody"></tbody></table></div>
                 <div class="calculator-admin-pagination"><button id="calculatorAdminPrevious" type="button" class="consulting-btn consulting-btn-secondary" onclick="previousCalculatorAdminPage()" disabled>이전 신청 페이지</button><span id="calculatorAdminPage" class="consulting-caption"></span><button id="calculatorAdminNext" type="button" class="consulting-btn consulting-btn-secondary" onclick="nextCalculatorAdminPage()" disabled>다음 신청 페이지</button></div>
             </div>
             <section id="calculatorAdminDetail" class="calculator-admin-detail" hidden aria-labelledby="calculatorAdminDetailTitle">
@@ -468,7 +461,7 @@
         <div id="section-consulting" class="content-section consulting-admin">
             <section id="consultingDirectoryPanel" aria-labelledby="consultingDirectoryTitle" aria-busy="false">
                 <header class="consulting-admin-head"><div><p class="consulting-eyebrow">STUDYCRACK · 정시 컨설팅</p><h1 id="consultingDirectoryTitle">학생별 진행 관리</h1><p class="consulting-caption">단계를 선택하고 학생을 눌러 필요한 업무를 진행하세요.</p></div><button type="button" class="consulting-btn consulting-btn-secondary" onclick="loadConsultingDirectory()">목록 새로고침</button></header>
-                <nav class="consulting-phases" aria-label="컨설팅 진행 단계"><button type="button" class="consulting-phase" data-phase="all" onclick="selectConsultingPhase('all')">전체</button><button type="button" class="consulting-phase" data-phase="intake" onclick="selectConsultingPhase('intake')">01 접수·입금</button><button type="button" class="consulting-phase" data-phase="onboarding" onclick="selectConsultingPhase('onboarding')">02 가입·조사서</button><button type="button" class="consulting-phase" data-phase="written" onclick="selectConsultingPhase('written')">03 서면상담</button><button type="button" class="consulting-phase" data-phase="report" onclick="selectConsultingPhase('report')">04 분석·보고서</button><button type="button" class="consulting-phase" data-phase="final" onclick="selectConsultingPhase('final')">05 파이널 콜</button><button type="button" class="consulting-phase" data-phase="completed" onclick="selectConsultingPhase('completed')">완료</button><button type="button" class="consulting-phase" data-phase="attention" onclick="selectConsultingPhase('attention')">보류·거절·초대 취소</button></nav>
+                <label class="directory-phase-filter">컨설팅 진행 단계<select id="consultingDirectoryFilter" onchange="selectConsultingPhase(this.value)"><option value="all">전체</option><option value="intake">접수·입금</option><option value="onboarding">가입·조사서</option><option value="written">서면상담</option><option value="report">분석·보고서</option><option value="final">파이널 콜</option><option value="completed">완료</option><option value="attention">보류·거절·초대 취소</option></select></label>
                 <div id="consultingDirectoryStatus" class="consulting-status" role="status" aria-live="polite"></div>
                 <details id="contactRecoveryPanel" class="consulting-admin-card consulting-admin-disclosure"><summary>연락처 정정 요청</summary><p role="status"></p><ul></ul><button type="button" class="consulting-btn consulting-btn-secondary" data-next hidden>다음 요청 보기</button></details>
                 <section id="consultingWrittenUnread" class="consulting-written-unread" aria-label="새 상담 메시지" hidden></section>
@@ -491,6 +484,7 @@
                         <summary>배정 옵션·나의 불가 시간</summary>
                         <div class="consulting-schedule-tools">
                             <section><h3>선택 기간과 점심 시간</h3>
+                                <p id="consultingSchedulePeriod" class="consulting-caption"></p>
                                 <form id="consultingScheduleSettings" class="consulting-schedule-form" onsubmit="event.preventDefault(); saveConsultingScheduleSettings()">
                                     <label>시작일 <input name="startDate" type="date" required></label>
                                     <label>종료일 <input name="endDate" type="date" required></label>
@@ -504,7 +498,7 @@
                             </section>
                             <section><h3>나의 상담 불가 시간</h3>
                                 <p id="consultingTeamIdentity" class="consulting-caption">로그인한 운영자 정보를 확인합니다.</p>
-                                <p class="consulting-caption">운영 시간은 매일 10:00~20:00입니다. 상담할 수 없는 시간만 선택해 저장하세요. 확정된 상담은 먼저 일정을 변경해야 합니다.</p>
+                                <p class="consulting-caption">상담할 수 없는 시간만 선택해 저장하세요. 확정된 상담은 먼저 일정을 변경해야 합니다.</p>
                                 <form id="consultingTeamAvailability" onsubmit="event.preventDefault(); saveConsultingTeamAvailability()">
                                     <div id="consultingTeamBlockedSlots" class="consulting-team-slots"></div>
                                     <div class="consulting-actions"><button id="consultingTeamSave" type="submit" class="consulting-btn consulting-btn-primary" disabled>나의 불가 시간 저장</button><button type="button" class="consulting-btn consulting-btn-secondary" onclick="reloadConsultingTeamAvailability()">저장된 시간 다시 보기</button></div>
@@ -589,7 +583,7 @@
                 <nav class="consulting-student-tabs" aria-label="학생 상세 업무"><button type="button" class="consulting-student-tab" data-student-tab="overview" onclick="selectConsultingStudentTab('overview')">신청·입금</button><button type="button" class="consulting-student-tab" data-student-tab="materials" onclick="selectConsultingStudentTab('materials')">조사서·성적표</button><button type="button" class="consulting-student-tab" data-student-tab="written" onclick="selectConsultingStudentTab('written')">서면상담</button><button type="button" class="consulting-student-tab" data-student-tab="report" onclick="selectConsultingStudentTab('report')">분석·보고서</button><button type="button" class="consulting-student-tab" data-student-tab="final" onclick="selectConsultingStudentTab('final')">파이널 콜</button><button type="button" class="consulting-student-tab" data-student-tab="service" onclick="selectConsultingStudentTab('service')">서비스 관리</button></nav>
                 <p id="consultingMaterialAccess" class="consulting-caption" hidden>조사서·성적표는 자료 검수 권한이 있는 계정에서 볼 수 있습니다.</p>
                 <div id="consultingWorkspaceOverview" data-workspace-pane="overview">
-            <section id="consultingIntakePanel" aria-labelledby="consultingDetailTitle" aria-busy="false">
+            <section id="consultingIntakePanel" class="consulting-admin-content" aria-labelledby="consultingDetailTitle" aria-busy="false">
             <div id="consultingStatus" class="consulting-status" role="status" aria-live="polite"></div>
             <div id="consultingActionStatus" class="consulting-status" role="status" aria-live="polite"></div>
             <section id="consultingApplicationDetail" class="consulting-admin-content" hidden aria-labelledby="consultingDetailTitle">
@@ -666,7 +660,6 @@
                 </div>
             </section>
                 <details class="consulting-admin-card consulting-admin-disclosure"><summary>관리 식별정보</summary><div id="consultingStudentIdentifiers" class="consulting-material-copy"></div></details>
-
             </section>
 </div>
                 <div id="consultingWorkspaceMaterials" data-workspace-pane="materials" hidden aria-busy="false">
@@ -741,43 +734,6 @@
                     </div>
                 </dialog>
             </section>
-            <details id="consultingReferenceExperiment" class="consulting-reference" ontoggle="openConsultingReference(this.open)" hidden>
-                <summary>2026 참고자료로 추천 실험</summary>
-                <p id="consultingReferenceNotice" class="consulting-reference-notice">확정 기초조사서와 2026 참고 성적으로 A/B/C안을 비교합니다. 원점수 대응자료가 없으면 실험용 표준점수를 별도로 입력할 수 있습니다.</p>
-                <p id="consultingReferenceBasis" class="consulting-caption"></p>
-                <div id="consultingReferenceStatus" class="consulting-status" role="status" aria-live="polite"></div>
-                <button type="button" class="consulting-btn consulting-btn-secondary" onclick="openConsultingReference(true, true)">자료 다시 불러오기</button>
-                <form id="consultingReferenceForm" class="consulting-reference-form" onsubmit="runConsultingReference(event)" hidden aria-busy="false">
-                    <h3>확정 조사서 성적</h3>
-                    <div id="consultingReferenceScores" class="consulting-reference-scores"></div>
-                    <section id="consultingReferenceStandard" class="consulting-reference-standard" aria-labelledby="consultingReferenceStandardTitle" hidden>
-                        <h3 id="consultingReferenceStandardTitle">2026 참고 표준점수로 실험</h3>
-                        <p>보유한 2026 수능표는 표준점수에 대응하는 백분위·등급 자료입니다. 원점수를 자동 변환할 자료가 없는 과목은 비교할 표준점수를 선택해주세요. 백분위·등급은 해당 과목의 2026 수능표에서 채웁니다.</p>
-                        <p class="consulting-caption">아래 점수는 이번 실험에만 적용됩니다. 학생이 제출한 원점수와 공식 확인 성적은 바뀌지 않으며, 학생을 전환하거나 자료를 다시 불러오면 초기화됩니다.</p>
-                        <div id="consultingReferenceStandardInputs" class="consulting-reference-filters"></div>
-                    </section>
-                    <div class="consulting-reference-filters">
-                        <label>희망 계열<select id="consultingReferenceStream" onchange="invalidateConsultingReference()"></select></label>
-                        <label>지원 성향<select id="consultingReferenceRisk" onchange="invalidateConsultingReference()"><option value="safe">안정 우선</option><option value="balanced">균형 있게</option><option value="challenge">도전 포함</option></select></label>
-                    </div>
-                    <div id="consultingReferenceUniversities" class="consulting-reference-filters"></div>
-                    <p class="consulting-caption">모집군 참고값은 2026 기준입니다. 군을 직접 지정하면 관리자 실험 지정으로 표시합니다. 성별·실기·학생부·통학 등 추가 조건은 별도로 확인해주세요.</p>
-                    <div id="consultingReferenceOverrides" class="consulting-reference-overrides"></div>
-                    <div class="consulting-reference-filters"><label>전체 계산 후보에서 대학·학과 찾기<input id="consultingReferenceQuery" type="search" maxlength="100" placeholder="예: 경영학과, 서울대학교" oninput="invalidateConsultingReference()"></label></div>
-                    <button id="consultingReferenceRun" type="submit" class="consulting-btn consulting-btn-primary">다시 계산</button>
-                </form>
-                <section id="consultingReferenceResults" class="consulting-reference-results" aria-label="추천 실험 결과" hidden>
-                    <h3>가·나·다군 비교</h3>
-                    <p id="consultingReferenceStats" class="consulting-caption"></p>
-                    <div id="consultingReferencePlans"></div>
-                    <details class="consulting-reference-ledger"><summary>계산 후보 전체 검색·실험용 군 지정</summary>
-                        <p class="consulting-caption">대학·학과를 입력하면 계산 후보에서 자동 검색합니다. 검색은 A/B/C안의 후보 풀을 줄이지 않습니다.</p>
-                        <div class="consulting-reference-table-wrap"><table class="consulting-reference-table"><caption>보유 자료로 계산한 후보와 모집군 기준</caption><thead><tr><th scope="col">대학·학과</th><th scope="col">환산점수</th><th scope="col">합격권 / 70% 컷</th><th scope="col">참고 분류</th><th scope="col">모집군 기준</th><th scope="col">실험용 군</th></tr></thead><tbody id="consultingReferenceCandidates"></tbody></table></div>
-                        <div class="consulting-reference-pagination"><button id="consultingReferencePrevious" type="button" class="consulting-btn consulting-btn-secondary" onclick="pageConsultingReference(-1)">이전 후보</button><span id="consultingReferencePage"></span><button id="consultingReferenceNext" type="button" class="consulting-btn consulting-btn-secondary" onclick="pageConsultingReference(1)">다음 후보</button></div>
-                    </details>
-                    <details class="consulting-reference-ledger"><summary>제외·확인 필요 사유</summary><ul id="consultingReferenceExcluded"></ul><p class="consulting-caption">참고 분류는 기존 추정컷과의 위치 비교입니다. 실제 합격 확률을 뜻하지 않습니다.</p></details>
-                </section>
-            </details>
 </div>
                 <div id="consultingWorkspaceWritten" data-workspace-pane="written" hidden>            <div class="consulting-heading-row consulting-schedule-heading">
                 <div>
@@ -800,8 +756,13 @@
                 <div id="consultingCurrentSessionCopy"></div>
                 <div class="consulting-actions"><button id="consultingProposeSessionBtn" type="button" class="consulting-btn consulting-btn-primary" onclick="openConsultingScheduleChoice(currentConsultingSchedule.caseId)">변경 시간 제안</button>
                     <button id="consultingManualSessionBtn" type="button" class="consulting-btn consulting-btn-secondary" onclick="openConsultingScheduleChoice(currentConsultingSchedule.caseId, true)">직접 합의 후 수동 변경</button>
-                    <button id="consultingCancelSessionBtn" type="button" class="consulting-btn consulting-btn-danger" onclick="cancelConsultingWrittenSession()">현재 일정 취소</button></div>
+                    <button id="consultingCancelSessionBtn" type="button" class="consulting-btn consulting-btn-danger" onclick="cancelConsultingWrittenSession()">현재 일정 취소</button>
+                    <button id="consultingReopenSessionBtn" type="button" class="consulting-btn consulting-btn-secondary" onclick="reopenConsultingWrittenSession()" hidden>서면상담 다시 진행</button></div>
             </section>
+            <details id="consultingWrittenHistory" class="consulting-admin-tools" hidden>
+                <summary>이전 상담 이력</summary>
+                <div id="consultingWrittenHistoryBody"></div>
+            </details>
             <div id="consultingScheduleCandidatesBody" class="consulting-schedule-recommendations" aria-label="추천 상담 일정"></div>
             <details id="consultingScheduleManual" class="consulting-admin-tools">
                 <summary>직접 다른 시간 선택</summary>
@@ -819,6 +780,15 @@
                         <div class="consulting-survey-version-tools"><label for="consultingReportSummaryVersion">상담 정리 버전<select id="consultingReportSummaryVersion" onchange="changeConsultingReportSummaryVersion()"><option value="">현재 정리</option></select></label><p id="consultingReportSummaryMeta" class="consulting-caption"></p></div>
                         <details id="consultingReportSurveyChanges" class="consulting-original" hidden><summary>상담 정리 이후 학생이 바꾼 답변</summary><div id="consultingReportSurveyChangesBody" class="consulting-material-copy"></div></details>
                         <form id="consultingReportSummaryForm" onsubmit="event.preventDefault(); saveConsultingReportSummary()">
+                            <section id="consultingReportDraftPanel" class="consulting-report-source-section" hidden>
+                                <div class="consulting-heading-row"><h3>서면상담 정리 초안</h3><button id="consultingReportDraftStart" type="button" class="consulting-btn consulting-btn-secondary" onclick="requestConsultingReportDraft()">상담 기록에서 초안 만들기</button></div>
+                                <p id="consultingReportDraftStatus" class="consulting-status" role="status" aria-live="polite"></p>
+                                <div id="consultingReportDraftPreview" class="consulting-report-source-entry" hidden>
+                                    <p class="consulting-caption">초안은 서면상담 대화와 서면상담 화면의 관리자 메모를 참고합니다. 반영할 내용과 남은 질문을 확인해주세요.</p>
+                                    <div id="consultingReportDraftItems" class="consulting-report-source-stack"></div>
+                                    <button id="consultingReportDraftApply" type="button" class="consulting-btn consulting-btn-primary" onclick="applyConsultingReportDraft()">초안을 상담 정리에 반영</button>
+                                </div>
+                            </section>
                             <fieldset id="consultingReportSummaryFields" class="consulting-report-source-fields" disabled>
                                 <section class="consulting-report-source-section"><h3>상담 완료 정보</h3><div class="consulting-report-source-grid">
                                     <label>상담 방식<select name="channel" aria-label="상담 방식"><option value="site">사이트 서면상담</option><option value="phone">전화 상담</option><option value="video">화상 상담</option><option value="other">그 외 직접 상담</option></select></label>
@@ -835,7 +805,10 @@
                                     <label>미해결 질문 여부<select name="unresolvedStatus" aria-label="미해결 질문 여부"><option value="unconfirmed">확인 전</option><option value="none">미해결 질문 없음</option><option value="open">추가 확인 필요</option></select></label>
                                     <label>남은 질문·확인할 내용<textarea name="unresolvedDetail" maxlength="2500" rows="2"></textarea></label>
                                 </div></section>
-                                <section class="consulting-report-source-section"><h3>학생 질문별 답변</h3><div id="consultingReportQuestions" class="consulting-report-source-stack"></div></section>
+                                <section class="consulting-report-source-section">
+                                    <h3>학생 질문별 답변</h3>
+                                    <div id="consultingReportQuestions" class="consulting-report-source-stack"></div>
+                                </section>
                                 <section class="consulting-report-source-section"><h3>조사서와 다르게 확인한 내용</h3><p class="consulting-caption">원래 답변은 보존합니다. 다른 내용을 확인했다면 적용할 값과 근거를 명시해주세요. 성적은 조사서·성적표 검수에서 정정합니다.</p><div id="consultingReportClarifications" class="consulting-report-source-stack"></div><button id="consultingReportAddClarification" type="button" class="consulting-btn consulting-btn-secondary" onclick="addConsultingReportClarification()">변경 확인 항목 추가</button></section>
                                 <details class="consulting-original"><summary>비교 후보·다른 지원 방향</summary><div class="consulting-report-source-grid">
                                     <label>전문대 검토<select name="planC_vocational" aria-label="전문대 검토"><option value="confirm">확인 필요</option><option value="allow">검토 가능</option><option value="exclude">검토하지 않음</option></select></label>
@@ -854,7 +827,7 @@
                         </form>
                         <section class="consulting-report-source-section"><h3>보고서에 반영할 내용</h3><div id="consultingReportAppliedValues" class="consulting-material-copy"></div><div class="consulting-actions"><button id="consultingReportFreezeSource" type="button" class="consulting-btn consulting-btn-primary" onclick="freezeConsultingReportSource()" disabled>이 내용으로 작성 기준 고정</button><p class="consulting-caption">현재 자료와 저장한 상담 정리를 묶습니다. 보고서 본문 작성이나 학생 전송은 시작되지 않습니다.</p></div></section>
                         <section id="consultingReportFactsPanel" class="consulting-report-source-section" aria-labelledby="consultingReportFactsTitle" aria-busy="false">
-                            <div class="consulting-heading-row"><div><h3 id="consultingReportFactsTitle">점수 분석과 지원 플랜</h3><p class="consulting-caption">고정한 자료로 성적 기준 범위와 플랜 A·B·조건부 C를 계산합니다.</p></div><button id="consultingReportCalculateFacts" type="button" class="consulting-btn consulting-btn-primary" onclick="calculateConsultingReportFacts()" disabled>점수·지원 플랜 계산</button></div>
+                            <div class="consulting-heading-row"><div><h3 id="consultingReportFactsTitle">점수 분석과 지원 플랜</h3><p class="consulting-caption">가·나·다군 플랜 A와 B를 계산합니다. 조합을 확인한 뒤 보고서 본문을 생성할 수 있습니다.</p></div><div class="consulting-actions"><button id="consultingReportCalculateFacts" type="button" class="consulting-btn consulting-btn-primary" onclick="calculateConsultingReportFacts()" disabled>점수·지원 플랜 계산</button><button id="consultingReportRegeneratePlans" type="button" class="consulting-btn consulting-btn-secondary" onclick="calculateConsultingReportFacts(true)" hidden disabled>다른 플랜 A·B 추천</button></div></div>
                             <p id="consultingReportFactsStatus" class="consulting-status" role="status" aria-live="polite"></p>
                             <div id="consultingReportFactsResult"></div>
                         </section>
@@ -1136,7 +1109,6 @@
     <script src="/js/admin/consulting-supplements.js?v=20261114a"></script>
     <script src="/js/admin/consulting-intake.js?v=20261020a"></script>
     <script src="/js/admin/consulting-materials.js?v=20261008a"></script>
-    <script src="/js/admin/consulting-reference.js?v=20261115a"></script>
     <script src="/js/admin/consulting-scheduling.js?v=20261008a"></script>
     <script src="/js/admin/consulting-operations.js?v=20261028a"></script>
     <script src="/js/admin/consulting-data-readiness.js?v=20261028a"></script>

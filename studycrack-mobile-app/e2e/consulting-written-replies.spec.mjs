@@ -31,17 +31,29 @@ async function enter(page, s, { desktop = false } = {}) {
     else if (type === 'counselor_get_active_written_reply') {
       let job = [...s.jobs.values()].findLast(row => row.caseId === data.caseId && row.expectedSessionId === data.expectedSessionId && ['queued', 'running'].includes(row.status));
       if (job && job.contextVersion !== (s.version || 'v1')) { job.status = 'stale'; job = null; }
-      result = { reply: job || null, retryAfterMs: job ? 110000 : s.cooldownMs || 0, reason: job ? 'running' : s.cooldownMs ? 'cooldown' : 'ready' };
+      if (job?.replyBudgetMs) job.remainingMs = s.remainingMs;
+      result = { reply: job || null, retryAfterMs: job ? job.remainingMs ?? 110000 : s.cooldownMs || 0, reason: job ? 'running' : s.cooldownMs ? 'cooldown' : 'ready',
+        ...(s.contractV2 ? { replyContractVersion: 2 } : {}), ...(s.numerical?.evidence?.draftPolicyVersion === 3 ? { replyDraftPolicyVersion: 3 } : {}),
+        ...(s.singleDraft ? { supportsSingleDraft: true } : {}),
+        ...(s.timed ? { replyTimingVersion: 1 } : {}),
+        ...(s.supportsPreviousContext ? { supportsPreviousContext: true } : {}) };
     }
     else if (type === 'counselor_create_written_reply') {
       if (s.busyOnce) { s.busyOnce = false; s.cooldownMs = 3000; return route.fulfill({ status: 429, json: { success: false, code: 'REPLY_BUSY' } }); }
       const jobId = `REPLY_${String(s.jobs.size + 1).padStart(64, 'a')}`;
-      const job = { jobId, status: 'queued', caseId: data.caseId, expectedSessionId: data.expectedSessionId, contextVersion: s.version || 'v1', startMessageId: data.startMessageId, endMessageId: data.endMessageId, messageCount: s.messages.filter(row => row.messageId >= data.startMessageId && row.messageId <= data.endMessageId).length };
+      const job = { jobId, status: 'queued', caseId: data.caseId, expectedSessionId: data.expectedSessionId, contextVersion: s.version || 'v1', startMessageId: data.startMessageId, endMessageId: data.endMessageId, messageCount: s.messages.filter(row => row.messageId >= data.startMessageId && row.messageId <= data.endMessageId).length,
+        ...(data.replyContractVersion === 2 ? { replyContractVersion: 2 } : {}),
+        ...(s.timed && data.replyTimingVersion === 1 ? { replyBudgetMs: 180000, remainingMs: s.remainingMs } : {}),
+        ...(data.includePreviousContext ? { previousContext: s.previousContext ?? {
+          coverage: 'complete', messageCount: s.messages.filter(row => row.messageId < data.startMessageId).length
+        }, ...(s.previousInspectedCount === undefined ? {} : { previousInspectedCount: s.previousInspectedCount }) } : {}) };
       s.jobs.set(jobId, job); result = { reply: job };
     } else if (type === 'counselor_get_written_reply') {
       s.polls++;
+      if (s.failPollOnce) { s.failPollOnce = false; return route.fulfill({ status: 503, json: { success: false } }); }
       if (s.denied) return route.fulfill({ status: 403, json: { success: false, code: 'FORBIDDEN' } });
       const job = s.jobs.get(data.jobId);
+      if (job.replyBudgetMs) job.remainingMs = s.remainingMs;
       const status = ['cancelled', 'stale', 'failed'].includes(job.status) ? job.status : s.terminal || (s.complete ? 'succeeded' : 'running');
       Object.assign(job, { status, ...(status === 'succeeded' ? { drafts: bodies.map((body, i) => ({ style: i ? 'empathic' : 'core', body, sourceRefs: ['M01', 'S1'] })), checks: ['공식 모집요강에서 반영 기준을 확인해주세요.'], ...(s.grounding ? { grounding: s.grounding } : {}), ...(s.numerical ? s.numerical : {}) } : {}), ...(status === 'failed' && s.failureCode ? { resultCode: s.failureCode } : {}) });
       result = { reply: job };
@@ -98,6 +110,31 @@ test('대기 중 수동 작성은 유지되고 기존 글에 이어 붙이기와
   await panel(page).getByRole('button', { name: '작성 내용 바꾸기' }).click();
   await expect(composer).toHaveValue(bodies[1]); expect(sent(s)).toHaveLength(0);
 });
+
+test('한 개의 추천답변에서 비교 가능한 범위와 한계를 보고 입력창에 가져온다', async ({ page }) => {
+  const s = fixture();
+  s.singleDraft = true; s.contractV2 = true; s.complete = false; s.supportsPreviousContext = true;
+  s.previousContext = { coverage: 'partial', messageCount: 18 }; s.previousInspectedCount = 81;
+  const body = '현재 성적으로 어디까지 지원할 수 있는지에 대한 질문으로 이해했어요. 확인한 컷이 없어 합격 가능성은 아직 비교하기 어려워요. 같은 전형 기준선과 차이가 작다면 도전 후보에 두고, 차이가 크다면 실제로 다닐 의향이 있는 다른 후보도 같이 보세요.';
+  s.numerical = { drafts: [{ style: 'core', body, sourceRefs: ['S1', 'M01'] }], checks: [], evidence: {
+    version: 'written-reply-evidence-v2', draftPolicyVersion: 4, scoreBasis: 'unavailable', referenceYear: null, release: null,
+    units: [], documents: [], catalogMatches: [], searchIncomplete: false,
+    uses: [{ style: 'core', claims: [], catalogMatchIds: [] }],
+    questions: [{ id: 'Q1', kind: 'admission_comparison', status: 'source_unavailable', sourceRefs: ['M01'],
+      conditions: [], review: null, unitIds: [], catalogMatchIds: [], officialIndexes: [] }]
+  } };
+  await enter(page, s); await recent(page); await generate(page);
+  await expect(panel(page)).toContainText('추천답변을 준비하고 있습니다.');
+  expect(s.calls.find(call => call.type === 'counselor_create_written_reply').data).toMatchObject({ replyDraftPolicyVersion: 4, includePreviousContext: true });
+  s.complete = true;
+  await expect(panel(page).getByRole('heading', { name: '추천답변', exact: true })).toBeVisible();
+  await expect(panel(page)).toContainText('앞 대화 81개 확인 · 18개 참고');
+  await expect(panel(page).locator('.consulting-reply-card')).toHaveCount(1);
+  await expect(panel(page)).toContainText('도전 후보에 두고');
+  await panel(page).getByRole('button', { name: '이 답변을 입력창으로' }).click();
+  await expect(page.getByLabel('상담 메시지', { exact: true })).toHaveValue(body);
+  expect(sent(s)).toHaveLength(0);
+});
 test('새 메시지는 범위를 바꾸지 않고 알림만 표시하며 최신 조사서 변경은 추천을 지운다', async ({ page }) => {
   const s = fixture(); await enter(page, s, { desktop: true });
   await panel(page).getByRole('button', { name: '최근 학생 질문 선택' }).click(); await generate(page);
@@ -144,10 +181,40 @@ test('2분 종료 이후 대기를 계속하지 않고 작성과 수동 전송�
   await page.clock.fastForward(120001);
   await expect(panel(page)).toContainText('대기 시간이 끝났습니다.');
   await expect(panel(page).getByRole('button', { name: '추천 생성 취소' })).toHaveCount(0);
+  expect(s.calls.filter(call => call.type === 'counselor_cancel_written_reply')).toHaveLength(0);
   await page.getByRole('button', { name: '대화', exact: true }).click();
   await page.getByLabel('상담 메시지', { exact: true }).fill('추천 없이 직접 작성한 답변');
   await page.getByRole('button', { name: '전송', exact: true }).click();
   await expect.poll(() => sent(s).length).toBe(1);
+});
+test('3분 추천은 새로고침과 2분 이후 통신 오류를 거쳐 마감 직전 초안을 복구한다', async ({ page }) => {
+  await page.clock.install();
+  const s = fixture();
+  Object.assign(s, { complete: false, contractV2: true, timed: true, remainingMs: 179000, numerical: { evidence: {
+    version: 'written-reply-evidence-v2', scoreBasis: 'unavailable', referenceYear: null, release: null, units: [], documents: [],
+    searchIncomplete: false, catalogMatches: [], uses: ['core', 'empathic'].map(style => ({ style, claims: [], catalogMatchIds: [] }))
+  } } });
+  await enter(page, s);
+  await recent(page);
+  await generate(page);
+  await expect(panel(page)).toContainText('최대 3분');
+  expect(s.calls.find(call => call.type === 'counselor_create_written_reply').data.replyTimingVersion).toBe(1);
+  s.remainingMs = 56000;
+  s.failPollOnce = true;
+  await page.clock.fastForward(123000);
+  await expect.poll(() => s.failPollOnce).toBe(false);
+  await expect(panel(page).getByRole('button', { name: '추천 생성 취소' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: '답변 추천', exact: true }).click();
+  await expect(panel(page)).toContainText('최대 3분');
+  s.remainingMs = 500;
+  await page.clock.fastForward(55500);
+  await expect(panel(page).getByRole('button', { name: '추천 생성 취소' })).toBeVisible();
+  s.complete = true;
+  await page.clock.fastForward(2000);
+  await expect(panel(page).getByRole('heading', { name: '핵심 전달형' })).toBeVisible();
+  expect(s.calls.filter(call => call.type === 'counselor_create_written_reply')).toHaveLength(1);
+  expect(s.calls.filter(call => call.type === 'counselor_cancel_written_reply')).toHaveLength(0);
 });
 test('추천 연결이 준비되지 않아도 진입점과 패널은 유지하고 생성은 제한한다', async ({ page }) => {
   const s = fixture(); s.enabled = false; await enter(page, s);
@@ -307,5 +374,79 @@ test('검수 자료가 없으면 수치 없는 초안을 유지하고 근거 부
   const evidence = first.locator('.consulting-reply-evidence'); await evidence.locator(':scope > summary').click();
   await expect(evidence).toContainText('이 초안에는 대학·학과별 수치를 사용하지 않았습니다.');
   await expect(evidence.locator('.consulting-reply-unit')).toHaveCount(0); await expect(evidence.getByRole('link')).toHaveCount(0);
+  expect(sent(s)).toHaveLength(0);
+});
+
+test('후속 질문은 앞선 대화를 포함하고 수치 없는 모집 근거도 가져오기 전에 최신성을 확인한다', async ({ page }) => {
+  const s = fixture(), sample = structuredClone(numericalReply);
+  s.contractV2 = true;
+  s.supportsPreviousContext = true;
+  s.messages[1].body = '합성대학교 합성캠퍼스 보건행정학과를 말씀하시는 건가요?';
+  s.messages[2].body = '그 학과는 어때요?';
+  s.messages.unshift(message(0, 'student', '서울만 보고 싶어요.'));
+  const catalog = { id: 'UNIT_SYNTHETIC_NOTICE', universityName: '합성대학교', campusName: '합성캠퍼스', unitName: '보건행정학과',
+    admissionGroup: 'na', trackName: '수능 일반전형', reasonCode: 'FORMULA_REVIEW_PENDING', sourceIds: [sample.evidence.documents[0].sourceId] };
+  s.numerical = { drafts: bodies.map((body, index) => ({ style: index ? 'empathic' : 'core', body, sourceRefs: ['S1', 'M03'] })), evidence: {
+    ...sample.evidence, version: 'written-reply-evidence-v2', units: [], searchIncomplete: false, catalogMatches: [catalog], documents: [sample.evidence.documents[0]],
+    uses: ['core', 'empathic'].map(style => ({ style, claims: [], catalogMatchIds: [catalog.id] })) } };
+  await enter(page, s, { desktop: true });
+  await panel(page).getByRole('button', { name: '최근 학생 질문 선택' }).click();
+  await expect(panel(page)).toContainText('선택한 대화 3개');
+  const include = panel(page).getByRole('checkbox', { name: '앞 대화도 참고' });
+  await expect(include).toBeChecked();
+  await generate(page);
+  const first = panel(page).locator('.consulting-reply-card').first(), evidence = first.locator('.consulting-reply-evidence');
+  await expect(first.getByRole('heading', { name: '핵심 전달형' })).toBeVisible();
+  expect(s.calls.find(call => call.type === 'counselor_create_written_reply').data).toMatchObject({ replyContractVersion: 2, includePreviousContext: true,
+    startMessageId: s.messages[1].messageId, endMessageId: s.messages[3].messageId });
+  await expect(panel(page)).toContainText('앞 대화 1개 참고');
+  await evidence.locator(':scope > summary').click();
+  await expect(evidence).toContainText('보건행정학과');
+  await expect(evidence).toContainText('환산식 검수 중');
+  await expect(evidence).toContainText('모집 정보 출처');
+  await include.uncheck();
+  await panel(page).getByRole('button', { name: '다시 추천받기' }).click();
+  await expect(first.getByRole('heading', { name: '핵심 전달형' })).toBeVisible();
+  expect(s.calls.filter(call => call.type === 'counselor_create_written_reply').at(-1).data.includePreviousContext).toBeUndefined();
+  await expect(panel(page).getByText('앞 대화 1개 참고', { exact: true })).toHaveCount(0);
+  const polls = s.polls;
+  s.terminal = 'stale';
+  await first.getByRole('button', { name: '이 답변을 입력창으로' }).click();
+  await expect(panel(page)).toContainText('최신 자료로 다시 추천해주세요');
+  await expect(page.getByLabel('상담 메시지', { exact: true })).toHaveValue('');
+  expect(s.polls).toBeGreaterThan(polls);
+  expect(sent(s)).toHaveLength(0);
+});
+
+test('질문마다 공식 출처와 검토가 필요한 초안을 확인하고 입력창에 가져올 수 있다', async ({ page }) => {
+  const s = fixture(), sample = structuredClone(numericalReply);
+  s.contractV2 = true;
+  s.messages[0].body += ' 모집인원도 알고 싶어요.';
+  s.messages[2].body = '그러면 전과는 어떻게 하나요?';
+  const doc = sample.evidence.documents[0];
+  s.numerical = { drafts: bodies.map((body, index) => ({ style: index ? 'empathic' : 'core', body, sourceRefs: ['S1', 'M01', 'M03'] })),
+    checks: ['질문 2의 초안을 검토해 주세요.'], evidence: {
+    ...sample.evidence, version: 'written-reply-evidence-v2', draftPolicyVersion: 3, units: [], searchIncomplete: false, catalogMatches: [], documents: [doc],
+    officialEvidence: [{ topic: 'history', target: '합성대학교 보건행정학과', year: 2027, status: 'verified',
+      text: '2027학년도 모집인원은 14명이에요.', sourceIds: [doc.sourceId] }],
+    questions: [
+      { id: 'Q1', kind: 'admission_policy', status: 'comparable', sourceRefs: ['M01'], conditions: [], review: null, unitIds: [], catalogMatchIds: [], officialIndexes: [0] },
+      { id: 'Q2', kind: 'academic_transfer', status: 'source_unavailable', sourceRefs: ['M03'], conditions: [], review: 'draft_needed', unitIds: [], catalogMatchIds: [], officialIndexes: [] }
+    ],
+    uses: ['core', 'empathic'].map(style => ({ style, claims: [], catalogMatchIds: [] })) } };
+  await enter(page, s, { desktop: true });
+  await panel(page).getByRole('button', { name: '최근 학생 질문 선택' }).click();
+  await generate(page);
+  const evidence = panel(page).locator('.consulting-reply-evidence').first();
+  await expect(evidence.locator(':scope > summary')).toContainText('공식 근거 1건');
+  await evidence.locator(':scope > summary').click();
+  await expect(evidence.getByRole('heading', { name: '질문 1 · 모집 안내' })).toBeVisible();
+  await expect(evidence.getByRole('heading', { name: '질문 2 · 전과·복수전공' })).toBeVisible();
+  await expect(evidence).toContainText('모집인원은 14명');
+  await expect(evidence).toContainText('공식 자료 출처');
+  await expect(evidence).toContainText('이 질문의 답변 문장을 검토해 주세요.');
+  await expect(evidence.getByRole('link')).toHaveAttribute('href', doc.url);
+  await panel(page).getByRole('button', { name: '이 답변을 입력창으로' }).first().click();
+  await expect(page.getByLabel('상담 메시지', { exact: true })).toHaveValue(bodies[0]);
   expect(sent(s)).toHaveLength(0);
 });

@@ -45,6 +45,8 @@ function appendConsultingDirectoryIssues(body, issues) {
         name.textContent = item.studentNameMask || '신청 정보 확인 필요'; contact.textContent = item.phoneMask || '연락처 확인 전';
         student.append(name, contact);
         row.append(student, createConsultingCell('연결 확인 필요'), createConsultingCell(consultingDirectoryIssueLabels[item.issueCode]), createConsultingCell('—'));
+        const calculator = body.id === 'calculatorAdminListBody';
+        if (calculator) row.append(createConsultingCell('—'));
         const cell = createConsultingCell(''), details = document.createElement('details'), summary = document.createElement('summary');
         summary.textContent = '점검 정보';
         details.append(summary, createConsultingFacts([
@@ -53,7 +55,7 @@ function appendConsultingDirectoryIssues(body, issues) {
             ['확인할 내용', consultingDirectoryIssueLabels[item.issueCode]]
         ]));
         cell.append(details); row.append(cell);
-        [...row.children].forEach((node, index) => { node.dataset.label = ['학생', '현재 상태', '확인할 내용', '최근 변경', '점검 정보'][index]; });
+        [...row.children].forEach((node, index) => { node.dataset.label = (calculator ? ['이용자', '신청 상태', '확인할 내용', '신청일', '승인일', '점검 정보'] : ['학생', '현재 상태', '확인할 내용', '최근 변경', '점검 정보'])[index]; });
         body.append(row);
     }
 }
@@ -130,7 +132,7 @@ function activateConsultingWorkspace(route) {
     const phase = ADMIN_CONSULTING_PHASES.includes(route.phase) ? route.phase : 'all';
     if (phase !== consultingWorkspacePhase) { consultingDirectoryCursor = null; consultingDirectoryNextCursor = null; consultingDirectoryPreviousCursors = []; }
     consultingWorkspacePhase = phase;
-    document.querySelectorAll('.consulting-phases button[data-phase]').forEach(button => { button.setAttribute('aria-current', button.dataset.phase === phase ? 'page' : 'false'); });
+    document.getElementById('consultingDirectoryFilter').value = phase;
     if (route.caseId || route.applicationId && route.sourceResponseId) {
         document.getElementById('contactRecoveryPanel').open = false;
         closeConsultingExportDialog();
@@ -157,7 +159,7 @@ function renderConsultingDirectory(items, empty = '이 페이지에 해당 단�
     for (const item of items) {
         const row = document.createElement('tr');
         const student = createConsultingCell(''), name = document.createElement('strong'), contact = document.createElement('span');
-        name.textContent = item.studentNameMask; contact.textContent = item.phoneMask;
+        name.textContent = item.studentName || item.studentNameMask || '이름 확인 필요'; contact.textContent = item.phoneMask;
         if (consultingExportLimit && item.readOnly !== true) {
             const label = document.createElement('label'), checkbox = document.createElement('input'), identity = document.createElement('div');
             label.className = 'consulting-export-person';
@@ -224,7 +226,7 @@ async function loadConsultingWrittenUnread(generation, students) {
             const title = document.createElement('strong'); title.textContent = `확인할 상담 메시지 · ${data.items.length}${data.hasMore ? '+' : ''}건`; panel.append(title);
             data.items.forEach((row, index) => {
                 const link = document.createElement('a'), student = students.find(item => item.caseId === row.caseId);
-                link.textContent = `${student?.studentNameMask || `상담 ${index + 1}`} · 대화 보기`;
+                link.textContent = `${student?.studentName || student?.studentNameMask || `상담 ${index + 1}`} · 대화 보기`;
                 link.href = `/2027-jungsi-consulting/written-session?caseId=${encodeURIComponent(row.caseId)}`; panel.append(link);
             });
         }
@@ -241,7 +243,7 @@ function previousConsultingDirectoryPage() {
 }
 
 function consultingExportStudentLabel(item) {
-    return `${item.studentNameMask || '이름 확인 필요'} · ${item.phoneMask || '연락처 확인 필요'}`;
+    return `${item.studentName || item.studentNameMask || '이름 확인 필요'} · ${item.phoneMask || '연락처 확인 필요'}`;
 }
 
 function updateConsultingExportSelection() {
@@ -492,7 +494,7 @@ async function showConsultingStudentTab(requested) {
         return;
     }
     consultingWorkspaceLoadedTabs.add(tab);
-    if (tab === 'written' && ['SCHEDULING', 'WRITTEN_SESSION_BOOKED'].includes(data.case.workflowState)) await loadConsultingScheduleCandidates();
+    if (tab === 'written' && (data.case.hasWrittenHistory || ['SCHEDULING', 'WRITTEN_SESSION_BOOKED', 'WRITTEN_SESSION_COMPLETED'].includes(data.case.workflowState))) await loadConsultingScheduleCandidates();
     else if (tab === 'written') setConsultingScheduleStatus(data.case.workflowState === 'AVAILABILITY_REQUIRED' ? '학생이 상담 가능 시간을 제출하면 일정 후보를 확인할 수 있습니다.' : '이 단계에서는 서면상담 신규 배정이 필요하지 않습니다.');
     else if (tab === 'service') await loadConsultingServiceControl();
 }

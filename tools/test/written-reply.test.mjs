@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectedReplyMessages, replyRangeIssue, mergeReplyDraft, validReplyJob, validReplyAvailability, replyFailureMessage, writtenReplyUnavailableReason } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-model.js';
+import { selectedReplyMessages, replyRangeIssue, mergeReplyDraft, validReplyJob, validReplyAvailability, replyFailureMessage, replyWaitDeadline, writtenReplyUnavailableReason } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-model.js';
 import { createWrittenReply, getWrittenReply, cancelWrittenReply, getActiveWrittenReply } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-api.js';
 import { readFileSync } from 'node:fs';
 import { validReplyEvidence, unitEvidenceSources } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-evidence.js';
@@ -75,6 +75,52 @@ test('active response validation accepts bounded waits and real message ranges, 
   assert.match(replyFailureMessage('REPLY_MODEL_INVALID'), /모델 설정/);
   assert.match(replyFailureMessage('REPLY_SECRET_UNAVAILABLE'), /접근 권한/);
   assert.ok(!replyFailureMessage('private provider response').includes('private provider response'));
+});
+test('previous context negotiation and job summaries accept only the public v2 shape', () => {
+  const availability = { reply: null, retryAfterMs: 0, reason: 'ready', replyContractVersion: 2 };
+  assert.equal(validReplyAvailability({ ...availability, supportsPreviousContext: true }), true);
+  assert.equal(validReplyAvailability({ ...availability, replyDraftPolicyVersion: 3 }), true);
+  assert.equal(validReplyAvailability({ ...availability, replyContractVersion: undefined, supportsPreviousContext: true }), false);
+  assert.equal(validReplyAvailability({ ...availability, replyContractVersion: undefined, replyDraftPolicyVersion: 3 }), false);
+  const job = { jobId: `REPLY_${'a'.repeat(64)}`, status: 'queued', replyContractVersion: 2 };
+  assert.equal(validReplyJob(job), true);
+  assert.equal(validReplyJob({ ...job, previousContext: { coverage: 'partial', messageCount: 4 } }), true);
+  for (const previousContext of [{ coverage: 'unavailable', messageCount: 1 }, { coverage: 'complete', messageCount: 19 },
+    { coverage: 'complete', messageCount: 1, turns: [{ text: 'private' }] }]) assert.equal(validReplyJob({ ...job, previousContext }), false);
+});
+test('an extended job resumes with server time and repeated polls never extend its deadline', () => {
+  const job = { jobId: 'REPLY_' + 'f'.repeat(64), status: 'running', replyContractVersion: 2, replyBudgetMs: 180000, remainingMs: 179000,
+    startMessageId: '01K00000000000000000000001', endMessageId: '01K00000000000000000000003' };
+  const availability = { reply: job, retryAfterMs: 179000, reason: 'running', replyTimingVersion: 1, replyContractVersion: 2 };
+  assert.equal(validReplyAvailability(availability), true);
+  assert.equal(validReplyAvailability({ ...availability, replyTimingVersion: undefined }), false);
+  assert.equal(validReplyJob({ ...job, remainingMs: 181000 }), false);
+  assert.equal(validReplyJob({ ...job, replyBudgetMs: 125000 }), false);
+  assert.equal(validReplyJob({ ...job, replyBudgetMs: undefined }), false);
+  const deadline = replyWaitDeadline(job, 10000);
+  assert.equal(deadline, 191000);
+  assert.equal(replyWaitDeadline(job, 11500, deadline), deadline);
+  assert.equal(replyWaitDeadline({ ...job, remainingMs: 30000 }, 150000, deadline), 182000);
+});
+test('single drafts require the negotiated evidence format and remain within the message limit', () => {
+  assert.equal(validReplyAvailability({ reply: null, retryAfterMs: 0, reason: 'ready', replyContractVersion: 2, supportsSingleDraft: true }), true);
+  const body = '같은 전형의 컷과 가까우면 도전 후보로 볼 수 있어요.';
+  const draft = { style: 'core', body, sourceRefs: ['M01'] };
+  const evidence = { version: 'written-reply-evidence-v2', draftPolicyVersion: 4, scoreBasis: 'unavailable', referenceYear: null,
+    release: null, units: [], documents: [], catalogMatches: [], searchIncomplete: false,
+    uses: [{ style: 'core', claims: [], catalogMatchIds: [] }],
+    questions: [{ id: 'Q1', kind: 'admission_comparison', status: 'source_unavailable', sourceRefs: ['M01'],
+      conditions: [], review: null, unitIds: [], catalogMatchIds: [], officialIndexes: [] }] };
+  const job = { jobId: 'REPLY_' + 'a'.repeat(64), status: 'succeeded', replyContractVersion: 2, checks: [], drafts: [draft], evidence };
+  assert.equal(validReplyJob(job), true);
+  const contextual = { ...job, previousContext: { coverage: 'partial', messageCount: 18 }, previousInspectedCount: 81 };
+  assert.equal(validReplyJob(contextual), true);
+  assert.equal(validReplyJob({ ...contextual, previousInspectedCount: 17 }), false);
+  assert.equal(validReplyJob({ ...job, previousInspectedCount: 81 }), false);
+  assert.equal(validReplyJob({ ...job, drafts: [{ ...draft, body: '가'.repeat(1600) }] }), true);
+  assert.equal(validReplyJob({ ...job, drafts: [{ ...draft, body: '가'.repeat(1601) }] }), false);
+  assert.equal(validReplyJob({ ...job, drafts: [draft, { ...draft, style: 'empathic' }] }), false);
+  assert.equal(validReplyJob({ ...job, evidence: { ...evidence, draftPolicyVersion: 3 } }), false);
 });
 test('typed evidence binds visible units and original source roles while old completed replies stay compatible', () => {
   const sample = JSON.parse(readFileSync(new URL('../../studycrack-mobile-app/e2e/fixtures/written-reply-evidence.json', import.meta.url)));

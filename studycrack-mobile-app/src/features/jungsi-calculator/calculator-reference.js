@@ -19,6 +19,7 @@ export function safeCalculatorReference(value, target, scores) {
     || target.admissionUnitId && value.candidateAdmissionIdentity?.admissionUnitId !== target.admissionUnitId
     || target.selection && value.recordId !== target.selection.recordId) return invalid();
   const two = ['current_two_references', 'prior_data_two_estimates'].includes(value.status);
+  if (value.scoreScope !== undefined && (value.scoreScope !== 'csat_component' || value.status !== 'academic_score_without_cut')) return invalid();
   if (value.riskBand !== undefined && (two ? !CALCULATOR_RISK_BANDS.some(([key]) => key === value.riskBand) : value.riskBand !== null)) return invalid();
   if (['held', 'explicitly_excluded'].includes(value.status)) {
     if (![value.convertedScore, value.passReference, value.registered70Reference, value.referenceIndex].every(x => x === null)) return invalid();
@@ -39,6 +40,7 @@ export function safeCalculatorReference(value, target, scores) {
     ? { year: history.year, score: history.score }
     : value.status === 'historical70_only' && value.registered70Reference >= 0 ? { year: value.referenceYear, score: value.registered70Reference } : null;
   return { status: two ? 'academic_score_without_cut' : value.status, convertedScore: value.convertedScore, historical70,
+    ...(value.scoreScope ? { scoreScope: value.scoreScope } : {}),
     legacyScore: value.status === 'prior_data_two_estimates' || value.identityScope === 'legacy_unit_reference_only',
     recordId: value.recordId, bundleDigest: value.bundleDigest, sourceIds: Array.isArray(value.sourceIds) ? value.sourceIds.filter(id => /^SOURCE_[A-Z0-9_-]{1,150}$/.test(id)).slice(0, 20) : [], reasonCodes: value.reasonCodes };
 }

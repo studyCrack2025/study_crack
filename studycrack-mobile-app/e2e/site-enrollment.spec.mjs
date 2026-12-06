@@ -32,6 +32,7 @@ async function prepare(page, options = {}) {
     if (type === 'public_submit_site_application') {
       if (state.closeOnSubmit) return route.fulfill({ status: 409, json: { success: false, code: 'CALCULATOR_SALES_CLOSED' } });
       state.submits.push(data);
+      if (state.submits.length === 1 && state.rejectFirst) return route.fulfill(state.rejectFirst);
       if (state.priceChanged) { state.amount = 300000; return route.fulfill({ status: 409, json: { success: false, code: 'PRICE_CHANGED' } }); }
       const application = { applicationId, productType: data.productType, productName: data.productType === 'calculator' ? '2027 정시 합격 계산기' : '2027 정시 컨설팅', amount: data.acceptedAmount, ...(data.productType === 'calculator' ? { accessEndsAt: '2027-01-07T14:59:59.999Z', paymentDueAt: '2027-01-06T09:00:00.000Z' } : {}), ...(data.productType === 'consulting' && data.acceptedAmount === 200000 ? { paymentDueAt: '2026-12-18T14:59:59.999Z' } : {}), bankTransfer: state.bankTransfer || bankTransfer, maskedEmail: 's***@example.invalid', applicationState: 'PAYMENT_REVIEW' };
       if (state.commitAfterLookup && state.submits.length === 1) {
@@ -42,6 +43,7 @@ async function prepare(page, options = {}) {
         return route.fulfill({ json: { success: true, data: state.application } });
       }
       state.application = application;
+      if (state.submits.length === 1 && state.replaceFirstReply) return route.fulfill(state.replaceFirstReply);
       if (state.loseReply) return route.abort('failed');
       return route.fulfill({ status: 202, json: { success: true, data: state.application } });
     }
@@ -73,6 +75,7 @@ test('site applications receive product-specific tokens and switching products d
   expect(state.submits).toHaveLength(1); expect(state.submits[0].attributionToken).toBe('synthetic-signed-token');
   const completedEvents = () => page.evaluate(() => window.dataLayer.filter(entry => entry.event === 'sc_consulting_application_completed'));
   expect(await completedEvents()).toEqual([{ event: 'sc_consulting_application_completed' }]);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('sc_jungsi_application_v1')))).toMatchObject({ receiptState: 'saved', completionReported: true });
   expect(state.attributionRequests[0]).toEqual({ productType: 'consulting', source: 'google', campaignId: 'consulting1', creativeId: 'creative1' });
   await page.getByRole('button', { name: '신청 창 닫기' }).click();
   await page.getByRole('tab', { name: '합격 계산기', exact: true }).click(); await page.locator('#calculatorApply').click();
@@ -190,6 +193,65 @@ test('저장 직전 조회가 404여도 재시도는 같은 요청으로 늦게 
   await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
   await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
   expect(state.submits).toHaveLength(2);
+  expect(state.submits[1]).toMatchObject({ requestKey: state.submits[0].requestKey, token: state.submits[0].token });
+});
+test('첫 저장 404 후 입력과 동의를 유지하고 같은 신청 키로 다시 제출한다', async ({ page }) => {
+  const state = await prepare(page, { rejectFirst: { status: 404, json: { message: 'Not Found' } } });
+  await page.locator('#consultingApply').click(); await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('신청 결과를 확인하지 못했습니다.');
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeHidden();
+  await page.locator('#jungsiEnrollmentRecover').click();
+  await expect(page.getByLabel('연락처', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('연락처', { exact: true })).toHaveValue('010-1234-5678');
+  await expect(page.locator('[name="privacyConsent"]')).toBeChecked();
+  await expect(page.locator('[name="termsConsent"]')).toBeChecked();
+  await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
+  expect(state.submits).toHaveLength(2);
+  expect(state.submits[1]).toMatchObject({ requestKey: state.submits[0].requestKey, token: state.submits[0].token });
+});
+test('저장 후 HTML 404 응답은 상태 조회로 접수증을 복구한다', async ({ page }) => {
+  const state = await prepare(page, { replaceFirstReply: { status: 404, contentType: 'text/html', body: '<h1>Not Found</h1>' } });
+  await page.locator('#consultingApply').click(); await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('신청 결과를 확인하지 못했습니다.');
+  await page.locator('#jungsiEnrollmentRecover').click();
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
+  expect(state.submits).toHaveLength(1);
+});
+test('제출이 기존 접수 확인 404로 막힌 경우 같은 키를 반복하지 않고 명시적으로 새 신청을 시작한다', async ({ page }) => {
+  const state = await prepare(page, { rejectFirst: { status: 404, json: { success: false, code: 'SITE_APPLICATION_NOT_FOUND' } } });
+  await page.locator('#consultingApply').click(); await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('기존 신청을 확인하지 못했습니다.');
+  await page.locator('#jungsiEnrollmentRecover').click();
+  await expect(page.locator('#jungsiEnrollmentForm')).toBeHidden();
+  await page.goto('/2027-jungsi-consulting#application');
+  await page.reload();
+  await expect(page.locator('#jungsiEnrollmentNew')).toHaveText('기존 접수 확인 후 새 신청');
+  await expect(page.locator('#jungsiEnrollmentForm')).toBeHidden();
+  expect(state.submits).toHaveLength(1);
+  page.once('dialog', alert => alert.dismiss());
+  await page.locator('#jungsiEnrollmentNew').click();
+  await expect(page.locator('#jungsiEnrollmentForm')).toBeHidden();
+  page.once('dialog', alert => alert.accept());
+  await page.locator('#jungsiEnrollmentNew').click();
+  await expect(page.locator('#jungsiEnrollmentPrice')).toContainText('200,000원');
+  await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
+  expect(state.submits).toHaveLength(2);
+  expect(state.submits[1].requestKey).not.toBe(state.submits[0].requestKey);
+  expect(state.submits[1].token).not.toBe(state.submits[0].token);
+});
+test('재시도 시간 안내가 있는 429는 접수를 조회할 수 있고 대기 중 재전송을 막는다', async ({ page }) => {
+  const state = await prepare(page, { rejectFirst: { status: 429, json: { code: 'SITE_RATE_LIMITED', retryAfterSeconds: 20 } } });
+  await page.locator('#consultingApply').click(); await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('약 20초 후');
+  await page.locator('#jungsiEnrollmentRecover').click();
+  await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('약 20초 후');
+  expect(state.submits).toHaveLength(1);
+  await page.clock.setFixedTime(new Date('2026-11-19T09:00:20.000Z'));
+  await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
   expect(state.submits[1]).toMatchObject({ requestKey: state.submits[0].requestKey, token: state.submits[0].token });
 });
 test('자료·운영 설정을 확인하지 못하면 입력과 입금 안내를 열지 않고 재시도를 제공한다', async ({ page }) => {
