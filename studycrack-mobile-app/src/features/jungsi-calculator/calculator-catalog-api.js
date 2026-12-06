@@ -10,7 +10,9 @@ export async function requestCalculatorCatalog({ apiFetch, analysisApiUrl, admis
     || !calculatorDigest(value.catalogDigest) || !Number.isInteger(value.total) || value.total < 0 || !Array.isArray(value.items) || value.items.length > 20 || cursor + value.items.length > value.total
     || (value.nextCursor === null ? cursor + value.items.length !== value.total : !Number.isSafeInteger(value.nextCursor) || value.nextCursor !== cursor + value.items.length || value.nextCursor <= cursor || value.nextCursor >= value.total)
     || new Set(value.items.map(target => universities ? target?.universityKey : target?.selection?.key)).size !== value.items.length
-    || !value.items.every(target => universities ? target && /^UNIV_[a-f0-9]{32}$/.test(target.universityKey) && calculatorLabel(target.name) && Number.isSafeInteger(target.unitCount) && target.unitCount > 0 && Array.isArray(target.campuses) && target.campuses.length > 0 && target.campuses.length <= 50 && target.campuses.every(calculatorLabel) : calculatorTargetNames(target)
+    || !value.items.every(target => universities ? target && /^UNIV_[a-f0-9]{32}$/.test(target.universityKey) && calculatorLabel(target.name)
+      && (target.displayName === undefined || calculatorLabel(target.displayName)) && Number.isSafeInteger(target.unitCount)
+      && target.unitCount > 0 && Array.isArray(target.campuses) && target.campuses.length > 0 && target.campuses.length <= 50 && target.campuses.every(calculatorLabel) : calculatorTargetNames(target)
       && admissionUnitId(target.admissionUnitId) && normalizePlanSelection(target.selection)
       && (target.calculationHoldReason === undefined || target.calculationHoldReason === 'SELECTION_EXTERNAL_REFERENCE_PENDING')
       && (!universityKey || target.selection.universityName === universityName) && target.selection.admissionGroup === admissionGroup && target.selection.catalogDigest === value.catalogDigest)) return apiInvalidResponse(result);

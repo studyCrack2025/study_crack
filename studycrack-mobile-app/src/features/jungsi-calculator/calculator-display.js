@@ -83,7 +83,10 @@ export function referenceCaution(reference) {
 
 export const HISTORICAL_CUTOFF_NOTE = '과거 입결은 해당 학년도 반영 기준으로 대학이 공개한 점수입니다.';
 export const OFFER_ESTIMATE_NOTE = '환산점수, 예상 컷, 확인된 모집인원과 입결을 반영한 추정치입니다.';
-export const previewScoreLabel = cutoff => cutoff.inputBasis === 'official' ? '예상 환산점수' : '가채점 환산점수';
+export function previewScoreLabel(cutoff) {
+  if (cutoff.scoreScope === 'csat_component') return cutoff.inputBasis === 'official' ? '수능 반영점수' : '가채점 수능 반영점수';
+  return cutoff.inputBasis === 'official' ? '예상 환산점수' : '가채점 환산점수';
+}
 export function previewScoreNote(cutoff) {
   if (cutoff.historicalGuideComparison) return '같은 전형의 과거 최종등록 자료로 비교합니다. 합격 참고선은 과거 등록성적에 근거한 값입니다.';
   if (!cutoff.modeled) return '가채점 성적을 반영한 예상 환산점수입니다.';

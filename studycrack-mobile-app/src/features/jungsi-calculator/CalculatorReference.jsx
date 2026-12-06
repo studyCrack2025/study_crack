@@ -65,13 +65,13 @@ export default function CalculatorReference({ reference, previewCutoff, external
   const offer = compact && calculatorOfferLine(previewCutoff);
   return <section className="jcalc-forecast" aria-label="자료 기준별 참고 비교">
     {available && <p className="jcalc-reference-score"><span>{previewCutoff ? previewScoreLabel(previewCutoff) : referenceScoreLabel(reference)}</span><strong>{format(convertedScore)}<small>점</small></strong></p>}
+    {showCutoffs && previewCutoff?.scoreScope === 'csat_component' && previewCutoff.modeled && previewCutoff.cutoffs?.pass != null && <p className="jcalc-forecast-note">예상 컷도 수능 반영분 기준입니다.</p>}
     {showCutoffs && (available || externalCutoff) && <CalculatorCutoffLines reference={reference} possibility={previewCutoff} externalCutoff={externalCutoff} score={convertedScore} compact={compact} offerInDetails={offerInDetails} />}
     {!available && !externalCutoff && <p className="jcalc-forecast-note">비교 보류 · 이 입력과 전형의 자료를 확인하고 있습니다.</p>}
     <CalculatorCautions actions={actions}>
       {(available || !externalCutoff) && <p className="jcalc-forecast-note">{previewCutoff ? previewScoreNote(previewCutoff) : available ? referenceCaution(reference) : '산식·지원 조건·기준선이 확인된 자료만 제공합니다.'}</p>}
       {compact && calculatorCardScoreComparison(convertedScore, previewCutoff) && <p className="jcalc-forecast-note">{CARD_SCORE_COMPARISON_NOTE}</p>}
       {offer && <p className="jcalc-forecast-note">{offerInDetails && <>{offer.label} {offer.value}<br /></>}{OFFER_ESTIMATE_NOTE}</p>}
-      {previewCutoff?.scoreScope === 'csat_component' && <p className="jcalc-forecast-note">환산점수와 예상 컷은 수능 반영분 기준입니다.</p>}
       <p className="jcalc-forecast-note">{CALCULATOR_STAGE_NOTE}</p>
       {reference?.recordId && <p className="jcalc-forecast-note">자료 출처 · {reference.recordId}<br />{reference.sourceIds.join(' · ')}</p>}
     </CalculatorCautions>

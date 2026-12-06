@@ -66,8 +66,8 @@ function CalculatorCatalogDialog({ group, trigger, onClose, denyAccess }) {
   return <PickerDialog title={`${CALCULATOR_GROUPS.find(([key]) => key === group)[1]} 분석 가능한 대학`} dialog={dialog} trigger={trigger} onClose={onClose}>
     <div className="jcalc-catalog-columns">
       <section aria-label="대학 목록" tabIndex={0}><h3>대학</h3><CatalogList group={group} binding={binding} denyAccess={denyAccess} label="대학"
-        renderRow={row => <li key={row.universityKey}><button type="button" aria-pressed={school?.universityKey === row.universityKey} onClick={() => selectSchool(row)}>{row.name}</button></li>} /></section>
-      <section aria-label="학과 목록" tabIndex={0}><h3>{school?.name ?? '학과'}</h3>{school ? <CatalogList key={school.universityKey} group={group} school={school} binding={binding} denyAccess={denyAccess} label="학과"
+        renderRow={row => <li key={row.universityKey}><button type="button" aria-pressed={school?.universityKey === row.universityKey} onClick={() => selectSchool(row)}>{row.displayName ?? row.name}</button></li>} /></section>
+      <section aria-label="학과 목록" tabIndex={0}><h3>{school?.displayName ?? school?.name ?? '학과'}</h3>{school ? <CatalogList key={school.universityKey} group={group} school={school} binding={binding} denyAccess={denyAccess} label="학과"
         renderRow={({ selection: unit, calculationHoldReason }, rows) => <li key={unit.key}>{unit.unitName}{rows.some(({ selection }) => selection.key !== unit.key && selection.unitName === unit.unitName)
           && <small>{unit.campusName} · {calculatorTrackLabel(unit.trackName)}</small>}{calculationHoldReason && <small>{calculatorSelectionNotice({ reasonCodes: [calculationHoldReason] })?.label}</small>}</li>} /> : <CalculatorNote>대학을 선택해주세요.</CalculatorNote>}</section>
     </div>
@@ -129,7 +129,7 @@ function UnitPicker({ group, trigger, currentTarget, onClose, onAdd, denyAccess,
     else onClose();
   };
   const content = <>
-    {active && university && <div className="jcalc-picker-path"><CalculatorButton disabled={locked} text onClick={back}>대학 목록으로</CalculatorButton><strong>{university.name}</strong></div>}
+    {active && university && <div className="jcalc-picker-path"><CalculatorButton disabled={locked} text onClick={back}>대학 목록으로</CalculatorButton><strong>{university.displayName ?? university.name}</strong></div>}
     <label className="jcalc-field"><span>{active && university ? '학과명 검색' : '대학명 검색'}</span><input ref={searchInput} type="search" maxLength="80" value={active || !university ? query : ''} disabled={locked}
       placeholder={active && university ? '학과명 또는 전형' : '대학명 또는 캠퍼스'} onFocus={onActivate} onChange={changeQuery}
       onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} /></label>
@@ -146,7 +146,7 @@ function UnitPicker({ group, trigger, currentTarget, onClose, onAdd, denyAccess,
     {resource.status === 'error' && <div role="alert"><p className="jcalc-error">{resource.error}</p><CalculatorButton onClick={() => setAttempt(value => value + 1)}>목록 다시 불러오기</CalculatorButton></div>}
     {resource.status === 'ready' && !resource.items.length && <CalculatorNote>이 군에 일치하는 항목이 없습니다.</CalculatorNote>}
     <ul className="jcalc-picker-results">{resource.items.map(target => {
-      if (!university) return <li key={target.universityKey}><button className="jcalc-university-choice" type="button" data-university={target.universityKey} onClick={() => selectUniversity(target)}><strong>{target.name}</strong><small>{target.unitCount}개 모집단위·전형 · {target.campuses.join(' · ')}</small><span aria-hidden="true">학과 보기 →</span></button></li>;
+      if (!university) return <li key={target.universityKey}><button className="jcalc-university-choice" type="button" data-university={target.universityKey} onClick={() => selectUniversity(target)}><strong>{target.displayName ?? target.name}</strong><small>{target.unitCount}개 모집단위·전형 · {target.campuses.join(' · ')}</small><span aria-hidden="true">학과 보기 →</span></button></li>;
       const selected = inline ? alreadyAdded(target) : currentTarget?.selection.key === target.selection.key && currentTarget.selection.catalogDigest === target.selection.catalogDigest;
       const action = currentTarget ? '후보로 바꾸기' : '후보에 추가';
       const { recommendationEligibility, calculationHoldReason, ...candidate } = target;

@@ -908,15 +908,17 @@ test('서면상담 운영 기간은 고정하고 DEV 초대 테스트 기간은 
 test('종료된 서면상담을 다시 열면 이전 기록을 확인하고 학생의 가능 시간 제출을 기다린다', async ({ page }) => {
     const state = await prepare(page);
     const sessionId = 'SESSION_1c0a8acc-f845-4bd1-ad54-556f3c3f2dab';
-    Object.assign(state.students[1].case, { workflowState: 'WRITTEN_SESSION_COMPLETED', hasWrittenSession: true });
+    Object.assign(state.students[1].case, { workflowState: 'WRITTEN_SESSION_BOOKED', hasWrittenSession: true });
     state.scheduleCandidates = { caseId, canManage: true, canChange: false, canReopen: true, caseRevision: 8,
-        workflowState: 'WRITTEN_SESSION_COMPLETED', recommendationStatus: 'session_ended', candidates: [],
-        session: { sessionId, status: 'completed', startAt: '2026-12-07T04:00:00.000Z', revision: 3 } };
+        workflowState: 'WRITTEN_SESSION_BOOKED', recommendationStatus: 'session_ended', candidates: [],
+        session: { sessionId, status: 'review', startAt: '2026-12-07T04:00:00.000Z', revision: 3 } };
     await enterConsulting(page);
     await openStudent(page, 1);
     await page.locator('[data-student-tab="written"]').click();
     const reopen = page.getByRole('button', { name: '서면상담 다시 진행', exact: true });
     await expect(reopen).toBeVisible();
+    await expect(page.getByText('직접 다른 시간 선택', { exact: true })).toBeHidden();
+    await expect(page.getByRole('link', { name: /서면상담 대화 내역 보기/ })).toBeVisible();
     page.once('dialog', dialog => dialog.dismiss());
     await reopen.click();
     expect(state.calls.some(call => call.type === 'admin_reopen_written_session')).toBe(false);

@@ -155,8 +155,9 @@ jobs:
           PLAYWRIGHT_SUITE: ${{ matrix.suite }}
           PLAYWRIGHT_PROJECT: ${{ matrix.project || 'mobile-chromium' }}
           PLAYWRIGHT_WEBKIT: ${{ matrix.project == 'mobile-webkit' && '1' || '0' }}
+          PLAYWRIGHT_WORKERS: ${{ matrix.workers || 1 }}
           SHARD: ${{ matrix.shard }}
-        run: npm run test:e2e -- --shard="$SHARD" --workers=1 --retries=0 --project="$PLAYWRIGHT_PROJECT"
+        run: npm run test:e2e -- --shard="$SHARD" --workers="$PLAYWRIGHT_WORKERS" --retries=0 --project="$PLAYWRIGHT_PROJECT"
       - name: Verify candidate bytes remained unchanged during browser tests
         if: ${{ !cancelled() }}
         env:

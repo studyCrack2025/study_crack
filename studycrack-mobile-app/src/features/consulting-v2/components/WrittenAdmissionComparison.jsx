@@ -11,6 +11,9 @@ const basisLabels = {
 const reasons = {
   university_required: '대학을 확인하면 계열별 컷을 비교할 수 있어요.',
   university_unresolved: '선택한 대학을 기준 자료에서 찾지 못했어요.',
+  comparison_reference_pending: '해당 대학의 2027학년도 정시 비교 자료를 확인 중이에요.',
+  comparison_scope_excluded: '현재 정시 계산기의 비교 대상에서 제외된 대학이에요.',
+  outside_regular_groups: '이 대학의 군외·전문대 전형은 별도 비교 자료가 필요해요.',
   university_ambiguous: '일치하는 대학이 여러 곳이에요. 대학명과 캠퍼스를 확인해주세요.',
   region_unverified: '해당 전형의 캠퍼스 위치 확인 필요',
   track_unresolved: '선택한 계열을 기준 자료에서 확인해주세요.',
@@ -19,6 +22,7 @@ const reasons = {
   ineligible: '지원 자격 또는 반영 과목 조건 미충족',
   eligibility_unverified: '대학의 전형별 지원 자격 확인 필요',
   eligibility_review: '전형별 지원 조건과 제출 서류 확인 필요',
+  interview_review: '면접 성적과 반영 기준 확인 필요',
   practical_review: '실기 성적과 반영 기준 확인 필요',
   school_record_review: '학생부 교과 성적과 반영 기준 확인 필요',
   formula_pending: '대학 환산 기준 확인 필요',

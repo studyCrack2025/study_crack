@@ -427,7 +427,8 @@ test('수능 성분과 미공표 소수점 정책은 최종 총점과 구분해 
   const control = await setup(page); control.conversionMode = 'component';
   await page.goto(path); await prepareConversion(page);
   await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();
-  await expect(page.getByText('예상 환산점수', { exact: true })).toBeVisible(); await showCautions(page);
+  await expect(page.locator('.jcalc-score').getByText('수능 반영점수', { exact: true })).toBeVisible();
+  await showCautions(page);
   await expect(page.getByText('수능 반영 점수입니다. 학생부·면접·실기 점수는 별도입니다.', { exact: true })).toBeVisible();
   control.conversionMode = 'component-exact';
   await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();

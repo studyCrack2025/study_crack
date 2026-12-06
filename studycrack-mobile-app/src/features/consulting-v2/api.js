@@ -82,5 +82,5 @@ export async function claimConsultingInvite({ apiFetch, applicationId, code, con
 export async function getConsultingHome({ apiFetch, consultingApiUrl, signal } = {}) {
   const result = await postJson({ apiFetch, fallbackError: '진행 현황을 불러오지 못했습니다.', url: consultingApiUrl, signal, payload: { type: 'student_get_v2_consulting_home', data: {} } });
   const data = result.ok ? parseHomeResponse(result.data) : null;
-  return data ? { ok: true, data } : { ok: false, code: result.data?.code || result.code || 'INVALID_RESPONSE', status: result.status };
+  return data ? { ok: true, data, serverTime: result.data.meta?.serverTime } : { ok: false, code: result.data?.code || result.code || 'INVALID_RESPONSE', status: result.status };
 }
