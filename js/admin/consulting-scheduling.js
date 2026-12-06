@@ -1,5 +1,6 @@
 let consultingScheduleGeneration = 0;
 let currentConsultingSchedule = null;
+let consultingScheduleEndTimer;
 let consultingScheduleBoardGeneration = 0;
 let consultingScheduleBoardTimer;
 let consultingScheduleBoardLoading = false;
@@ -168,6 +169,7 @@ function renderConsultingScheduleCandidates(data) {
 async function loadConsultingScheduleCandidates() {
     const caseId = consultingScheduleNode('consultingScheduleCaseId')?.value.trim();
     if (!caseId) return setConsultingScheduleStatus('학생을 먼저 선택해주세요.', 'error');
+    clearTimeout(consultingScheduleEndTimer);
     const generation = ++consultingScheduleGeneration;
     const button = consultingScheduleNode('consultingLoadCandidatesBtn');
     button.disabled = true;
@@ -179,6 +181,16 @@ async function loadConsultingScheduleCandidates() {
         renderConsultingCurrentSession(data);
         renderConsultingWrittenHistory(data.pastSessions);
         renderConsultingScheduleCandidates(data);
+        const remainingMs = Date.parse(data.session?.endAt) - (Date.parse(data.serverTime) || Date.now());
+        if (data.workflowState === 'WRITTEN_SESSION_BOOKED' && !data.session?.archivedAt
+            && ['booked', 'open'].includes(data.session?.status) && remainingMs > 0) {
+            consultingScheduleEndTimer = setTimeout(() => {
+                if (generation === consultingScheduleGeneration && !consultingScheduleNode('consultingWorkspaceWritten')?.hidden
+                    && consultingScheduleNode('section-consulting')?.classList.contains('active')) {
+                    void loadConsultingScheduleCandidates();
+                }
+            }, Math.min(remainingMs, 2147483647));
+        }
         const count = (data.recommendations || data.candidates || []).length;
         consultingScheduleNode('consultingScheduleManual').open = false;
         setConsultingScheduleStatus(count ? `추천 일정 ${Math.min(count, 2)}개 · 전체 학생의 가능 시간과 확정 일정을 함께 반영했습니다.${data.limited ? ' 계산 범위 안에서 찾은 조합입니다.' : ''}` : consultingRecommendationMessages[data.recommendationStatus] || '추천 가능한 일정이 없습니다.', count ? 'success' : '');
@@ -565,6 +577,7 @@ function openConsultingFinalCall() {
 }
 
 function resetConsultingSchedule() {
+    clearTimeout(consultingScheduleEndTimer);
     consultingScheduleGeneration++;
     consultingScheduleChoiceGeneration++;
     consultingScheduleChoice = null;
