@@ -6,7 +6,7 @@ import CalculatorRecommendationPreferences from '../../jungsi-calculator/Calcula
 import { CalculatorButton, CalculatorNote } from '../../jungsi-calculator/CalculatorUi.jsx';
 import { editableScores, prepareCalculatorScores, scoresChanged } from '../../jungsi-calculator/calculator-model.js';
 import { addCalculatorPlanCandidate, emptyRepresentatives, removeCalculatorPlanCandidate } from '../../jungsi-calculator/calculator-plan-model.js';
-import { parseRecommendationPreferences } from '../../jungsi-calculator/calculator-recommendation-preferences.js';
+import { parseRecommendationPreferences, RECOMMENDATION_STRATEGIES } from '../../jungsi-calculator/calculator-recommendation-preferences.js';
 import useCalculatorAccess from '../../jungsi-calculator/useCalculatorAccess.js';
 import useCalculatorGroupConversion from '../../jungsi-calculator/useCalculatorGroupConversion.js';
 import useCalculatorScoreConversion from '../../jungsi-calculator/useCalculatorScoreConversion.js';
@@ -20,7 +20,7 @@ export default function WrittenCalculator({ open, preparation }) {
   const [draft, setDraft] = React.useState(null), [errors, setErrors] = React.useState({});
   const [override, setOverride] = React.useState(null);
   const [plan, setPlan] = React.useState(() => ({ targets: [], representatives: emptyRepresentatives() }));
-  const [preferences, setPreferences] = React.useState(() => parseRecommendationPreferences());
+  const [preferences, setPreferences] = React.useState(() => ({ ...parseRecommendationPreferences(), strategy: 'safe' }));
   const [applicantGender, setApplicantGender] = React.useState('');
   const preferenceDetails = React.useRef(null);
   const saved = React.useMemo(() => writtenCalculatorScores(preparation.data), [preparation.data]);
@@ -80,13 +80,13 @@ export default function WrittenCalculator({ open, preparation }) {
     </div>)}
     {profile && <div hidden={editing}>
       <details ref={preferenceDetails} className="consulting-calculator-preferences">
-        <summary>학과 추천 조건</summary>
+        <summary>학과 추천 조건 <small>{RECOMMENDATION_STRATEGIES.find(([key]) => key === preferences.strategy)?.[1]}</small></summary>
         <label className="jcalc-field"><span>학생 성별</span>
           <select value={applicantGender} onChange={event => setApplicantGender(event.currentTarget.value)}>
             <option value="">미확인</option><option value="female">여성</option><option value="male">남성</option>
           </select>
         </label>
-        <CalculatorRecommendationPreferences value={preferences} onChange={setPreferences} />
+        <CalculatorRecommendationPreferences value={preferences} onChange={setPreferences} requireStrategy />
       </details>
       <CalculatorPlanBoard numericOnly multiCandidate visible={ready} locked={!ready} targets={plan.targets} archivedTargets={[]}
         representatives={plan.representatives} conversions={conversion.byTarget} recommendation={recommendation} denyAccess={deny}
