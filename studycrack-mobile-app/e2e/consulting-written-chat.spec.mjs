@@ -4,6 +4,12 @@ import { calculatorAccessFixture, calculatorRawPreviewFixture, calculatorScoreFi
 const caseId = 'CASE_123e4567-e89b-42d3-a456-426614174000';
 const fileId = 'FILE_123e4567-e89b-42d3-a456-426614174002';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jD9sAAAAASUVORK5CYII=', 'base64');
+const surveyScores = { examYear: 2026, examType: 'csat', records: [
+  { area: 'korean', subject: '국어', selection: '언어와매체', commonRawScore: 60, electiveRawScore: 14 },
+  { area: 'math', subject: '수학', selection: '미적분', commonRawScore: 60, electiveRawScore: 14 },
+  { area: 'inquiry', subject: '사회·문화', rawScore: 44 }, { area: 'inquiry', subject: '생활과 윤리', rawScore: 44 },
+  { area: 'english', subject: '영어', grade: 2 }, { area: 'korean_history', subject: '한국사', grade: 1 }
+] };
 function fixture() { return { messages: [], calls: [], files: {}, sequence: 0, phase: 'open', failSend: false, denied: false, sentRead: {}, photoState: 'ready' }; }
 function session(s, role, selectedCase = caseId) {
   return { caseId: selectedCase, sessionId: 'SESSION_123e4567-e89b-42d3-a456-426614174001', counselorId: 'operator', status: s.phase === 'completed' ? 'completed' : 'open',
@@ -36,7 +42,11 @@ async function install(page, role, s) {
       if (s.deferSend) await new Promise(resolve => { s.releaseSend = resolve; });
       if (s.failSend) { s.failSend = false; status = 500; } result = { message };
     } else if (type.endsWith('mark_written_read')) { s.sentRead[role] = data.throughMessageId; result = { marked: true }; }
-    else if (type === 'counselor_get_written_preparation') result = { preparation: { scores: { records: [{ subject: '영어', grade: 2 }] }, conditions: { repeatStudyAllowed: true }, qualitative: { consultationQuestions: ['가군 지원 조합을 비교해주세요.'] } } };
+    else if (type === 'counselor_get_written_preparation') {
+      if (s.deferPreparation) await new Promise(resolve => { s.releasePreparation = resolve; });
+      if (s.failPreparation) { s.failPreparation = false; status = 503; }
+      result = { preparation: s.preparation ?? { scores: { records: [{ subject: '영어', grade: 2 }] }, conditions: { repeatStudyAllowed: true }, qualitative: { consultationQuestions: ['가군 지원 조합을 비교해주세요.'] } } };
+    }
     else if (type === 'counselor_save_session_note') result = { revision: 1 };
     else if (type === 'counselor_complete_written_session') { s.phase = 'completed'; result = { transcriptHash: 'sha256:synthetic' }; }
     else if (type === 'consulting_create_written_photo_upload') {
@@ -134,8 +144,9 @@ test('다른 운영진은 읽기 전용이고 영구 권한 오류는 반복 호
   expect(s.calls.some(call => call.type === 'counselor_mark_written_read')).toBe(false);
 });
 
-test('담당 상담사는 추천 아래에서 합격 계산기로 성적·후보를 조회하고 학과 추천을 담는다', async ({ page }) => {
+test('상담 계산기는 조사서 성적으로 바로 전형을 비교하고 추천 후보를 담는다', async ({ page }) => {
   const s = fixture(), catalogDigest = 'sha256:' + 'c'.repeat(64);
+  s.preparation = { scores: surveyScores };
   const universityKey = 'UNIV_' + 'a'.repeat(32);
   const target = (digit, name, major) => ({ university: name, major, admissionUnitId: 'UNIT_' + digit.repeat(12),
     selection: { key: 'PICK_' + digit.repeat(32), recordId: 'U_' + digit.repeat(16), trackId: 'TRACK_TEST_' + digit, admissionGroup: 'da',
@@ -160,6 +171,7 @@ test('담당 상담사는 추천 아래에서 합격 계산기로 성적·후보
     }
     expect(type).toBe('get_calculator_conversion');
     expect(data.applicantGender).toBe('female');
+    expect(data.scores.exam.kor).toEqual({ opt: '언어와매체', common: 60, elective: 14, raw: 74 });
     const result = calculatorRawPreviewFixture(data.scores, data.targets);
     result.release = { dataReleaseId: 'ADMISSION_RELEASE_2027_TEST', contentDigest: catalogDigest, formulaVersion: 'formula-1.0.0', eligibilityRuleVersion: 'eligibility-1.0.0' };
     result.results.forEach((row, index) => {
@@ -179,21 +191,12 @@ test('담당 상담사는 추천 아래에서 합격 계산기로 성적·후보
   await page.getByRole('button', { name: '답변 추천', exact: true }).click();
   const panel = page.locator('.consulting-written-calculator');
   await panel.getByText('합격 계산기', { exact: true }).click();
-  await expect(panel.getByLabel('성적 입력 기준')).toBeVisible();
-  await panel.getByLabel('성적 입력 기준').selectOption('official');
-  await expect(panel.getByLabel('국어 표준점수')).toBeVisible();
-  await panel.getByLabel('성적 입력 기준').selectOption('raw');
-  for (const [title, option] of [['국어', '언어와매체'], ['수학', '미적분'], ['탐구 1', '사회·문화'], ['탐구 2', '생활과 윤리']]) {
-    await panel.getByLabel(title + ' 선택과목', { exact: true }).selectOption(option);
-    if (title.startsWith('탐구')) await panel.getByLabel(title + ' 원점수', { exact: true }).fill('44');
-    else {
-      await panel.getByLabel(title + ' 공통 원점수', { exact: true }).fill('60');
-      await panel.getByLabel(title + ' 선택 원점수', { exact: true }).fill('14');
-    }
-  }
-  await panel.getByLabel('영어 등급', { exact: true }).selectOption('2');
-  await panel.getByLabel('한국사 등급', { exact: true }).selectOption('1');
-  await panel.getByRole('button', { name: '이 성적으로 조회' }).click();
+  await expect(panel.getByText('기초조사서 가채점', { exact: true })).toBeVisible();
+  await expect(panel.getByLabel('성적 입력 기준')).toHaveCount(0);
+  await panel.getByRole('button', { name: '성적 수정' }).click();
+  await expect(panel.getByLabel('국어 공통 원점수')).toHaveValue('60');
+  await panel.getByRole('button', { name: '성적 수정 취소' }).click();
+  expect(s.calls.filter(call => call.type === 'counselor_get_written_preparation')).toHaveLength(1);
   await panel.getByText('학과 추천 조건', { exact: true }).click();
   await panel.getByRole('combobox', { name: '학생 성별', exact: true }).selectOption('female');
   await panel.getByRole('combobox', { name: '지원 성향', exact: true }).selectOption('safe');
@@ -212,6 +215,34 @@ test('담당 상담사는 추천 아래에서 합격 계산기로 성적·후보
   await expect(panel.getByText('담은 후보 2 / 6개')).toBeVisible();
   expect(s.calls.some(call => call.type.startsWith('student_save_calculator'))).toBe(false);
   await fits(page);
+});
+
+test('상담 계산기는 저장 성적 응답을 기다리고 재시도 후 검수한 성적표를 사용한다', async ({ page }) => {
+  const s = fixture();
+  const verifiedScores = { ...surveyScores, records: surveyScores.records.map((row, index) => index < 4
+    ? { ...row, standardScore: index < 2 ? 128 : 66, percentile: 93, grade: 2 } : row) };
+  s.preparation = { scores: surveyScores, verifiedScores };
+  s.deferPreparation = true;
+  s.failPreparation = true;
+  s.calculator = type => {
+    expect(type).toBe('get_calculator_access');
+    return calculatorAccessFixture({ source: 'manager' });
+  };
+  await enter(page, 'manager', s);
+  await page.getByRole('button', { name: '답변 추천', exact: true }).click();
+  const panel = page.locator('.consulting-written-calculator');
+  await panel.getByText('합격 계산기', { exact: true }).click();
+  await expect(panel.getByText('저장된 성적을 불러오는 중…')).toBeVisible();
+  await expect(panel.getByLabel('성적 입력 기준')).toHaveCount(0);
+  await expect.poll(() => Boolean(s.releasePreparation)).toBe(true);
+  s.deferPreparation = false;
+  s.releasePreparation();
+  await panel.getByRole('button', { name: '저장된 성적 다시 불러오기' }).click();
+  await expect(panel.getByText('검수한 성적표', { exact: true })).toBeVisible();
+  await expect(panel.getByLabel('성적 입력 기준')).toHaveCount(0);
+  await panel.getByRole('button', { name: '성적 수정', exact: true }).click();
+  await expect(panel.getByLabel('국어 표준점수')).toHaveValue('128');
+  expect(s.calls.filter(call => call.type === 'counselor_get_written_preparation')).toHaveLength(2);
 });
 
 test('이전 대화를 읽을 때 스크롤을 유지하고 새 메시지 버튼으로 이동한다', async ({ page }, testInfo) => {
