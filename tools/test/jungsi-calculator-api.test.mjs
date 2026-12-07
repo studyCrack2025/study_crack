@@ -29,10 +29,11 @@ test('calculator adapter submits only confirmed inputs/targets and preserves a f
   assert.equal(result.ok, true); assert.equal(result.data.results[0].convertedScore, 0);
 });
 
-test('CSV-calibrated cutoffs preserve the third decimal place and identify their source', async () => {
+function modeledCutoffFixture(university = targets[0].university) {
   const body = response();
-  const selection = { key: `PICK_${'1'.repeat(32)}`, catalogDigest: `sha256:${'3'.repeat(64)}` };
-  const target = { ...targets[0], admissionUnitId: option.admissionUnitId, selection };
+  const selection = { key: `PICK_${'1'.repeat(32)}`, catalogDigest: `sha256:${'3'.repeat(64)}`, universityName: university };
+  const target = { ...targets[0], university, admissionUnitId: option.admissionUnitId, selection };
+  body.results[0].university = university;
   body.execution = {
     contractVersion: 'calculator-execution-v1', mode: 'development_preview',
     inputBasis: 'official', inputScoreDigest: body.scoreDigest, comparisonBasis: 'official', comparisonScores: null,
@@ -46,12 +47,17 @@ test('CSV-calibrated cutoffs preserve the third decimal place and identify their
     convertedScore: body.results[0].convertedScore, cutoffs: { pass: 740.255, registered70: 742.205 },
     peerEstimate: false, projectedInputs: false, csvCalibrated: true
   };
+  return { body, target };
+}
+
+test('CSV-calibrated cutoffs preserve the third decimal place and identify their source', async () => {
+  const { body, target } = modeledCutoffFixture();
   const result = await run(body, { targets: [target] });
   assert.equal(result.ok, true);
   const { previewCutoff } = result.data.results[0];
   assert.equal(previewCutoff.convertedScore, 743.1256);
   assert.deepEqual(calculatorCutoffLines(null, previewCutoff).map(line => line.value), ['740.255점', '742.205점']);
-  assert.match(previewScoreNote(previewCutoff), /외부 CSV 예상 컷/);
+  assert.match(previewScoreNote(previewCutoff), /합격 컷 보정에는 외부 추정치/);
 
   Object.assign(body.results[0].previewCutoff, { scoreScope: 'csat_component',
     offerEstimate: { policy: 'consulting-offer-estimate-1.1.0', scope: 'csat_component', percent: 75, low: 72, high: 78 } });
@@ -59,6 +65,21 @@ test('CSV-calibrated cutoffs preserve the third decimal place and identify their
   assert.equal(scoped.scoreScope, 'csat_component');
   assert.deepEqual(calculatorCutoffLines(null, scoped, { showOffer: false }).map(line => line.value), ['740.255점', '742.205점']);
   assert.equal(calculatorOfferLine(scoped).summary, '수능 기준 약 75%');
+});
+
+test('mixed inquiry estimates keep their warning across the change in response format', async () => {
+  for (const [school, basis, expected] of [
+    ['명지대학교', 'preliminary_mixed_inquiry', true],
+    ['명지대학교', 'source_20261129_mixed_inquiry', true],
+    ['명지대학교', 'unknown_projection', false],
+    ['예시대학교', 'source_20261129_mixed_inquiry', false]
+  ]) {
+    const { body, target } = modeledCutoffFixture(school);
+    Object.assign(body.results[0].previewCutoff, { projectedInputs: true, scoreEstimateBasis: basis });
+    const { previewCutoff } = (await run(body, { targets: [target] })).data.results[0];
+    assert.equal(previewCutoff.scoreEstimateBasis, expected ? 'preliminary_mixed_inquiry' : undefined);
+    assert.equal(previewScoreNote(previewCutoff).includes('혼합탐구 적용 순서는 확인 중'), expected);
+  }
 });
 
 test('the external fallback accepts a past cutoff or a comparable 70% estimate', async () => {
