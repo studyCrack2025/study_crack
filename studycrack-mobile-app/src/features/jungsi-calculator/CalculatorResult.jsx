@@ -15,6 +15,8 @@ const explanations = {
   DATA_RELEASE_CHANGED: '조회 중 자료가 갱신되었습니다. 다시 조회해주세요.',
   MATH_SELECTION_NOT_ALLOWED: '선택한 수학 과목이 이 모집단위의 응시 조건에 맞지 않습니다.',
   INQUIRY_TRACK_NOT_ALLOWED: '선택한 탐구 과목이 이 모집단위의 응시 조건에 맞지 않습니다.',
+  INQUIRY_TIE_POLICY_REVIEW_REQUIRED: '탐구 백분위가 같아 어느 과목의 가산점을 반영할지 확인 중입니다.',
+  INQUIRY_BONUS_ORDER_REVIEW_REQUIRED: '과탐 가산 전후에 상위 탐구 과목이 바뀌어 대학의 적용 순서를 확인 중입니다.',
   SPECIAL_REQUIREMENT_REVIEW_REQUIRED: '추가 지원 조건을 확인해야 하는 전형입니다.',
   SCORE_LOOKUP_NOT_FOUND: '환산에 필요한 등급표 또는 탐구 변환표가 아직 준비되지 않았습니다.',
   FORMULA_REQUIRES_MANUAL_REVIEW: '이 모집단위의 환산식 검수가 아직 완료되지 않았습니다.'

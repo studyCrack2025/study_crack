@@ -243,6 +243,53 @@ test('상담 계산기는 저장 성적으로 즉시 추천하고 대학 검색�
   await fits(page);
 });
 
+test('상담 계산기는 강원 상경 조건을 보내고 조건을 벗어난 추천을 숨긴다', async ({ page }) => {
+  const s = fixture(), catalogDigest = 'sha256:' + 'd'.repeat(64);
+  s.preparation = { scores: surveyScores };
+  const item = (id, name, campusName, major, tier, riskBand) => ({
+    target: { university: name, major, admissionUnitId: 'UNIT_' + id.padStart(12, '0'),
+      selection: { key: 'PICK_' + id.padStart(32, '0'), recordId: 'U_' + id.padStart(16, '0'), trackId: 'TRACK_TEST_' + id,
+        admissionGroup: 'na', universityName: name, campusName, unitName: major, trackName: '수능(일반학생전형)', catalogDigest } },
+    universityKey: 'UNIV_' + id.repeat(32), tier, riskBand, convertedScore: 723, cutoffs: { pass: 705, registered70: 735 }
+  });
+  const exact = item('1', '강원대학교', '춘천캠퍼스', '식품자원경제학과', 0, 'appropriate');
+  const widened = item('2', '광운대학교', '서울', '영어영문학과', 5, 'neutral');
+  const alternative = item('3', '예시대학교', '강원', '약학과', 3, 'stable');
+  s.calculator = (type, data) => {
+    if (type === 'get_calculator_access') return calculatorAccessFixture({ source: 'manager' });
+    if (type === 'get_calculator_score_conversion') return calculatorScoreFixture(data.records);
+    if (type === 'get_calculator_catalog') return { success: true, contractVersion: 'calculator-university-index-v1', admissionYear: 2027,
+      catalogDigest, admissionGroup: data.admissionGroup, query: '', total: 0, nextCursor: null, items: [] };
+    expect(type).toBe('get_calculator_recommendations');
+    expect(data.admissionGroup).toBe('na');
+    expect(data.preferences).toEqual({ streams: ['business'], regions: ['REGION_GANGWON'], strategy: 'ambitious' });
+    const reroll = data.previousUniversities.length > 0;
+    expect(data.previousUniversities).toEqual(reroll ? [exact.universityKey] : []);
+    return { success: true, contractVersion: 'calculator-recommendations-v1', admissionYear: 2027,
+      admissionGroup: 'na', strategy: 'ambitious', scoreBasis: 'estimated', repeatedUniversities: 0,
+      ...(reroll ? { items: [], alternative } : { items: [widened, exact] }) };
+  };
+  await enter(page, 'manager', s);
+  await page.getByRole('button', { name: '답변 추천', exact: true }).click();
+  const panel = page.locator('.consulting-written-calculator');
+  await panel.getByText('합격 계산기', { exact: true }).click();
+  const preferences = panel.locator('.consulting-calculator-preferences');
+  await preferences.locator('summary').click();
+  await preferences.getByRole('checkbox', { name: '상경', exact: true }).check();
+  await preferences.getByRole('checkbox', { name: '강원', exact: true }).check();
+  await preferences.getByRole('combobox', { name: '지원 성향', exact: true }).selectOption('ambitious');
+  await panel.getByRole('tab', { name: '나군' }).click();
+  const group = panel.getByRole('tabpanel', { name: '나군' });
+  await group.getByRole('button', { name: '학과 추천', exact: true }).click();
+  const recommendations = group.getByRole('region', { name: '군별 지원 추천' });
+  await expect(recommendations.getByRole('button', { name: '강원대학교 식품자원경제학과 이 후보 담기' })).toBeVisible();
+  await expect(recommendations).not.toContainText('광운대학교');
+  await recommendations.getByRole('button', { name: '다시 추천받기' }).click();
+  await expect(recommendations).toContainText('선택한 계열·지역 조건에 맞는 추천 후보가 없습니다.');
+  await expect(recommendations.getByRole('button', { name: /이 후보 담기/ })).toHaveCount(0);
+  await expect(recommendations).not.toContainText('약학과');
+});
+
 test('상담 계산기는 저장 성적 응답을 기다리고 재시도 후 검수한 성적표를 사용한다', async ({ page }) => {
   const s = fixture();
   const verifiedScores = { ...surveyScores, records: surveyScores.records.map((row, index) => index < 4

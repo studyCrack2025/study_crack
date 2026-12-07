@@ -85,6 +85,8 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
     ...(modeled ? { modeled, modelDigest: value.modelDigest, peerEstimate: value.peerEstimate, projectedInputs: value.projectedInputs, inputBasis: body.basis }
       : { publicationDigest: value.publicationDigest }),
     ...(historicalGuideComparison ? { historicalGuideComparison } : {}),
+    ...(modeled && !historicalGuideComparison && value.projectedInputs && value.scoreEstimateBasis === 'kosok_20261129_mixed_inquiry'
+      ? { scoreEstimateBasis: value.scoreEstimateBasis } : {}),
     ...(csvCalibrated ? { csvCalibrated } : {}),
     ...(value.riskBand !== undefined ? { riskBand: value.riskBand } : {}),
     ...(estimate ? { offerEstimate: estimate } : {}),
