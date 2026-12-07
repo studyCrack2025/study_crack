@@ -519,3 +519,88 @@ OTHER DEALINGS IN THE FONT SOFTWARE.*/
 .criteria-grid a{margin-top:12px}
 .criteria-sources{margin-top:28px}
 }
+
+.admission-reviews .section-intro { margin: 0 0 24px; }
+.admission-reviews-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 16px; }
+.admission-reviews-grid .review-card { padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.admission-reviews-grid .review-badge { color: var(--accent, #244c8c); font-weight: 700; }
+.admission-reviews-grid .review-text { margin: 12px 0; line-height: 1.65; overflow-wrap: anywhere; }
+.admission-reviews-grid .review-author { color: var(--muted); font-size: 14px; }
+
+.admission-reviews-popup {
+  width: min(800px, calc(100% - 24px));
+  max-height: min(760px, 88dvh);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  color: var(--ink);
+  background: #f6f8fc;
+  box-shadow: 0 24px 90px rgba(15, 23, 42, .28);
+}
+.admission-reviews-popup[open] { display: flex; flex-direction: column; }
+.admission-reviews-popup::backdrop { background: rgba(13, 24, 46, .62); }
+.admission-reviews-popup-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: clamp(20px, 4vw, 32px);
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(120deg, #eef3fc, #fff);
+}
+.admission-reviews-popup h2 { color: var(--blue); line-height: 1.12; letter-spacing: -.045em; }
+.admission-reviews-popup h2 span { display: block; margin-bottom: 5px; color: #365b99; font-size: clamp(14px, 3.8vw, 19px); font-weight: 700; }
+.admission-reviews-popup h2 strong { display: block; font-size: clamp(28px, 7vw, 44px); font-weight: 800; }
+.admission-reviews-popup-header p { margin-top: 8px; color: var(--muted); font-size: 13px; }
+.admission-reviews-popup button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--blue);
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+.admission-reviews-popup button:hover { background: var(--wash); }
+.admission-reviews-popup :focus-visible { outline: 2px solid var(--blue); outline-offset: -3px; }
+.admission-reviews-popup .admission-reviews-grid {
+  min-height: 0;
+  padding: clamp(14px, 3vw, 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 12px;
+}
+.admission-reviews-popup .review-card {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(16px, 3vw, 22px);
+  box-shadow: 0 3px 12px rgba(19, 43, 79, .045);
+}
+.admission-reviews-popup .review-badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #edf3fc;
+  color: var(--blue);
+  font-size: 12px;
+}
+.admission-reviews-popup .review-text { font-size: 15px; line-height: 1.75; }
+.admission-reviews-popup .review-author {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+@media (max-width: 560px) {
+  .admission-reviews-popup { border-radius: 18px; }
+  .admission-reviews-popup-header { padding: 18px 16px; }
+  .admission-reviews-popup .admission-reviews-grid { grid-template-columns: minmax(0, 1fr); }
+}
