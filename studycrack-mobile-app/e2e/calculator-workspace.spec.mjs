@@ -36,7 +36,7 @@ async function setup(page, options = {}) {
       items: groupedTargets.filter(row => row.selection.admissionGroup === admissionGroup).map((row, index) => ({
         target: { ...row, university: names[index], selection: { ...row.selection, universityName: names[index] } },
         universityKey: 'UNIV_' + String(index + round * 2 + 1).repeat(32),
-        tier: index, riskBand: index ? 'appropriate' : preferences.strategy === 'safe' ? 'stable' : 'neutral',
+        tier: 0, riskBand: index ? 'appropriate' : preferences.strategy === 'safe' ? 'stable' : 'neutral',
         convertedScore: 725, cutoffs: { pass: 700, registered70: 735 },
         offerEstimate: { policy: 'consulting-offer-estimate-1.1.0', scope: 'converted_score', percent: 75, low: 72, high: 78 }
       })) } });
