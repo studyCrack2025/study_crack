@@ -218,7 +218,7 @@ async function prepare(page, { loggedIn = true } = {}) {
         f.survey.workflowState='SCHEDULING';
         data=f.availability;
       }
-      else if(type==='student_get_v2_written_booking') data={caseId:f.survey.caseId,session:null,...f.booking};
+      else if(type==='student_get_v2_written_booking') data={caseId:f.survey.caseId,session:null,serverTime:'2026-12-06T02:00:00.000Z',...f.booking};
       else if(type==='student_respond_written_reschedule'){
         f.lastResponse=input;
         const change=f.booking.change;
