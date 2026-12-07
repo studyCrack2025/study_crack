@@ -144,26 +144,27 @@ test('다른 운영진은 읽기 전용이고 영구 권한 오류는 반복 호
   expect(s.calls.some(call => call.type === 'counselor_mark_written_read')).toBe(false);
 });
 
-test('상담 계산기는 조사서 성적으로 바로 전형을 비교하고 추천 후보를 담는다', async ({ page }) => {
+test('상담 계산기는 저장 성적으로 즉시 추천하고 대학 검색과 환산 결과를 함께 제공한다', async ({ page }) => {
   const s = fixture(), catalogDigest = 'sha256:' + 'c'.repeat(64);
   s.preparation = { scores: surveyScores };
   const universityKey = 'UNIV_' + 'a'.repeat(32);
-  const target = (digit, name, major) => ({ university: name, major, admissionUnitId: 'UNIT_' + digit.repeat(12),
-    selection: { key: 'PICK_' + digit.repeat(32), recordId: 'U_' + digit.repeat(16), trackId: 'TRACK_TEST_' + digit, admissionGroup: 'da',
+  const target = (id, name, major) => ({ university: name, major, admissionUnitId: 'UNIT_' + id.padStart(12, '0'),
+    selection: { key: 'PICK_' + id.padStart(32, '0'), recordId: 'U_' + id.padStart(16, '0'), trackId: 'TRACK_TEST_' + id, admissionGroup: 'da',
       universityName: name, campusName: '서울', unitName: major, trackName: '수능(일반학생전형)', catalogDigest } });
   const economics = target('1', '서울여자대학교', '경제학과'), recommended = target('2', '예시대학교', '경영학과');
+  const units = [economics, ...Array.from({ length: 18 }, (_, index) => target(String(index + 3), economics.university, `모집단위 ${index + 1}`))];
   s.calculator = (type, data) => {
     if (type === 'get_calculator_access') return calculatorAccessFixture({ source: 'manager' });
     if (type === 'get_calculator_score_conversion') return calculatorScoreFixture(data.records);
     if (type === 'get_calculator_catalog') {
-      const { view, admissionGroup, query } = data, universities = view === 'universities';
-      return { success: true, contractVersion: universities ? 'calculator-universities-v1' : 'calculator-catalog-v1',
-        admissionYear: 2027, catalogDigest, admissionGroup, query, total: 1, nextCursor: null,
-        ...(universities ? {} : { universityKey }), items: universities
-          ? [{ universityKey, name: economics.university, campuses: ['서울'], unitCount: 1 }] : [economics] };
+      const { view, admissionGroup, query } = data, index = view === 'university_index';
+      expect(['university_index', 'units']).toContain(view);
+      const items = index ? [{ universityKey, name: economics.university, campuses: ['서울'], unitCount: units.length, aliases: ['서울여대'] }] : units;
+      return { success: true, contractVersion: index ? 'calculator-university-index-v1' : 'calculator-catalog-v1',
+        admissionYear: 2027, catalogDigest, admissionGroup, query, total: items.length, nextCursor: null, ...(index ? {} : { universityKey }), items };
     }
     if (type === 'get_calculator_recommendations') {
-      expect(data.applicantGender).toBe('female');
+      expect(data.preferences.strategy).toBe('safe');
       return { success: true, contractVersion: 'calculator-recommendations-v1', admissionYear: 2027,
         admissionGroup: data.admissionGroup, strategy: data.preferences.strategy, scoreBasis: 'estimated', repeatedUniversities: 0,
         items: [{ target: recommended, universityKey: 'UNIV_' + 'b'.repeat(32), tier: 0, riskBand: 'stable', convertedScore: 723,
@@ -197,13 +198,38 @@ test('상담 계산기는 조사서 성적으로 바로 전형을 비교하고 �
   await expect(panel.getByLabel('국어 공통 원점수')).toHaveValue('60');
   await panel.getByRole('button', { name: '성적 수정 취소' }).click();
   expect(s.calls.filter(call => call.type === 'counselor_get_written_preparation')).toHaveLength(1);
-  await panel.getByText('학과 추천 조건', { exact: true }).click();
-  await panel.getByRole('combobox', { name: '학생 성별', exact: true }).selectOption('female');
-  await panel.getByRole('combobox', { name: '지원 성향', exact: true }).selectOption('safe');
   await panel.getByRole('tab', { name: '다군' }).click();
   const group = panel.getByRole('tabpanel', { name: '다군' });
-  await group.getByRole('searchbox', { name: '대학명 검색' }).fill('서울여대');
+  await group.getByRole('button', { name: '학과 추천', exact: true }).click();
+  await expect(group.getByRole('button', { name: '예시대학교 경영학과 이 후보 담기' })).toBeVisible();
+  expect(s.calls.find(call => call.type === 'get_calculator_recommendations').data.applicantGender).toBeUndefined();
+  const preferences = panel.locator('.consulting-calculator-preferences');
+  await preferences.locator('summary').click();
+  await expect(preferences.getByRole('combobox', { name: '지원 성향' })).toHaveValue('safe');
+  await preferences.getByRole('combobox', { name: '학생 성별', exact: true }).selectOption('female');
+  await preferences.locator('summary').click();
+  const search = group.getByRole('searchbox', { name: '대학명 검색' });
+  await search.fill('찾을 수 없는 대학');
+  await expect(group.getByRole('list', { name: '대학 검색 결과' })).toHaveCount(0);
+  await search.fill('서울여대');
   await group.getByRole('button', { name: /서울여자대학교/ }).click();
+  expect(s.calls.filter(call => call.type === 'get_calculator_catalog' && call.data.admissionGroup === 'da' && call.data.view === 'university_index')).toHaveLength(1);
+  expect(s.calls.some(call => call.type === 'get_calculator_catalog' && call.data.query)).toBe(false);
+
+  const results = group.getByRole('list', { name: '학과 검색 결과' });
+  await expect(results.getByRole('listitem')).toHaveCount(19);
+  for (const width of [390, 1200]) {
+    await page.setViewportSize({ width, height: 844 });
+    const layout = await results.evaluate(list => {
+      const name = list.firstElementChild.querySelector('div').getBoundingClientRect();
+      const button = list.firstElementChild.querySelector('button').getBoundingClientRect();
+      list.scrollTop = list.scrollHeight;
+      return { aligned: button.left >= name.right && button.top < name.bottom && name.top < button.bottom,
+        scrolls: list.scrollTop > 0 && list.scrollHeight > list.clientHeight };
+    });
+    expect(layout).toEqual({ aligned: true, scrolls: true });
+    await fits(page);
+  }
   await group.getByRole('button', { name: /서울여자대학교 경제학과.*후보에 추가/ }).click();
   const comparison = group.getByRole('region', { name: '자료 기준별 참고 비교' });
   for (const score of ['720.36점', '700.00점', '715.00점', '+20.36점', '+5.36점']) {
@@ -224,7 +250,10 @@ test('상담 계산기는 저장 성적 응답을 기다리고 재시도 후 검
   s.preparation = { scores: surveyScores, verifiedScores };
   s.deferPreparation = true;
   s.failPreparation = true;
-  s.calculator = type => {
+  s.calculator = (type, data) => {
+    if (type === 'get_calculator_catalog' && data.view === 'university_index') return { success: true,
+      contractVersion: 'calculator-university-index-v1', admissionYear: 2027, catalogDigest: 'sha256:' + 'a'.repeat(64),
+      admissionGroup: data.admissionGroup, query: '', total: 0, nextCursor: null, items: [] };
     expect(type).toBe('get_calculator_access');
     return calculatorAccessFixture({ source: 'manager' });
   };

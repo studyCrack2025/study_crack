@@ -81,12 +81,34 @@ export function gitChangedFiles(base, head, cwd = process.cwd()) {
   }).split('\0').filter(Boolean);
 }
 
+export function devPreflightBase(head, cwd = process.cwd()) {
+  assert.match(head, /^[a-f0-9]{40}$/);
+  const options = { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] };
+  const devHead = execFileSync('git', ['rev-parse', '--verify', 'refs/remotes/origin/dev^{commit}'], options).trim();
+  const missingCommits = Number(execFileSync('git', ['rev-list', '--count', `${head}..${devHead}`], options).trim());
+  return { devHead, missingCommits };
+}
+
 async function main() {
+  const branch = process.env.RELEASE_BRANCH || process.env.GITHUB_BASE_REF || process.env.GITHUB_REF_NAME;
+  const head = process.env.GITHUB_SHA;
+  const preflight = process.env.VERIFICATION_PREFLIGHT === 'true';
+  if (preflight && branch === 'dev') {
+    let base;
+    try { base = devPreflightBase(head); } catch { /* A missing DEV ref leaves the required checks in place. */ }
+    const status = base ? `DEV ${base.devHead.slice(0, 8)} · commits missing from the checked-out branch: ${base.missingCommits}`
+      : 'The DEV branch tip is unavailable in this checkout.';
+    await appendFile(process.env.GITHUB_STEP_SUMMARY, `### DEV base for preflight
+${status}
+
+`);
+    if (base?.missingCommits) console.log(`::warning title=Preflight branch is behind DEV::${status}. Sync the working branch with DEV to include its fixes.`);
+  }
   const scope = await resolveVerificationScope({
     repository: process.env.GITHUB_REPOSITORY,
-    branch: process.env.RELEASE_BRANCH || process.env.GITHUB_BASE_REF || process.env.GITHUB_REF_NAME,
-    head: process.env.GITHUB_SHA,
-    preflight: process.env.VERIFICATION_PREFLIGHT === 'true'
+    branch,
+    head,
+    preflight
   }, {
     changedFiles: gitChangedFiles,
     getJson: async endpoint => {

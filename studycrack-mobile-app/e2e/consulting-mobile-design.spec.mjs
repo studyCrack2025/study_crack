@@ -1390,6 +1390,7 @@ test('복수 변경 제안은 학생이 고른 두 번째 시간으로 확정한
 });
 
 test('운영팀 제안에 답하는 중에도 학생이 다른 가능 시간을 재제안한다', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2035-01-01T00:00:00.000Z'));
   const fixture = await prepare(page);
   fixture.booking = {
     canRequestChange: true, changeRevision: 3,
@@ -1400,7 +1401,9 @@ test('운영팀 제안에 답하는 중에도 학생이 다른 가능 시간을 
   };
   await page.setViewportSize({ width: 320, height: 900 });
   await page.goto('/2027-jungsi-consulting/schedule');
-  await page.getByRole('button', { name: '다른 시간 제안하기' }).click();
+  const propose = page.getByRole('button', { name: '다른 시간 제안하기' });
+  await expect(propose).toBeEnabled();
+  await propose.click();
   await page.getByRole('button', { name: /12월 20일.*개 선택/ }).click();
   await page.getByRole('button', { name: '10:30' }).last().click();
   await page.getByRole('button', { name: '변경 요청 보내기' }).click();
