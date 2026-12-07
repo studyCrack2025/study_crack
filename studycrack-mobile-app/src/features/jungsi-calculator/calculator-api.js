@@ -80,13 +80,15 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
     || value.peerEstimate || value.projectedInputs)) return null;
   const csvCalibrated = modeled && !historicalGuideComparison && value.csvCalibrated === true;
   const estimate = historicalGuideComparison ? null : safeOfferEstimate(value.offerEstimate, value.scoreScope);
+  const mixedInquiry = modeled && !historicalGuideComparison && value.projectedInputs
+    && target.selection.universityName === '명지대학교' && (value.scoreEstimateBasis === 'preliminary_mixed_inquiry'
+      || typeof value.scoreEstimateBasis === 'string' && /^[a-z]{1,16}_20261129_mixed_inquiry$/.test(value.scoreEstimateBasis));
   return { status, convertedScore: value.convertedScore,
     cutoffs: { pass: value.cutoffs.pass, registered70: value.cutoffs.registered70 }, sourceYear: value.sourceYear, targetYear: value.targetYear,
     ...(modeled ? { modeled, modelDigest: value.modelDigest, peerEstimate: value.peerEstimate, projectedInputs: value.projectedInputs, inputBasis: body.basis }
       : { publicationDigest: value.publicationDigest }),
     ...(historicalGuideComparison ? { historicalGuideComparison } : {}),
-    ...(modeled && !historicalGuideComparison && value.projectedInputs && value.scoreEstimateBasis === 'kosok_20261129_mixed_inquiry'
-      ? { scoreEstimateBasis: value.scoreEstimateBasis } : {}),
+    ...(mixedInquiry ? { scoreEstimateBasis: 'preliminary_mixed_inquiry' } : {}),
     ...(csvCalibrated ? { csvCalibrated } : {}),
     ...(value.riskBand !== undefined ? { riskBand: value.riskBand } : {}),
     ...(estimate ? { offerEstimate: estimate } : {}),

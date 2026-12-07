@@ -38,15 +38,15 @@ export function calculatorOfferLine(possibility) {
   };
 }
 
-export const EXTERNAL_CUTOFF_LABEL = '외부 CSV 추정 합격 컷';
+export const EXTERNAL_CUTOFF_LABEL = '외부 추정 합격 컷';
 const cutoffGroups = { ga: '가군', na: '나군', da: '다군' };
 
 export function externalCutoffNote(cutoff) {
   const source = cutoff.match === 'shared_unit' ? '세부 종목은 같은 학과의 외부 합산 추정치를 참고합니다.'
-    : cutoff.match === 'different_group' ? `외부 CSV의 ${cutoffGroups[cutoff.sourceGroup]} 점수입니다. 현재 모집군에서는 참고용으로 표시합니다.`
-    : cutoff.scale === 'source' ? '외부 CSV의 원래 점수입니다. 내 점수와 비교하려면 환산 기준 확인이 필요합니다.'
-    : cutoff.pass === cutoff.sourcePass ? '외부 CSV에서 추정한 합격 컷입니다.'
-    : `외부 CSV ${formatCalculatorScore(cutoff.sourcePass)}점을 계산기 척도로 환산한 추정 컷입니다.`;
+    : cutoff.match === 'different_group' ? `외부 자료의 ${cutoffGroups[cutoff.sourceGroup]} 점수입니다. 현재 모집군에서는 참고용으로 표시합니다.`
+    : cutoff.scale === 'source' ? '외부 자료의 점수 척도입니다. 내 점수와 비교하려면 환산 기준 확인이 필요합니다.'
+    : cutoff.pass === cutoff.sourcePass ? '같은 전형의 외부 추정치입니다.'
+    : `외부 추정치 ${formatCalculatorScore(cutoff.sourcePass)}점을 계산기 척도로 환산했습니다.`;
   if (cutoff.reference70?.basis === 'historical') return `${source} ${HISTORICAL_CUTOFF_NOTE}`;
   return cutoff.reference70?.basis === 'peer_estimate' ? source + ' 같은 대학의 유사 전형 컷 간격을 반영해 70% 컷을 추정했습니다.' : source;
 }
@@ -88,7 +88,7 @@ export function referenceCaution(reference) {
 export const HISTORICAL_CUTOFF_NOTE = '과거 입결은 해당 학년도 반영 기준으로 대학이 공개한 점수입니다.';
 export const OFFER_ESTIMATE_NOTE = '환산점수, 예상 컷, 확인된 모집인원과 입결을 반영한 추정치입니다.';
 export function previewScoreLabel(cutoff) {
-  if (cutoff.scoreEstimateBasis === 'kosok_20261129_mixed_inquiry') return '고속 가채점 기준 예상 환산점수';
+  if (cutoff.scoreEstimateBasis === 'preliminary_mixed_inquiry') return '혼합탐구 예상 환산점수';
   if (cutoff.scoreScope === 'csat_component') return cutoff.inputBasis === 'official' ? '수능 반영점수' : '가채점 수능 반영점수';
   return cutoff.inputBasis === 'official' ? '예상 환산점수' : '가채점 환산점수';
 }
@@ -96,9 +96,9 @@ export function previewScoreNote(cutoff) {
   if (cutoff.historicalGuideComparison) return '같은 전형의 과거 최종등록 자료로 비교합니다. 합격 참고선은 과거 등록성적에 근거한 값입니다.';
   if (!cutoff.modeled) return '가채점 성적을 반영한 예상 환산점수입니다.';
   const source = cutoff.peerEstimate ? '과거 입결과 유사 모집단위로 추정한 컷입니다.' : '과거 입결로 추정한 2027학년도 컷입니다.';
-  const calibration = cutoff.csvCalibrated ? ' 외부 CSV 예상 컷을 기준으로 두 컷을 같은 폭으로 보정했습니다.' : '';
-  const projection = cutoff.scoreEstimateBasis === 'kosok_20261129_mixed_inquiry'
-    ? ' 11월 29일 고속 가채점 기준으로 과탐에 10%를 더한 뒤 높은 탐구 1과목을 반영했습니다. 명지대의 혼합탐구 적용 순서는 확인 중입니다.'
+  const calibration = cutoff.csvCalibrated ? ' 합격 컷 보정에는 외부 추정치를 사용했습니다.' : '';
+  const projection = cutoff.scoreEstimateBasis === 'preliminary_mixed_inquiry'
+    ? ' 과탐에 10%를 더한 뒤 높은 탐구 1과목을 반영했습니다. 명지대의 혼합탐구 적용 순서는 확인 중입니다.'
     : cutoff.projectedInputs ? ' 올해 환산에 필요한 일부 값도 추정치를 사용했습니다.' : '';
   return source + calibration + projection;
 }
