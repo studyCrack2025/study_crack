@@ -117,6 +117,8 @@ test('분석의 상품 홍보는 기능 보기 버튼만 남기고 결제로 연
 test('웹 결제 카드와 구형 이체 화면도 현재 총액을 표시한다', async ({ page }) => {
   await installAuthenticatedSession(page);
   await installApiMock(page, { tier: 'basic' });
+  await page.route('https://pay.nicepay.co.kr/v1/js/**', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+  await page.route('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/**', route => route.abort());
   await page.goto('/payment.html');
   for (const [tier, total, weekly] of [['standard', '49,000', '12,250'], ['pro', '149,000', '37,250']]) {
     const card = page.locator(`.price-row[data-tier="${tier}"]`);
