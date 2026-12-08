@@ -10,7 +10,8 @@ export function calculatorComparisonScores(body, scores) {
   const execution = published ? body.publishedScoreExecution : body.execution;
   if (execution === undefined) return scores;
   const conversion = execution?.scoreConversion;
-  if (execution?.contractVersion !== 'calculator-execution-v1' || execution.mode !== (published ? 'published' : 'development_preview')
+  if (execution?.contractVersion !== 'calculator-execution-v1'
+    || !(published ? execution.mode === 'published' : ['development_preview', 'published_estimate'].includes(execution.mode))
     || published && scores.basis !== 'raw'
     || execution.inputBasis !== scores.basis || execution.inputScoreDigest !== body.scoreDigest || !conversion
     || !calculatorReasonCodes(conversion.reasonCodes)) return null;

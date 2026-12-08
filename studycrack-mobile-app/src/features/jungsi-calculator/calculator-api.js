@@ -63,7 +63,7 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
     || !Number.isFinite(value.convertedScore) || value.convertedScore < 0 || !validCutoffs(value.cutoffs)
     || value.scoreScope !== undefined && value.scoreScope !== 'csat_component') return null;
   const modeled = value.model === '2027-cohort-cut-estimate-v1';
-  if (modeled ? body.execution?.mode !== 'development_preview' || !digest(value.modelDigest)
+  if (modeled ? !['development_preview', 'published_estimate'].includes(body.execution?.mode) || !digest(value.modelDigest)
     || value.calculatorCatalogDigest !== target.selection.catalogDigest || value.selectionKey !== target.selection.key
     || value.admissionUnitId !== target.admissionUnitId || value.targetYear !== 2027
     || !Number.isInteger(value.sourceYear) || value.sourceYear < 2000 || value.sourceYear >= 2027
@@ -187,15 +187,18 @@ export async function requestCalculatorAccess({ apiFetch, analysisApiUrl, signal
   const access = { allowed: value.access.allowed && value.access.source !== 'membership', source: value.access.source === 'membership' ? 'none' : value.access.source };
   const entitlement = value.entitlement ?? null;
   const mode = value.service.calculationMode ?? 'closed', enabled = value.service.calculationEnabled ?? false;
+  const { openingAt, serverTime } = value.service;
   if (entitlement !== null && (!access.allowed || access.source !== 'purchase' || !/^APP_[0-9a-f-]{36}$/i.test(entitlement.applicationId || '')
     || typeof entitlement.accessEndsAt !== 'string' || !Number.isFinite(Date.parse(entitlement.accessEndsAt)))
     || access.source === 'purchase' && entitlement === null
-    || !['development_preview', 'published', 'closed'].includes(mode) || typeof enabled !== 'boolean'
+    || !['development_preview', 'published', 'published_estimate', 'closed'].includes(mode) || typeof enabled !== 'boolean'
     || enabled !== (mode !== 'closed') || enabled && !access.allowed
     || access.allowed && (value.service.calculationEnabled === undefined || value.service.calculationMode === undefined)
-    || value.service.earlyAccess === true && mode !== 'development_preview') return apiInvalidResponse(response, '이용권 정보를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.');
+    || value.service.earlyAccess === true && mode !== 'development_preview'
+    || (openingAt !== undefined || serverTime !== undefined) && ![openingAt, serverTime].every(at => typeof at === 'string' && Number.isFinite(Date.parse(at)))) return apiInvalidResponse(response, '이용권 정보를 확인하지 못했습니다. 다시 시도해주세요.');
   return { ...response, data: { access, entitlement: entitlement ? { applicationId: entitlement.applicationId, accessEndsAt: entitlement.accessEndsAt } : null,
     service: { state: value.service.state, purchaseAvailable: false, ...(value.service.workspaceVersion === undefined ? {} : { workspaceVersion: value.service.workspaceVersion }),
       ...(value.service.selectionVersion === undefined ? {} : { selectionVersion: value.service.selectionVersion }),
-      ...(value.service.recommendationVersion === 1 ? { recommendationVersion: 1 } : {}), earlyAccess: value.service.earlyAccess === true, calculationEnabled: enabled, calculationMode: mode } } };
+      ...(value.service.recommendationVersion === 1 ? { recommendationVersion: 1 } : {}), ...(openingAt ? { openingAt, serverTime } : {}),
+      earlyAccess: value.service.earlyAccess === true, calculationEnabled: enabled, calculationMode: mode } } };
 }
