@@ -8,7 +8,7 @@ import './calculator-portfolio.css';
 
 function PortfolioCandidate({ card }) {
   const scoreNote = card.score?.scope === 'csat_component' ? '수능 반영분'
-    : card.score?.label === '기존 산식 환산점수' ? card.score.label : null;
+    : card.score?.label === '참고 환산점수' ? card.score.label : null;
   return <article className="jcalc-portfolio-card" aria-label={`${card.label} 지원 후보`}>
     <div className="jcalc-portfolio-row">
       <div className="jcalc-portfolio-candidate"><h3>{card.label}</h3>{card.identity ? <div><strong>{card.identity.unit}</strong><small>{card.identity.university} · {card.identity.campus} · {card.identity.track}</small></div> : <p>미선택</p>}</div>
@@ -19,7 +19,6 @@ function PortfolioCandidate({ card }) {
     {card.identity && <details className="jcalc-portfolio-details"><summary>상세 보기</summary>
       {card.score?.maximum && <CalculatorNote>{card.score.maximum}</CalculatorNote>}
       {card.reference?.lines.length > 1 && <dl>{card.reference.lines.slice(1).map(line => <div key={line.label}><dt>{line.label}</dt><dd>{line.value}</dd></div>)}</dl>}
-      {card.reference?.note && <CalculatorNote>{card.reference.note}</CalculatorNote>}
       {card.notes.map(note => <CalculatorNote key={note}>{note}</CalculatorNote>)}
     </details>}
   </article>;

@@ -2,7 +2,7 @@ import { SUBJECTS } from './calculator-model.js';
 import { calculatorComparisonScores } from './calculator-execution.js';
 import { calculatorIndicator, calculatorSelectionNotice } from './calculator-indicators.js';
 import { CALCULATOR_GROUPS, validRepresentatives } from './calculator-plan-model.js';
-import { CALCULATOR_STAGE_NOTE, calculatorCutoffLines, calculatorTrackLabel, externalCutoffNote, formatCalculatorScore as format, HISTORICAL_CUTOFF_NOTE, OFFER_ESTIMATE_NOTE, previewScoreLabel, previewScoreNote, referenceCaution, referenceScoreLabel } from './calculator-display.js';
+import { CALCULATOR_STAGE_NOTE, calculatorCutoffLines, calculatorTrackLabel, formatCalculatorScore as format, previewScoreLabel, previewScoreNote, referenceScoreLabel } from './calculator-display.js';
 
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 
@@ -21,15 +21,14 @@ function representativeCard(group, label, target, result) {
   const preview = result.previewCutoff;
   const formal = !preview && result.status === 'available' && finite(result.convertedScore), reference = result.referenceComparison;
   const notice = calculatorSelectionNotice(result);
-  const hasReference = finite(reference?.convertedScore), publishedIndex = formal && result.possibility?.status === 'available';
+  const hasReference = finite(reference?.convertedScore);
   const scoreScope = formal ? result.scoreScope : preview ? preview.scoreScope : reference?.scoreScope;
 
   const score = formal || preview || hasReference ? {
     label: formal ? previewScoreLabel({ inputBasis: 'official', scoreScope }) : preview ? previewScoreLabel(preview) : referenceScoreLabel(reference),
     value: `${format(formal ? result.convertedScore : preview ? preview.convertedScore : reference.convertedScore)}점`,
     ...(scoreScope === 'csat_component' ? { scope: scoreScope } : {}),
-    maximum: formal ? (finite(result.maximumScore) ? `기준 만점 ${format(result.maximumScore)}점 · 가산점에 따라 초과할 수 있습니다.` : '별도 기준 만점이 없는 점수입니다.')
-      : !preview && reference.legacyScore ? referenceCaution(reference) : null
+    maximum: formal ? (finite(result.maximumScore) ? `기준 만점 ${format(result.maximumScore)}점 · 가산점에 따라 초과할 수 있습니다.` : '별도 기준 만점이 없는 점수입니다.') : null
   } : null;
   const notes = [];
   if (notice) notes.push(notice.note);
@@ -37,18 +36,16 @@ function representativeCard(group, label, target, result) {
   else if (result.status === 'ineligible') notes.push('현재 응시 과목이나 지원 조건을 확인해야 합니다.');
   else if (!score) notes.push('계산에 필요한 자료를 확인 중입니다. 지원 단계는 판단 대기입니다.');
   if (scoreScope === 'csat_component') notes.push('수능 반영점수입니다. 학생부·면접·실기와 최종 소수점 처리는 별도 확인이 필요합니다.');
-  if (publishedIndex) notes.push(`${result.possibility.sourceYear}학년도 입결 · ${result.possibility.targetYear}학년도 반영 기준의 지수입니다.`);
-  if (preview) notes.push(previewScoreNote(preview));
+  const scoreNote = preview && previewScoreNote(preview);
+  if (scoreNote) notes.push(scoreNote);
   const cutoff = formal ? result.possibility : preview;
-  if (cutoff?.offerEstimate) notes.push(OFFER_ESTIMATE_NOTE);
   const { externalCutoff } = result;
   const lines = calculatorCutoffLines(reference, cutoff, { externalCutoff });
-  if (externalCutoff) notes.push(externalCutoffNote(externalCutoff));
-  if (formal && hasReference) lines.push({ label: '별도 산식 환산점수', value: `${format(reference.convertedScore)}점` });
+  if (formal && hasReference) lines.push({ label: '참고 환산점수', value: `${format(reference.convertedScore)}점` });
   return { group, label, status: score || notice || externalCutoff ? 'ready' : 'held', identity: { university: target.selection.universityName, campus: result.selectionCampusName ?? target.selection.campusName, unit: target.selection.unitName, track: calculatorTrackLabel(target.selection.trackName) }, score, cutoff: notice && !externalCutoff ? null : lines[0].value,
-    ...(externalCutoff ? { cutoffLabel: lines[0].label } : {}),
+    ...(lines[0].label !== '예상 합격 컷' ? { cutoffLabel: lines[0].label } : {}),
     indicator: { ...calculatorIndicator(result), points: null, caption: notice ? '전형 확인' : '지원 단계' },
-    reference: (score && !notice || externalCutoff?.reference70) ? { label: '입결 기준', lines, note: reference?.historical70 ? HISTORICAL_CUTOFF_NOTE : null } : null, notes };
+    reference: (score && !notice || externalCutoff?.reference70) ? { lines } : null, notes };
 }
 
 function portfolioSummary(profile, plan, compared, cards) {

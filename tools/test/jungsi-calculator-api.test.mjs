@@ -50,14 +50,14 @@ function modeledCutoffFixture(university = targets[0].university) {
   return { body, target };
 }
 
-test('CSV-calibrated cutoffs preserve the third decimal place and identify their source', async () => {
+test('cutoffs preserve the third decimal place without a source note', async () => {
   const { body, target } = modeledCutoffFixture();
   const result = await run(body, { targets: [target] });
   assert.equal(result.ok, true);
   const { previewCutoff } = result.data.results[0];
   assert.equal(previewCutoff.convertedScore, 743.1256);
   assert.deepEqual(calculatorCutoffLines(null, previewCutoff).map(line => line.value), ['740.255점', '742.205점']);
-  assert.match(previewScoreNote(previewCutoff), /합격 컷 보정에는 외부 추정치/);
+  assert.equal(previewScoreNote(previewCutoff), null);
 
   Object.assign(body.results[0].previewCutoff, { scoreScope: 'csat_component',
     offerEstimate: { policy: 'consulting-offer-estimate-1.1.0', scope: 'csat_component', percent: 75, low: 72, high: 78 } });
@@ -78,7 +78,7 @@ test('mixed inquiry estimates keep their warning across the change in response f
     Object.assign(body.results[0].previewCutoff, { projectedInputs: true, scoreEstimateBasis: basis });
     const { previewCutoff } = (await run(body, { targets: [target] })).data.results[0];
     assert.equal(previewCutoff.scoreEstimateBasis, expected ? 'preliminary_mixed_inquiry' : undefined);
-    assert.equal(previewScoreNote(previewCutoff).includes('혼합탐구 적용 순서는 확인 중'), expected);
+    assert.equal(previewScoreNote(previewCutoff).includes('혼합탐구 환산점수는 확정 결과와 다를 수 있습니다.'), expected);
   }
 });
 

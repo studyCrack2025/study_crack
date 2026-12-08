@@ -50,10 +50,10 @@ export function layoutCalculatorPortfolio(model, context) {
     }
     let scoreEnd = text(card.score?.value ?? '—', contentY, { ...score, size: 27, weight: 800, color: 'navy' });
     const scoreNote = card.score?.scope === 'csat_component' ? '수능 반영분'
-      : card.score?.label === '기존 산식 환산점수' ? '기존 산식' : null;
+      : card.score?.label === '참고 환산점수' ? '참고' : null;
     if (scoreNote) scoreEnd = text(scoreNote, scoreEnd + 4, { ...score, size: 19 });
     let cutoffEnd = text(card.cutoff ?? '—', contentY, { ...cutoff, size: 27, weight: 700, color: 'ink' });
-    if (card.cutoffLabel) cutoffEnd = text('외부 추정', cutoffEnd + 4, { ...cutoff, size: 19 });
+    if (card.cutoffLabel) cutoffEnd = text(card.cutoffLabel, cutoffEnd + 4, { ...cutoff, size: 19 });
     const band = card.indicator?.band;
     const stageEnd = text(card.indicator?.label ?? '—', contentY, { ...stage, size: 24, weight: 800,
       color: CALCULATOR_RISK_BANDS.some(([key]) => key === band) ? band : 'muted' });

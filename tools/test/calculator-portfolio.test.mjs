@@ -18,7 +18,7 @@ test('a saved partial portfolio truncates display only and preserves source prec
   assert.equal(model.cards[0].identity.unit, target.selection.unitName); assert.equal(model.cards[0].score.value, '730.12점');
   assert.equal(model.cards[0].indicator.band, null); assert.equal(model.cards[0].indicator.points, null); assert.equal(value.conversion.results[0].referenceComparison.convertedScore, 730.1234567);
   assert.deepEqual(model.cards.slice(1).map(row => row.status), ['empty', 'empty']);
-  assert.equal(model.cards[0].score.label, '기존 산식 환산점수'); assert.deepEqual(model.cards[0].reference.lines, [{ label: '예상 합격 컷', value: '산출 보류' }]);
+  assert.equal(model.cards[0].score.label, '참고 환산점수'); assert.deepEqual(model.cards[0].reference.lines, [{ label: '예상 합격 컷', value: '산출 보류' }]);
   assert.equal(model.basisLabel, '성적표 기준'); assert.equal(model.cards[0].cutoff, '산출 보류'); assert.equal(model.cards[0].probability, undefined);
 });
 
