@@ -23,7 +23,7 @@ export default function CalculatorScoreForm({ scores, errors, changed, confirmed
   return <section className="jcalc-panel" aria-labelledby="jcalc-score-title">
     <div className="jcalc-section-head"><div>{!compact && <p className="jcalc-eyebrow">01 · 내 성적</p>}<h2 id="jcalc-score-title">{scores.basis === 'raw' ? '2027학년도 수능 가채점 성적' : compact ? '2027학년도 수능 성적표' : '이전에 저장한 성적표 성적'}</h2></div>{!compact && <span className="jcalc-badge">{scores.basis === 'raw' ? '예상 성적' : '기존 입력'}</span>}</div>
     <form noValidate onSubmit={event => { event.preventDefault(); onConfirm(); }}>
-      {(!compact || scores.basis === 'raw') && <CalculatorNote>{scores.basis === 'official' ? '이전에 입력한 성적을 유지하고 있습니다. 가채점 성적으로 새로 입력하려면 아래 버튼을 눌러주세요.' : '국어·수학은 공통과 선택 원점수를 나누어 입력해주세요. 표준점수·백분위·등급은 2027학년도 수능 추정표를 기준으로 자동 계산됩니다.'}</CalculatorNote>}
+      {(!compact || scores.basis === 'raw') && <CalculatorNote>{scores.basis === 'official' ? '이전에 입력한 성적을 유지하고 있습니다. 가채점 성적으로 새로 입력하려면 아래 버튼을 눌러주세요.' : '국어·수학은 공통과 선택 원점수를 나누어 입력해주세요.'}</CalculatorNote>}
       {scores.basis === 'official' && !compact && <CalculatorButton onClick={() => { if (globalThis.confirm('현재 성적 입력을 비우고 가채점 원점수를 입력할까요? 지원 후보는 유지됩니다.')) onChange(emptyScores()); }}>가채점 성적으로 새로 입력</CalculatorButton>}
       {errors.basis && <p className="jcalc-error" role="alert">{errors.basis}</p>}
       <div className="jcalc-subjects">{SUBJECTS.map(([key, title, options, limits]) => <fieldset key={key} className="jcalc-subject"><legend>{title}</legend>
@@ -35,7 +35,7 @@ export default function CalculatorScoreForm({ scores, errors, changed, confirmed
         </> : field(key, title, 'raw', '원점수', 50)}</div>
         {scores.basis === 'raw' && <div className="jcalc-estimate" aria-label={`${title} 예상 성적`} aria-live="polite">
           {limits && <p className="jcalc-raw-total">원점수 합계 <strong>{/^\d+$/.test(String(scores.exam[key].common)) && /^\d+$/.test(String(scores.exam[key].elective)) ? Number(scores.exam[key].common) + Number(scores.exam[key].elective) : '—'}</strong> / 100</p>}
-          {conversion?.results[key]?.status === 'converted' ? <><dl className="jcalc-estimate-metrics">{[['standardScore', '예상 표준점수'], ['percentile', '예상 백분위'], ['grade', '예상 등급']].map(([metric, label]) => <div key={metric}><dt>{label}</dt><dd>{conversion.results[key].metrics[metric]}{metric === 'grade' && '등급'}</dd></div>)}</dl><p className="jcalc-estimate-note">{conversion.results[key].scoreboard.estimated ? '2027학년도 수능 추정치' : '2027학년도 수능 변환표 기준'}</p></>
+          {conversion?.results[key]?.status === 'converted' ? <dl className="jcalc-estimate-metrics">{[['standardScore', '예상 표준점수'], ['percentile', '예상 백분위'], ['grade', '예상 등급']].map(([metric, label]) => <div key={metric}><dt>{label}</dt><dd>{conversion.results[key].metrics[metric]}{metric === 'grade' && '등급'}</dd></div>)}</dl>
             : <p className="jcalc-estimate-note">{conversion?.results[key]?.status === 'loading' ? '예상 성적 계산 중…' : ['error', 'unavailable'].includes(conversion?.results[key]?.status) ? '예상 성적을 확인하지 못했습니다.' : '과목과 원점수를 입력하면 예상 성적이 표시됩니다.'}
               {['error', 'unavailable'].includes(conversion?.results[key]?.status) && <CalculatorButton text onClick={conversion.retry}>다시 계산</CalculatorButton>}</p>}
         </div>}

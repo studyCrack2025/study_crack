@@ -1,6 +1,7 @@
 import React from 'react';
 import { getMobileApiBinding } from '../../shared/browser/mobile-runtime.js';
 import { requestCalculatorAccess } from './calculator-api.js';
+import { CALCULATOR_OPENING_AT } from './calculator-opening.js';
 
 export function calculatorAccessAfterRefresh(previous, result) {
   if (result.ok) return { status: 'ready', data: result.data, error: '' };
@@ -28,6 +29,14 @@ export default function useCalculatorAccess() {
     globalThis.addEventListener('focus', focus);
     return () => { sequence.current += 1; pending.current?.abort(); pending.current = null; globalThis.removeEventListener('focus', focus); };
   }, [refresh]);
+  React.useEffect(() => {
+    const service = resource.data?.service;
+    if (resource.status !== 'ready' || !resource.data?.access.allowed || service.calculationEnabled) return;
+    const now = service.serverTime ? Date.parse(service.serverTime) : Date.now();
+    const untilOpening = Date.parse(service.openingAt ?? CALCULATOR_OPENING_AT) - now;
+    const timer = globalThis.setTimeout(refresh, untilOpening > 0 ? Math.min(untilOpening, 2_147_483_647) : 30_000);
+    return () => globalThis.clearTimeout(timer);
+  }, [resource, refresh]);
   const deny = React.useCallback(() => {
     sequence.current += 1;
     pending.current?.abort();

@@ -45,6 +45,7 @@ async function setup(page, { signedIn = true, fresh = false } = {}) {
         if (control.accessMode === 'error') return await route.fulfill({ status: 503, json: { code: 'CALCULATOR_ACCESS_UNAVAILABLE' } });
         const fixture = calculatorAccessFixture({ allowed: control.accessAllowed, source: control.accessSource, mode: control.calculationMode ?? 'development_preview', calculationEnabled: control.calculationEnabled ?? control.earlyAccess ?? true, earlyAccess: control.earlyAccess });
         fixture.service.purchaseAvailable = control.accessMode === 'invalid';
+        if (control.openingSchedule) Object.assign(fixture.service, control.openingSchedule);
         return await route.fulfill({ json: fixture });
       } catch (_) { return; }
     }
@@ -128,9 +129,10 @@ test('미검수 범위는 보류하고 공표 70% 컷과 해당 학년도를 구
   await expect(section).toContainText('2026학년도 최종등록자 70% 컷'); await expect(section).toContainText('260.2점');
   await expect(section).not.toContainText('239.00~241.00점'); await expect(section).not.toContainText('259.00~261.00점');
   await expect(section.locator('details')).not.toHaveAttribute('open'); await showCautions(section);
-  await expect(section.getByText(/지원 단계는 실제 합격 확률이 아닙니다/)).toBeVisible(); await fits(page);
+  await expect(section.getByText(/지원 단계는 실제 합격 확률이 아닙니다/)).toBeVisible();
+  await expect(section).not.toContainText(/자료 출처|SOURCE_BROWSER_TEST/); await fits(page);
   await page.screenshot({ path: testInfo.outputPath('reviewed-reference.png'), fullPage: true });
-  control.referenceMode = 'prior'; await query.click(); await expect(section).toContainText('기존 산식 환산점수'); await expect(section).toContainText('산출 보류'); await expect(section).not.toContainText('최종등록자 70% 컷');
+  control.referenceMode = 'prior'; await query.click(); await expect(section).toContainText('참고 환산점수'); await expect(section).toContainText('산출 보류'); await expect(section).not.toContainText('최종등록자 70% 컷');
   control.referenceMode = 'supplement'; await query.click(); await expect(section).toContainText('2025학년도 최종등록자 70% 컷');
   control.referenceMode = 'single70'; await query.click(); await expect(section.getByRole('definition').first()).toHaveText('산출 보류'); await expect(section).toContainText('260점'); await expect(section.getByRole('status')).toHaveCount(0);
   control.referenceMode = 'corrupt'; await query.click(); await expect(section).toContainText('비교 보류'); await expect(section).not.toContainText('250.00점');
@@ -365,7 +367,7 @@ test('DEV 원점수는 추정 변환 기준과 실제 반환 점수를 표시하
   await page.getByRole('button', { name: '입력 성적 확인', exact: true }).click(); await selectGlobal(page);
   await page.getByRole('searchbox', { name: '학과명 검색', exact: true }).fill('컴퓨터'); await page.getByRole('button', { name: '컴퓨터공학부 후보에 추가', exact: true }).click();
   await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();
-  await expect(page.getByText('2027학년도 수능 추정표로 원점수를 변환해 계산했습니다.', { exact: false })).toBeVisible();
+  await expect(page.getByText('가채점 결과는 확정 성적과 다를 수 있습니다.', { exact: false })).toBeVisible();
   await expect(page.getByRole('region', { name: '자료 기준별 참고 비교' })).toContainText('710.25점');
   const first = control.calls.find(call => call.type === 'get_calculator_conversion');
   expect(first.data.scores.basis).toBe('raw'); expect(first.data.scores.exam.kor).toEqual({ opt: '언어와매체', common: 60, elective: 20, raw: 80 });
@@ -375,14 +377,15 @@ test('DEV 원점수는 추정 변환 기준과 실제 반환 점수를 표시하
   await expect(page.getByRole('region', { name: '자료 기준별 참고 비교' })).toContainText('709.25점');
 });
 
-test('환산 결과는 실제 점수·기준 만점·캠퍼스·전형·군·버전을 표시하고 수정·새로고침 후 재조회한다', async ({ page }) => {
+test('환산 결과는 실제 점수·기준 만점·캠퍼스·전형·군을 표시하고 자료 식별자를 숨기며 수정·새로고침 후 재조회한다', async ({ page }) => {
   const control = await setup(page); await page.goto(path); await prepareConversion(page);
   await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();
   await expect(page.locator('.jcalc-score > strong')).toHaveText('743.12점');
   await expect(page.getByText(/기준 만점 1,000.00점/)).toBeVisible();
   await expect(page.locator('.jcalc-result-context')).toContainText('수능 일반전형 · 나군');
-  await page.getByText('적용한 자료 버전', { exact: true }).click();
-  await expect(page.getByText(/ADMISSION_RELEASE_2027_BROWSER_TEST/)).toBeVisible();
+  await showCautions(page);
+  await expect(page.getByText('적용한 자료 버전', { exact: true })).toHaveCount(0);
+  await expect(page.locator('.jcalc-summary')).not.toContainText(/ADMISSION_RELEASE_2027_BROWSER_TEST|CUT_RELEASE_|자료 출처/);
   await page.getByRole('textbox', { name: '국어 표준점수', exact: true }).fill('129');
   await expect(page.locator('.jcalc-score')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '환산점수·가능성 조회', exact: true })).toBeDisabled();
@@ -432,9 +435,9 @@ test('수능 성분과 미공표 소수점 정책은 최종 총점과 구분해 
   await expect(page.getByText('수능 반영 점수입니다. 학생부·면접·실기 점수는 별도입니다.', { exact: true })).toBeVisible();
   control.conversionMode = 'component-exact';
   await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();
-  await expect(page.getByText('공개 수능식의 계산값입니다.', { exact: false })).toBeAttached();
+  await expect(page.getByText('최종 소수점 처리', { exact: false })).toBeAttached();
   await showCautions(page);
-  await expect(page.getByText('공개 수능식의 계산값입니다. 최종 소수점 처리와 학생부·면접·실기 반영은 별도 확인이 필요합니다.', { exact: true })).toBeVisible();
+  await expect(page.getByText('최종 소수점 처리와 학생부·면접·실기 반영은 별도 확인이 필요합니다.', { exact: true })).toBeVisible();
   control.conversionMode = 'component-unknown';
   await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();
   await expect(page.locator('.jcalc-score')).toHaveCount(0);
@@ -443,7 +446,7 @@ test('수능 성분과 미공표 소수점 정책은 최종 총점과 구분해 
 
 test('승인 대기·변환표 누락·가채점·권한 부족은 가짜 숫자 없이 이유를 안내한다', async ({ page }) => {
   const control = await setup(page); await page.goto(path); await prepareConversion(page);
-  for (const [mode, message] of [['pending', '운영 승인을 기다리고'], ['missing-table', '등급표 또는 탐구 변환표'], ['denied', '나의 계산기 신청']]) {
+  for (const [mode, message] of [['pending', '환산 결과는 정식 공개 후 조회'], ['missing-table', '입력한 성적으로는 아직 환산점수를 제공할 수 없습니다'], ['denied', '나의 계산기 신청']]) {
     control.conversionMode = mode;
     await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();
     await expect(page.getByText(new RegExp(message))).toBeVisible();
@@ -498,7 +501,8 @@ test('5단계는 색상 배지로 표시하고 검증된 두 컷에 연결된 �
     await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();
     const badge = page.getByLabel(`지원 단계: ${label}`, { exact: true }); await expect(badge).toHaveAttribute('data-risk', riskBand);
     await expect(page.locator('.jcalc-result')).not.toContainText('/ 100'); await showCautions(page);
-    await expect(page.getByText(/지원 단계는 실제 합격률이 아닙니다/)).toBeVisible(); await expect(page.getByText(/CUT_RELEASE_BROWSER_TEST/)).toBeVisible();
+    await expect(page.getByText(/지원 단계는 실제 합격 확률이 아닙니다/)).toBeVisible();
+    await expect(page.locator('.jcalc-result')).not.toContainText(/CUT_RELEASE_BROWSER_TEST|자료 기준 ·/);
   }
   control.offerEstimate = { policy: 'consulting-offer-estimate-1.1.0', scope: 'converted_score', percent: 74, low: 71, high: 77 };
   const calculate = page.getByRole('button', { name: '환산점수·가능성 조회', exact: true });
@@ -517,7 +521,7 @@ test('5단계는 색상 배지로 표시하고 검증된 두 컷에 연결된 �
 test('미검수·다른 단위·손상·구 확률 응답은 점수만 유지하고 판단 대기와 사유를 보여준다', async ({ page }) => {
   const control = await setup(page); await page.goto(path); await prepareConversion(page);
   for (const [mode, message] of [
-    ['pending', '입결 근거를 검수'],
+    ['pending', '지원 단계는 아직 제공되지 않습니다'],
     ['range', '환산점수와 컷의 반영 기준을 확인'],
     ['invalid', '결과를 확인하지 못했습니다. 다시 조회'],
     ['mismatch', '결과를 확인하지 못했습니다. 다시 조회'],
@@ -556,7 +560,7 @@ test.describe('합격 계산기 공개 일정', () => {
     control.earlyAccess = false;
     await refreshAccess(page);
     await expect(calculate).toBeDisabled();
-    await expect(notice).toContainText('정식 공개 후');
+    await expect(notice).toContainText('12월 9일 오후 3시');
     await expect(page.locator('.jcalc-score')).toHaveCount(0);
     control.earlyAccess = true; control.accessAllowed = false;
     await refreshAccess(page);
@@ -565,12 +569,12 @@ test.describe('합격 계산기 공개 일정', () => {
     expect(control.calls.filter(call => call.type === 'get_calculator_conversion')).toHaveLength(1);
   });
   test('확인된 이용권은 날짜가 지나도 서버 공개 승인 전에는 닫혀 있고 공개 후 조회를 연다', async ({ page }, testInfo) => {
-    await page.clock.setFixedTime(new Date('2026-11-29T17:59:59+09:00'));
+    await page.clock.setFixedTime(new Date('2026-12-09T14:59:59+09:00'));
     const control = await setup(page); control.accessSource = 'purchase'; control.calculationEnabled = false;
     await page.goto(path);
     const notice = page.getByRole('note', { name: '합격 계산기 공개 일정' });
     await expect(page.getByRole('region', { name: '계산기 이용 상태' })).toContainText('이용 가능');
-    await expect(notice).toContainText('정식 공개 후');
+    await expect(notice).toContainText('12월 9일 오후 3시 (한국시간)');
     await prepareConversion(page); await expect(page.getByRole('button', { name: '환산점수·가능성 조회', exact: true })).toBeDisabled();
     await page.screenshot({ path: testInfo.outputPath('calculator-opening-notice.png') });
     control.accessAllowed = false;
@@ -578,16 +582,42 @@ test.describe('합격 계산기 공개 일정', () => {
     await expect(page.getByRole('heading', { name: '나의 계산기 신청' })).toBeVisible();
     await expect(notice).toHaveCount(0);
     control.accessAllowed = true;
-    await page.clock.setFixedTime(new Date('2026-11-29T18:01:00+09:00'));
+    await page.clock.setFixedTime(new Date('2026-12-09T15:01:00+09:00'));
     await refreshAccess(page);
     await expect(page.getByRole('region', { name: '계산기 이용 상태' })).toContainText('이용 가능');
     await expect(notice).toBeVisible();
     await expect(page.getByRole('button', { name: '환산점수·가능성 조회', exact: true })).toBeDisabled();
     control.calculationEnabled = true; control.calculationMode = 'published'; control.earlyAccess = false; await refreshAccess(page);
-    await expect(page.getByText('검수 완료 자료에 한해 환산합니다.', { exact: true })).toBeVisible();
+    await expect(page.getByText('검수 완료 자료에 한해 환산합니다.', { exact: true })).toHaveCount(0);
     await expect(notice).toHaveCount(0);
     await expect(page.getByRole('button', { name: '환산점수·가능성 조회', exact: true })).toBeEnabled();
     expect(control.calls.every(call => ['get_univ_list_only', 'get_calculator_access'].includes(call.type))).toBe(true);
+  });
+  test('페이지를 연 상태에서도 오후 3시에 서버 이용 상태를 다시 확인해 조회를 연다', async ({ page }) => {
+    const openingAt = '2026-12-09T15:00:00+09:00';
+    const before = new Date(Date.parse(openingAt) - 60_000);
+    await page.clock.install({ time: new Date(before.getTime() - 1000) });
+    await page.clock.pauseAt(before);
+    const control = await setup(page);
+    control.calculationEnabled = false;
+    control.openingSchedule = { openingAt, serverTime: before.toISOString() };
+    await page.goto(path);
+    await prepareConversion(page);
+    const calculate = page.getByRole('button', { name: '환산점수·가능성 조회', exact: true });
+    const notice = page.getByRole('note', { name: '합격 계산기 공개 일정' });
+    await expect(notice.locator('time')).toHaveAttribute('datetime', openingAt);
+    await page.clock.runFor(59_999);
+    await expect(calculate).toBeDisabled();
+    expect(control.calls.filter(call => call.type === 'get_calculator_access')).toHaveLength(1);
+
+    control.calculationEnabled = true;
+    control.calculationMode = 'published_estimate';
+    control.openingSchedule.serverTime = new Date(openingAt).toISOString();
+    await page.clock.runFor(1);
+    await expect(calculate).toBeEnabled();
+    await expect(notice).toHaveCount(0);
+    await calculate.click();
+    await expect(page.locator('.jcalc-score strong')).toContainText('743.12점');
   });
 });
 
