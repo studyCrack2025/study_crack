@@ -1,5 +1,6 @@
 import React from 'react';
-import { CalculatorButton, CalculatorNote } from './CalculatorUi.jsx';
+import { CalculatorButton, CalculatorLaunchWaiting, CalculatorLoading, CalculatorNote } from './CalculatorUi.jsx';
+import { calculatorOpeningDelay, productionCalculator } from './calculator-opening.js';
 import { getMobileAccountStorage, getMobileApiBinding, hasMobileClientSession } from '../../shared/browser/mobile-runtime.js';
 import { fetchUniversityCatalog } from '../analysis/api.js';
 import CalculatorScoreForm from './CalculatorScoreForm.jsx';
@@ -100,7 +101,8 @@ function Workspace({ owner, access, denyAccess, entitlement }) {
     <aside hidden={!confirmed} className="jcalc-panel jcalc-summary" aria-labelledby="jcalc-summary-title"><p className="jcalc-eyebrow">나의 비교 후보</p><h2 id="jcalc-summary-title">지원 후보 {candidates.length}<small> / {MAX_CANDIDATES}</small></h2>
       <CalculatorNote role="status">{confirmed ? changed ? '성적 수정 중 · 입력 성적을 다시 확인해주세요.' : `${confirmed.basis === 'official' ? '성적표' : '가채점 원점수'} 기준 · 성적 입력 확인 완료` : '성적을 확인하고 비교할 후보를 담아보세요.'}</CalculatorNote>
       <button className="jcalc-primary jcalc-calculate" type="button" disabled={!queriesOpen || !confirmed || changed || !candidates.length || conversion.status === 'loading'} onClick={calculate}>{conversion.status === 'loading' ? '분석 자료 확인 중…' : '환산점수·가능성 조회'}</button>
-      <CalculatorNote role="status">{conversion.status === 'loading' ? '계산 결과를 불러오고 있습니다.' : !queriesOpen && allowed ? '계산 결과는 정식 공개 후 조회할 수 있습니다. 성적과 지원 후보는 미리 저장할 수 있습니다.' : !allowed ? access.status === 'loading' ? '이용 권한을 확인한 뒤 조회할 수 있습니다.' : access.status === 'error' ? '이용 상태를 확인하지 못했습니다. 이용 안내에서 다시 확인해주세요.' : '이용 정보를 확인하고 있습니다.' : '조회로 기존 저장 성적이나 변경 횟수가 바뀌지 않습니다.'}</CalculatorNote>
+      {conversion.status === 'loading' ? <CalculatorLoading>계산 결과를 불러오고 있습니다.</CalculatorLoading>
+        : <CalculatorNote role="status">{!queriesOpen && allowed ? '합격 계산기는 공개 후 이용할 수 있습니다.' : !allowed ? access.status === 'loading' ? '이용 권한을 확인한 뒤 조회할 수 있습니다.' : access.status === 'error' ? '이용 상태를 확인하지 못했습니다. 이용 안내에서 다시 확인해주세요.' : '이용 정보를 확인하고 있습니다.' : '조회로 기존 저장 성적이나 변경 횟수가 바뀌지 않습니다.'}</CalculatorNote>}
       {!allowed && <a className="jcalc-text-button" href="#jcalc-access-status">이용 안내 확인하기</a>}
       {conversion.status === 'error' && <p className="jcalc-error" role="alert">{conversion.error}</p>}
       {resultReady && conversion.data?.execution?.scoreConversion.status === 'estimated' && <CalculatorNote role="status">가채점 결과는 확정 성적과 다를 수 있습니다.</CalculatorNote>}
@@ -120,10 +122,14 @@ function AccountCalculator({ owner }) {
   const [home, setHome] = React.useState(null);
   const allowed = access.status === 'ready' && access.data.access.allowed;
   const entitlement = access.data?.entitlement;
+  const service = access.data?.service;
+  const scheduled = Boolean(service?.openingAt || productionCalculator(globalThis.location.hostname))
+    && calculatorOpeningDelay(service) > 0;
+  if (scheduled || allowed && !service.calculationEnabled) return <CalculatorLaunchWaiting service={service} scheduled={scheduled || calculatorOpeningDelay(service) > 0} onRefresh={access.status === 'error' || !scheduled ? refresh : undefined} />;
   return <><CalculatorAccess resource={access} onRefresh={refresh} />
     {access.status === 'ready' && !allowed && <CalculatorApplicationPanel onLoaded={setHome} accessDenied onRetry={refresh} /> }
     {access.data?.access.allowed && (entitlement && access.data.service.workspaceVersion === 2
-      ? <CalculatorWorkspace key={entitlement.applicationId} entitlement={entitlement} enabled={allowed} calculationEnabled={access.data.service.calculationEnabled} calculationMode={access.data.service.calculationMode}
+      ? <CalculatorWorkspace key={entitlement.applicationId} entitlement={entitlement} enabled={allowed} service={access.data.service}
         denyAccess={deny} grouped={access.data.service.selectionVersion === 1} recommendations={access.data.service.recommendationVersion === 1} />
       : <Workspace key={entitlement?.applicationId || owner} owner={owner} access={access} denyAccess={deny} entitlement={entitlement} />)}
     {access.status === 'ready' && !allowed && home?.items.length > 0 && <CalculatorSavedInputs home={home} input={null} changed readOnly />}
@@ -132,6 +138,12 @@ function AccountCalculator({ owner }) {
 
 export default function JungsiCalculatorApp() {
   const [current, setCurrent] = React.useState(session);
+  const [guestWaiting, setGuestWaiting] = React.useState(() => productionCalculator(globalThis.location.hostname) && calculatorOpeningDelay() > 0);
+  React.useEffect(() => {
+    if (!guestWaiting) return;
+    const timer = globalThis.setTimeout(() => setGuestWaiting(false), Math.max(0, calculatorOpeningDelay()));
+    return () => globalThis.clearTimeout(timer);
+  }, [guestWaiting]);
   React.useEffect(() => {
     const update = () => setCurrent(previous => {
       const next = session();
@@ -142,7 +154,7 @@ export default function JungsiCalculatorApp() {
     for (const name of ['pageshow', 'storage', 'focus', 'studycrack:session-ended']) globalThis.addEventListener(name, update);
     return () => { for (const name of ['pageshow', 'storage', 'focus', 'studycrack:session-ended']) globalThis.removeEventListener(name, update); };
   }, []);
-  return <><Header active={current.active} /><main className="jcalc-main"><section className="jcalc-intro" data-compact={current.active || undefined}><p className="jcalc-eyebrow">2027 · 정시 합격 계산기</p>{current.active ? <h1>합격 계산기</h1> : <><h1>내 성적에서,<br /><em>다음 지원 후보까지.</em></h1><p>성적을 입력하고 목표 대학·학과를 찾아보세요.<br />검수된 자료로 대학별 환산점수를 확인합니다.</p><span className="jcalc-badge">성적·후보 입력 · 검수 자료 환산 조회</span></>}</section>
-    {current.active ? <AccountCalculator key={current.owner || 'current-session'} owner={current.owner} /> : <section className="jcalc-panel jcalc-login" aria-labelledby="jcalc-login-title"><h2 id="jcalc-login-title">내 계정으로 준비해주세요.</h2><CalculatorNote>입금 승인 후 알림톡·문자로 받은 이용 링크에서 로그인하고, 이메일의 10자리 인증코드로 이용 인증을 완료해주세요.</CalculatorNote><div className="jcalc-login-actions"><a className="jcalc-primary" href={`/login?returnUrl=${encodeURIComponent(CALCULATOR_PATH)}`}>로그인하고 시작하기</a><a className="jcalc-secondary" href={`/signup?returnUrl=${encodeURIComponent(CALCULATOR_PATH)}`}>회원가입</a></div></section>}
+  return <><Header active={current.active} /><main className="jcalc-main"><section className="jcalc-intro" data-compact={current.active || guestWaiting || undefined}><p className="jcalc-eyebrow">2027 · 정시 합격 계산기</p>{current.active || guestWaiting ? <h1>합격 계산기</h1> : <><h1>내 성적에서,<br /><em>다음 지원 후보까지.</em></h1><p>성적을 입력하고 목표 대학·학과를 찾아보세요.<br />검수된 자료로 대학별 환산점수를 확인합니다.</p><span className="jcalc-badge">성적·후보 입력 · 검수 자료 환산 조회</span></>}</section>
+    {current.active ? <AccountCalculator key={current.owner || 'current-session'} owner={current.owner} /> : guestWaiting ? <CalculatorLaunchWaiting scheduled /> : <section className="jcalc-panel jcalc-login" aria-labelledby="jcalc-login-title"><h2 id="jcalc-login-title">내 계정으로 준비해주세요.</h2><CalculatorNote>입금 승인 후 알림톡·문자로 받은 이용 링크에서 로그인하고, 이메일의 10자리 인증코드로 이용 인증을 완료해주세요.</CalculatorNote><div className="jcalc-login-actions"><a className="jcalc-primary" href={`/login?returnUrl=${encodeURIComponent(CALCULATOR_PATH)}`}>로그인하고 시작하기</a><a className="jcalc-secondary" href={`/signup?returnUrl=${encodeURIComponent(CALCULATOR_PATH)}`}>회원가입</a></div></section>}
   </main><footer className="jcalc-footer"><a href="/2027-jungsi-consulting">정시 서비스 안내</a><a href="/privacy">개인정보처리방침</a><a href="https://pf.kakao.com/_wxjxcgn" target="_blank" rel="noopener noreferrer">이용 문의</a></footer></>;
 }

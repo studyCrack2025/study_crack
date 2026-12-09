@@ -551,7 +551,7 @@ test.describe('합격 계산기 공개 일정', () => {
     await page.goto(path);
     await prepareConversion(page);
     const calculate = page.getByRole('button', { name: '환산점수·가능성 조회', exact: true });
-    const notice = page.getByRole('note', { name: '합격 계산기 공개 일정' });
+    const notice = page.getByRole('region', { name: '합격 계산기 출시 대기' });
     await expect(notice).toHaveCount(0);
     await expect(calculate).toBeEnabled();
     await calculate.click();
@@ -559,8 +559,8 @@ test.describe('합격 계산기 공개 일정', () => {
     expect(control.calls.filter(call => call.type === 'get_calculator_conversion')).toHaveLength(1);
     control.earlyAccess = false;
     await refreshAccess(page);
-    await expect(calculate).toBeDisabled();
-    await expect(notice).toContainText('12월 9일 오후 3시');
+    await expect(calculate).toHaveCount(0);
+    await expect(notice).toContainText('12월 9일 오후 8시');
     await expect(page.locator('.jcalc-score')).toHaveCount(0);
     control.earlyAccess = true; control.accessAllowed = false;
     await refreshAccess(page);
@@ -569,32 +569,31 @@ test.describe('합격 계산기 공개 일정', () => {
     expect(control.calls.filter(call => call.type === 'get_calculator_conversion')).toHaveLength(1);
   });
   test('확인된 이용권은 날짜가 지나도 서버 공개 승인 전에는 닫혀 있고 공개 후 조회를 연다', async ({ page }, testInfo) => {
-    await page.clock.setFixedTime(new Date('2026-12-09T14:59:59+09:00'));
+    await page.clock.setFixedTime(new Date('2026-12-09T19:59:59+09:00'));
     const control = await setup(page); control.accessSource = 'purchase'; control.calculationEnabled = false;
     await page.goto(path);
-    const notice = page.getByRole('note', { name: '합격 계산기 공개 일정' });
-    await expect(page.getByRole('region', { name: '계산기 이용 상태' })).toContainText('이용 가능');
-    await expect(notice).toContainText('12월 9일 오후 3시 (한국시간)');
-    await prepareConversion(page); await expect(page.getByRole('button', { name: '환산점수·가능성 조회', exact: true })).toBeDisabled();
+    const notice = page.getByRole('region', { name: '합격 계산기 출시 대기' });
+    await expect(notice).toContainText('12월 9일 오후 8시 (한국시간)');
+    await expect(page.getByRole('searchbox')).toHaveCount(0);
+    expect(control.calls.map(call => call.type)).toEqual(['get_calculator_access']);
     await page.screenshot({ path: testInfo.outputPath('calculator-opening-notice.png') });
     control.accessAllowed = false;
     await refreshAccess(page);
     await expect(page.getByRole('heading', { name: '나의 계산기 신청' })).toBeVisible();
     await expect(notice).toHaveCount(0);
     control.accessAllowed = true;
-    await page.clock.setFixedTime(new Date('2026-12-09T15:01:00+09:00'));
+    await page.clock.setFixedTime(new Date('2026-12-09T20:01:00+09:00'));
     await refreshAccess(page);
-    await expect(page.getByRole('region', { name: '계산기 이용 상태' })).toContainText('이용 가능');
     await expect(notice).toBeVisible();
-    await expect(page.getByRole('button', { name: '환산점수·가능성 조회', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '환산점수·가능성 조회', exact: true })).toHaveCount(0);
     control.calculationEnabled = true; control.calculationMode = 'published'; control.earlyAccess = false; await refreshAccess(page);
-    await expect(page.getByText('검수 완료 자료에 한해 환산합니다.', { exact: true })).toHaveCount(0);
+    await prepareConversion(page);
     await expect(notice).toHaveCount(0);
     await expect(page.getByRole('button', { name: '환산점수·가능성 조회', exact: true })).toBeEnabled();
     expect(control.calls.every(call => ['get_univ_list_only', 'get_calculator_access'].includes(call.type))).toBe(true);
   });
-  test('페이지를 연 상태에서도 오후 3시에 서버 이용 상태를 다시 확인해 조회를 연다', async ({ page }) => {
-    const openingAt = '2026-12-09T15:00:00+09:00';
+  test('페이지를 연 상태에서도 오후 8시에 서버 이용 상태를 다시 확인해 조회를 연다', async ({ page }) => {
+    const openingAt = '2026-12-09T20:00:00+09:00';
     const before = new Date(Date.parse(openingAt) - 60_000);
     await page.clock.install({ time: new Date(before.getTime() - 1000) });
     await page.clock.pauseAt(before);
@@ -602,18 +601,19 @@ test.describe('합격 계산기 공개 일정', () => {
     control.calculationEnabled = false;
     control.openingSchedule = { openingAt, serverTime: before.toISOString() };
     await page.goto(path);
-    await prepareConversion(page);
     const calculate = page.getByRole('button', { name: '환산점수·가능성 조회', exact: true });
-    const notice = page.getByRole('note', { name: '합격 계산기 공개 일정' });
-    await expect(notice.locator('time')).toHaveAttribute('datetime', openingAt);
+    const notice = page.getByRole('region', { name: '합격 계산기 출시 대기' });
+    await expect(notice.locator('time')).toHaveAttribute('datetime', new Date(openingAt).toISOString());
     await page.clock.runFor(59_999);
-    await expect(calculate).toBeDisabled();
+    await expect(calculate).toHaveCount(0);
     expect(control.calls.filter(call => call.type === 'get_calculator_access')).toHaveLength(1);
 
     control.calculationEnabled = true;
     control.calculationMode = 'published_estimate';
     control.openingSchedule.serverTime = new Date(openingAt).toISOString();
     await page.clock.runFor(1);
+    await page.clock.resume();
+    await prepareConversion(page);
     await expect(calculate).toBeEnabled();
     await expect(notice).toHaveCount(0);
     await calculate.click();

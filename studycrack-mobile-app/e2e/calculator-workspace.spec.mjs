@@ -23,9 +23,10 @@ async function setup(page, options = {}) {
   await context.route('https://www.googletagmanager.com/**', route => route.abort());
   await context.route('**/js/config.js*', route => route.fulfill({ contentType: 'application/javascript', body: `window.IS_LOCAL=false;window.CONFIG={api:{analysis:'/__workspace-analysis',consulting:'/__workspace-core',auth:'/__workspace-auth'}};` }));
   await context.route('**/__workspace-auth', route => route.fulfill({ json: { success: true } }));
-  const recommend = (route, recommendation) => {
+  const recommend = async (route, recommendation) => {
     const { admissionGroup, preferences, previousUniversities } = recommendation;
     state.recommendationCalls ??= []; state.recommendationCalls.push(recommendation);
+    if (state.deferRecommendation) await new Promise(resolve => { state.recommendationRelease = resolve; });
     const base = { success: true, contractVersion: 'calculator-recommendations-v1', admissionYear: 2027,
       admissionGroup, strategy: preferences.strategy, scoreBasis: 'estimated', repeatedUniversities: 0 };
     if (state.recommendationReply) return route.fulfill({ json: { ...base, ...state.recommendationReply } });
@@ -45,7 +46,8 @@ async function setup(page, options = {}) {
     const body = route.request().postDataJSON();
     if (body.type === 'get_calculator_access') {
       if (state.failAccess) return route.fulfill({ status: 503, json: { success: false, code: 'CALCULATOR_ACCESS_UNAVAILABLE' } });
-      const value = calculatorAccessFixture({ applicationId: appId }); value.service.workspaceVersion = 2;
+      const value = calculatorAccessFixture({ applicationId: appId, calculationEnabled: state.calculationEnabled, mode: state.calculationMode });
+      Object.assign(value.service, state.openingSchedule, { workspaceVersion: 2 });
       if (options.grouped) value.service.selectionVersion = 1;
       if (options.recommendations) value.service.recommendationVersion = 1;
       return route.fulfill({ json: value });
@@ -55,6 +57,7 @@ async function setup(page, options = {}) {
     if (body.type === 'get_univ_list_only') return route.fulfill({ json: [{ univName: '예시대학교', majors: ['예시학과'] }] });
     if (body.type === 'get_calculator_catalog') {
       state.catalogCalls.push(body.data);
+      if (state.deferCatalog) await new Promise(resolve => { state.catalogRelease = resolve; });
       expect(options.grouped).toBe(true); const { admissionGroup, query, cursor, view, universityKey } = body.data;
       const schoolKey = 'UNIV_' + '1'.repeat(32);
       if (view === 'universities') {
@@ -164,6 +167,65 @@ async function addTarget(page) {
   await page.getByRole('button', { name: '예시학과 후보에 추가', exact: true }).click();
 }
 
+test('출시 전 추천 일정을 알리고 서버 공개 후 추천과 검색의 진행 상태를 표시한다', async ({ page }) => {
+  const openingAt = '2026-12-09T20:00:00+09:00';
+  await page.clock.setFixedTime(new Date('2026-12-09T20:20:00+09:00'));
+  const state = await setup(page, { grouped: true, multiCandidate: true, recommendations: true, eligibility: true,
+    calculationEnabled: false, openingSchedule: { openingAt, serverTime: '2026-12-09T19:55:00+09:00' },
+    record: { ...empty(), status: 'saved', updatedAt: at, revision: 1, consentAccepted: true, canDelete: true,
+      profile: { revision: 1, updatedAt: at, scores: raw, recommendationPreferences: { streams: [], regions: [], strategy: 'safe' } } } });
+  const group = page.getByRole('region', { name: '가군 지원 후보' });
+  const recommend = group.getByRole('button', { name: '추천 대학·학과', exact: true });
+  const notice = page.getByRole('region', { name: '합격 계산기 출시 대기' });
+  await expect(notice).toContainText('12월 9일 오후 8시 (한국시간)');
+  await expect(notice.locator('time')).toHaveAttribute('datetime', new Date(openingAt).toISOString());
+  await expect(recommend).toHaveCount(0);
+  await expect(page.getByRole('searchbox')).toHaveCount(0);
+  expect(state.calls).toHaveLength(0);
+  expect(state.catalogCalls).toHaveLength(0);
+
+  try {
+    state.openingSchedule.serverTime = openingAt;
+    await page.clock.setFixedTime(new Date('2026-12-09T20:21:00+09:00'));
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await expect(notice).toContainText('합격 계산기 공개를 준비하고 있습니다.');
+    await expect(recommend).toHaveCount(0);
+    expect(state.recommendationCalls ?? []).toHaveLength(0);
+
+    state.calculationEnabled = true; state.calculationMode = 'published_estimate';
+    await page.clock.setFixedTime(new Date('2026-12-09T20:22:00+09:00'));
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await expect(recommend).toBeEnabled();
+    await expect(notice).toHaveCount(0);
+
+    state.deferCatalog = true;
+    await group.getByRole('searchbox', { name: '대학명 검색' }).fill('예시대학교');
+    const searchLoading = group.getByRole('status').filter({ hasText: '대학을 검색하고 있습니다…' });
+    await expect(searchLoading).toBeVisible();
+    await expect.poll(() => Boolean(state.catalogRelease)).toBe(true);
+    expect(await searchLoading.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('jcalc-loading-spin');
+    state.deferCatalog = false; state.catalogRelease();
+    await expect(group.getByRole('button', { name: /예시대학교/ })).toBeVisible();
+    await expect(searchLoading).toHaveCount(0);
+
+    state.deferRecommendation = true;
+    await recommend.click();
+    const loading = group.getByRole('status').filter({ hasText: '추천 대학·학과를 찾고 있습니다…' });
+    await expect(loading).toBeVisible();
+    await expect.poll(() => Boolean(state.recommendationRelease)).toBe(true);
+    expect(await loading.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('jcalc-loading-spin');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(() => loading.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('none');
+    state.deferRecommendation = false; state.recommendationRelease();
+    await expect(loading).toHaveCount(0);
+    await expect(group.getByRole('region', { name: '군별 지원 추천' })).toContainText('예시서울대 · 안정');
+    expect(state.recommendationCalls).toHaveLength(1);
+  } finally {
+    state.catalogRelease?.();
+    state.recommendationRelease?.();
+  }
+});
+
 test('지원 성향 밖 대안과 위험 후보만 있는 경우를 구분하고 대안을 지원 조합에 담는다', async ({ page }) => {
   const state = await setup(page, { grouped: true, recommendations: true, eligibility: true });
   const alternative = { target: groupedTargets[0], universityKey: 'UNIV_' + '1'.repeat(32), tier: 0,
@@ -245,7 +307,7 @@ test('군별 추천은 저장한 조건을 사용하고 재추천 후 선택한 
   await expect(picker).toContainText('예시서울대 · 소신');
   await expect(picker).toContainText('예시경기대 · 적정');
   await expect(picker).not.toContainText('같은 권역까지 확대');
-  await expect(picker).toContainText('추정 합격 가능성 72~78%');
+  await expect(picker).toContainText('약 75%');
   expect(state.record.profile.recommendationPreferences).toEqual({
     streams: ['business', 'humanities', 'natural'], regions: ['REGION_INCHEON', 'REGION_SEOUL'], strategy: 'ambitious'
   });
@@ -386,7 +448,7 @@ test('모바일에서 같은 군 후보를 직접 담고 대표 변경·저장·
   const cards = ga.locator('.jcalc-group-candidates > li');
   await expect(cards).toHaveCount(2);
   await expect(cards.first().getByText('약 75%', { exact: true })).toBeVisible();
-  await expect(cards.nth(1).getByText('수능 기준 약 75%', { exact: true })).toBeVisible();
+  await expect(cards.nth(1).getByText('약 75%', { exact: true })).toBeVisible();
   await expect(cards.first().getByText('720.36점', { exact: true })).toBeHidden();
   const details = cards.nth(1).locator('details.jcalc-candidate-details');
   const disclosure = details.locator('summary').first();

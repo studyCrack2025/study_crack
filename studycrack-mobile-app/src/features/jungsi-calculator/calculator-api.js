@@ -92,6 +92,7 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
     ...(csvCalibrated ? { csvCalibrated } : {}),
     ...(value.riskBand !== undefined ? { riskBand: value.riskBand } : {}),
     ...(estimate ? { offerEstimate: estimate } : {}),
+    ...(value.scoreScope === 'csat_component' && [100, 200].includes(value.assumedSchoolRecordPoints) ? { assumedSchoolRecordPoints: value.assumedSchoolRecordPoints } : {}),
     ...(value.scoreScope ? { scoreScope: value.scoreScope } : {}) };
 }
 
@@ -153,7 +154,7 @@ export async function requestCalculatorConversion({ apiFetch, analysisApiUrl, sc
     fallbackError: '환산점수를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.' });
   if (!response.ok) {
     if (response.code === 'CALCULATOR_ACCESS_REQUIRED') return apiFailure('이용 권한이 변경되었습니다. 이용 정보를 다시 확인해주세요.', response);
-    if (response.code === 'CALCULATOR_NOT_OPEN') return apiFailure('계산 결과는 정식 공개 후 조회할 수 있습니다. 성적과 지원 후보는 미리 저장할 수 있습니다.', response);
+    if (response.code === 'CALCULATOR_NOT_OPEN') return apiFailure('합격 계산기는 공개 후 이용할 수 있습니다.', response);
     if (response.code === 'INVALID_CALCULATOR_INPUT') return apiFailure('입력 성적과 선택한 후보를 다시 확인해주세요.', response);
     return response;
   }

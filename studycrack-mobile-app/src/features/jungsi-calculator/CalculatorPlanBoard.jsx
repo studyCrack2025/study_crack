@@ -1,5 +1,5 @@
 import React from 'react';
-import { CalculatorButton, CalculatorNote, CalculatorTabs } from './CalculatorUi.jsx';
+import { CalculatorButton, CalculatorLoading, CalculatorNote, CalculatorTabs } from './CalculatorUi.jsx';
 import { getMobileApiBinding } from '../../shared/browser/mobile-runtime.js';
 import CalculatorResult from './CalculatorResult.jsx';
 import CalculatorCandidate from './CalculatorCandidate.jsx';
@@ -53,7 +53,7 @@ function CatalogList({ group, school, binding, denyAccess, label, renderRow }) {
   }, [group, school, binding, denyAccess, cursor, attempt]);
   return <>
     {page.items.length > 0 && <ul aria-label={label}>{page.items.map(row => renderRow(row, page.items))}</ul>}
-    {page.status === 'loading' && <CalculatorNote role="status">불러오는 중…</CalculatorNote>}
+    {page.status === 'loading' && <CalculatorLoading>불러오는 중…</CalculatorLoading>}
     {page.status === 'error' && <><CalculatorNote role="alert">{page.error}</CalculatorNote><CalculatorButton text onClick={() => { if (!page.items.length) setCursor(0); setAttempt(value => value + 1); }}>다시 불러오기</CalculatorButton></>}
     {page.status === 'ready' && (page.items.length ? page.nextCursor !== null && <CalculatorButton text onClick={() => setCursor(page.nextCursor)}>{label} 더 보기</CalculatorButton> : <CalculatorNote>표시할 항목이 없습니다.</CalculatorNote>)}
   </>;
@@ -107,7 +107,7 @@ function UnitPicker({ group, trigger, currentTarget, onClose, onAdd, denyAccess,
   const term = query.trim();
   const useIndex = numericOnly && !university && index.status !== 'legacy';
   const showResults = active && !recommendOpen && (useIndex || !composing) && Boolean(numericOnly || university || term);
-  const showRecommendation = active && recommendation && (numericOnly ? recommendOpen : !university && !term && !composing);
+  const showRecommendation = active && recommendation && (recommendOpen || !numericOnly && !university && !term && !composing);
   const indexMatches = React.useMemo(() => index.items.filter(school =>
     universityMatches([school.name, school.displayName, ...school.campuses, ...school.aliases].join(' '), term)), [index.items, term]);
   const page = useIndex ? { ...index, items: indexMatches, nextCursor: null } : resource;
@@ -148,6 +148,7 @@ function UnitPicker({ group, trigger, currentTarget, onClose, onAdd, denyAccess,
   };
   const changeQuery = event => {
     const next = event.currentTarget.value;
+    setRecommendOpen(false);
     if (next.trim() !== term) {
       setResource(previous => ({ ...previous, status: 'loading', items: [], nextCursor: null, error: '' }));
       setCursor(0);
@@ -165,9 +166,12 @@ function UnitPicker({ group, trigger, currentTarget, onClose, onAdd, denyAccess,
   const activateSearch = () => { setRecommendOpen(false); onActivate?.(); };
   const openCatalog = (recommend = false) => {
     if (university || term || cursor) setResource(previous => ({ ...previous, status: 'loading', items: [], nextCursor: null, error: '' }));
-    setUniversity(null); setQuery(''); setCursor(0); setRecommendOpen(recommend); onActivate();
+    setUniversity(null); setQuery(''); setCursor(0); setRecommendOpen(recommend); onActivate?.();
     if (resultsList.current) resultsList.current.scrollTop = 0;
   };
+  const recommendationButton = recommendation && <CalculatorButton aria-pressed={Boolean(showRecommendation)}
+    disabled={locked}
+    onClick={() => openCatalog(true)}>{numericOnly ? '학과 추천' : '추천 대학·학과'}</CalculatorButton>;
   const content = <>
     {schoolSelected && <div className="jcalc-picker-path"><CalculatorButton disabled={locked} text onClick={back}>대학 목록으로</CalculatorButton><strong>{university.displayName ?? university.name}</strong></div>}
     <label className="jcalc-field"><span>{schoolSelected ? '학과명 검색' : '대학명 검색'}</span><input ref={searchInput} type="search" maxLength="80" value={schoolSelected || !university ? query : ''} disabled={locked}
@@ -175,20 +179,21 @@ function UnitPicker({ group, trigger, currentTarget, onClose, onAdd, denyAccess,
       onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} /></label>
     {numericOnly ? <div className="jcalc-picker-actions">
       {!schoolSelected && <CalculatorButton disabled={locked} onClick={() => openCatalog()}>대학 목록</CalculatorButton>}
-      <CalculatorButton aria-pressed={Boolean(showRecommendation)} disabled={locked} onClick={() => openCatalog(true)}>학과 추천</CalculatorButton>
+      {recommendationButton}
       {active && <CalculatorButton text onClick={onDeactivate}>접기</CalculatorButton>}
-    </div> : inline && <>
-      <CalculatorButton text disabled={locked} onClick={onBrowse}>분석 가능한 대학 보기</CalculatorButton>
-      {active && <CalculatorButton text onClick={onDeactivate}>검색 접기</CalculatorButton>}
-    </>}
+    </div> : (inline || recommendationButton) && <div className="jcalc-workspace-actions">
+      {recommendationButton}
+      {inline && <CalculatorButton text disabled={locked} onClick={onBrowse}>분석 가능한 대학 보기</CalculatorButton>}
+      {inline && active && <CalculatorButton text onClick={onDeactivate}>검색 접기</CalculatorButton>}
+    </div>}
     {inline && <CalculatorNote role="status" className={numericOnly ? 'jcalc-picker-announcement' : 'jcalc-note'}>{lastAdded}</CalculatorNote>}
     {full && <CalculatorNote>한 조합에는 후보를 최대 {MAX_CANDIDATES}개 담을 수 있습니다.</CalculatorNote>}
-    {showRecommendation && <React.Suspense fallback={<CalculatorNote role="status">추천 화면을 준비하고 있습니다…</CalculatorNote>}><CalculatorRecommendationPanel group={group} binding={binding}
+    {showRecommendation && <React.Suspense fallback={<CalculatorLoading>추천 화면을 준비하고 있습니다…</CalculatorLoading>}><CalculatorRecommendationPanel group={group} binding={binding}
       recommendation={{ ...recommendation, onEditPreferences: () => { if (recommendation.onEditPreferences() && !inline) onClose(); } }} disabled={locked} saved={savedRecommendation} onResults={onRecommendation} currentTarget={currentTarget} denyAccess={denyAccess}
       canAdd={!full} alreadyAdded={inline ? alreadyAdded : undefined}
       onPick={target => { if (currentTarget && !globalThis.confirm('현재 군의 지원 후보를 바꿀까요?')) return; add(target); }} /></React.Suspense>}
     {!showResults ? !inline && <CalculatorNote>대학명을 입력하면 검색 결과가 표시됩니다.</CalculatorNote> : <>
-    {page.status === 'loading' && <CalculatorNote role="status">목록을 불러오고 있습니다…</CalculatorNote>}
+    {page.status === 'loading' && !locked && <CalculatorLoading>{university ? '학과를 검색하고 있습니다…' : '대학을 검색하고 있습니다…'}</CalculatorLoading>}
     {page.status === 'error' && <div role="alert"><p className="jcalc-error">{page.error}</p><CalculatorButton onClick={useIndex ? index.retry : () => setAttempt(value => value + 1)}>목록 다시 불러오기</CalculatorButton></div>}
     {page.status === 'ready' && !page.items.length && <CalculatorNote>이 군에 일치하는 항목이 없습니다.</CalculatorNote>}
     {page.items.length > 0 && <ul className="jcalc-picker-results" ref={resultsList} data-view={university ? 'units' : 'universities'}
@@ -233,7 +238,7 @@ function NumericCandidate({ target, entry, representative, onRepresentative, onR
     <header><div><strong>{selection.universityName} {selection.unitName}</strong>
       <small>{result?.selectionCampusName ?? selection.campusName} · {calculatorTrackLabel(selection.trackName)}</small></div>
       {result && <span>{calculatorIndicator(result).label}</span>}</header>
-    {entry?.status === 'loading' && <CalculatorNote role="status">환산점수 계산 중…</CalculatorNote>}
+    {entry?.status === 'loading' && <CalculatorLoading>환산점수 계산 중…</CalculatorLoading>}
     {entry?.status === 'error' && <div role="alert"><p className="jcalc-error">{entry.error}</p><CalculatorButton text onClick={() => onRetry(target)}>다시 계산</CalculatorButton></div>}
     {result && <CalculatorResult result={result} current exactSelection numericOnly />}
     <div className="jcalc-numeric-candidate-actions">{representative ? <small>대표 후보</small>
@@ -294,7 +299,7 @@ export default function CalculatorPlanBoard({ targets, archivedTargets, conversi
         {!target && <CalculatorNote>{label}에서 지원할 대학·학과를 찾아보세요.</CalculatorNote>}
         {target && <fieldset className="jcalc-workspace-fields" disabled={locked}><ul className="jcalc-group-candidates"><li key={target.selection.key} className="jcalc-basic-result-card" data-risk={indicator?.band || undefined}>
           <div className="jcalc-group-identity"><div className="jcalc-school-heading"><strong>{target.selection.universityName}</strong>{indicator && <CalculatorRiskScale {...indicator} />}</div><h3>{target.selection.unitName}</h3><p>{result?.selectionCampusName ?? target.selection.campusName} · {calculatorTrackLabel(target.selection.trackName)}</p></div>
-          {conversion?.status === 'loading' && <div className="jcalc-group-result-state"><CalculatorNote role="status">{label} 후보를 계산하고 있습니다…</CalculatorNote></div>}
+          {conversion?.status === 'loading' && <div className="jcalc-group-result-state"><CalculatorLoading>{label} 후보를 계산하고 있습니다…</CalculatorLoading></div>}
           {conversion?.status === 'error' && <div className="jcalc-group-result-state" role="alert"><p className="jcalc-error">{conversion.error}</p><CalculatorButton onClick={() => onRetry(target)}>{label} 후보 다시 계산</CalculatorButton></div>}
           {result ? <CalculatorResult exactSelection current result={result} actions={remove} /> : remove}
         </li></ul></fieldset>}
