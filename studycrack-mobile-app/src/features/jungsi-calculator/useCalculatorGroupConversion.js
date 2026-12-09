@@ -1,19 +1,9 @@
 import React from 'react';
-import { requestCalculatorConversion } from './calculator-api.js';
+import { requestCalculatorConversion, sameCalculationBasis } from './calculator-api.js';
 import { planTargetKey } from './calculator-plan-model.js';
 
 const empty = new Map();
 const targetKey = target => JSON.stringify(target);
-
-function sameCalculationBasis(responses) {
-  const contexts = responses.map(({ basis, scoreDigest, release, execution, publishedScoreExecution }) =>
-    JSON.stringify([basis, scoreDigest, release, execution, publishedScoreExecution]));
-  const rows = responses.flatMap(r => r.results);
-  const referenceBundles = rows.map(row => row.referenceComparison?.bundleDigest);
-  const cutPublications = rows.map(row => row.possibility?.publicationDigest ?? row.previewCutoff?.publicationDigest);
-  const estimateModels = rows.map(row => row.previewCutoff?.modelDigest);
-  return [contexts, referenceBundles, cutPublications, estimateModels].every(values => new Set(values.filter(Boolean)).size <= 1);
-}
 
 export default function useCalculatorGroupConversion({ active, mode, profile, targets, binding, denyAccess, applicantGender }) {
   const scope = active ? JSON.stringify([mode, profile?.revision, profile?.scores, applicantGender]) : null;

@@ -148,7 +148,32 @@ function validResponse(body, scores, targets) {
   });
 }
 
-export async function requestCalculatorConversion({ apiFetch, analysisApiUrl, scores, targets, applicantGender, signal }) {
+export function sameCalculationBasis(responses) {
+  const contexts = responses.map(({ basis, scoreDigest, release, execution, publishedScoreExecution }) =>
+    JSON.stringify([basis, scoreDigest, release, execution, publishedScoreExecution]));
+  const rows = responses.flatMap(response => response.results);
+  const referenceBundles = rows.map(row => row.referenceComparison?.bundleDigest);
+  const cutPublications = rows.map(row => row.possibility?.publicationDigest ?? row.previewCutoff?.publicationDigest);
+  const estimateModels = rows.map(row => row.previewCutoff?.modelDigest);
+  return [contexts, referenceBundles, cutPublications, estimateModels].every(values => new Set(values.filter(Boolean)).size <= 1);
+}
+
+export async function requestCalculatorConversion(options) {
+  const batchSize = 6;
+  if (!Array.isArray(options.targets) || options.targets.length <= batchSize) return requestCalculatorConversionBatch(options);
+  const batches = [];
+  for (let offset = 0; offset < options.targets.length; offset += batchSize) {
+    const response = await requestCalculatorConversionBatch({ ...options, targets: options.targets.slice(offset, offset + batchSize) });
+    if (!response.ok) return response;
+    batches.push(response);
+  }
+  const first = batches[0];
+  const responses = batches.map(batch => batch.data);
+  if (!sameCalculationBasis(responses)) return apiInvalidResponse(first, '계산 기준이 바뀌었습니다. 다시 계산해주세요.');
+  return { ...first, data: { ...first.data, results: responses.flatMap(response => response.results) } };
+}
+
+async function requestCalculatorConversionBatch({ apiFetch, analysisApiUrl, scores, targets, applicantGender, signal }) {
   const response = await postJson({ apiFetch, url: analysisApiUrl, signal,
     payload: { type: 'get_calculator_conversion', data: { scores, targets, ...(applicantGender ? { applicantGender } : {}) } },
     fallbackError: '환산점수를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.' });
