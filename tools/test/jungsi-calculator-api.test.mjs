@@ -64,7 +64,7 @@ test('cutoffs preserve the third decimal place without a source note', async () 
   const scoped = (await run(body, { targets: [target] })).data.results[0].previewCutoff;
   assert.equal(scoped.scoreScope, 'csat_component');
   assert.deepEqual(calculatorCutoffLines(null, scoped, { showOffer: false }).map(line => line.value), ['740.255점', '742.205점']);
-  assert.equal(calculatorOfferLine(scoped).summary, '수능 기준 약 75%');
+  assert.equal(calculatorOfferLine(scoped).summary, '약 75%');
 });
 
 test('mixed inquiry estimates keep their warning across the change in response format', async () => {

@@ -36,6 +36,14 @@ body[data-app-surface="jungsi-calculator-2027"] :is(a, button, input, select):fo
 .jcalc-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
 .jcalc-section-head .jcalc-eyebrow { margin-bottom: 8px; }
 .jcalc-note { margin: 16px 0; color: var(--sc-ink-muted); font-size: 12px; line-height: 1.85; }
+.jcalc-launch { max-width: 640px; margin: 28px auto 64px; padding: clamp(24px, 6vw, 52px); text-align: center; }
+.jcalc-launch > p[role="status"] { margin: 14px 0 0; color: var(--sc-brand-navy); font-size: clamp(15px, 3vw, 19px); line-height: 1.7; }
+.jcalc-launch > a { margin: 4px 8px; }
+.jcalc-loading { display: flex; align-items: center; gap: 8px; }
+@keyframes jcalc-loading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .jcalc-loading::before { content: ''; flex: none; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid var(--sc-line-subtle); border-top-color: var(--sc-brand-navy); border-radius: 50%; animation: jcalc-loading-spin .8s linear infinite; }
+}
 .jcalc-subjects { display: grid; gap: 18px; margin-top: 24px; }
 .jcalc-subject { min-width: 0; margin: 18px 0 0; padding: 18px 14px; border: 1px solid var(--sc-line-subtle); border-radius: 8px; }
 .jcalc-subjects .jcalc-subject { margin: 0; }

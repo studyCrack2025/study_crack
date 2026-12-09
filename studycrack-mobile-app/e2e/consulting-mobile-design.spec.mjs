@@ -280,10 +280,16 @@ test('공개 메인은 여덟 화면 크기에서 운영과 같은 탭·가격·
     await expect(page.locator('#calculator .hero-price')).toContainText('25,000원');
     await expect(page.locator('#calculatorApply')).toHaveAttribute('href', '#application');
     await expect(page.locator('#calculator input, #calculator select, #calculator form')).toHaveCount(0);
-    for (const image of ['.hero-photo', '.demo-window img']) {
-      const element = page.locator('#calculator').locator(image);
-      await expect.poll(() => element.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
-    }
+    const hero = page.locator('#calculator .hero-photo');
+    await expect.poll(() => hero.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
+    const demo = page.locator('#calculator .demo-window');
+    await demo.scrollIntoViewIfNeeded();
+    const example = demo.getByRole('region', { name: '합격 계산기 결과 예시' });
+    await expect(example).toBeVisible();
+    await expect(example.locator('.jcalc-basic-result-card')).toHaveCount(2);
+    await expect(example.getByText('857.00점', { exact: true })).toBeVisible();
+    await expect(example).toContainText('약 70%');
+    await expect.poll(() => demo.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     await fits(page);
     if ([320, 1440].includes(width)) await page.screenshot({ path: testInfo.outputPath(`consulting-landing-calculator-${width}.png`), fullPage: true });
   }
@@ -484,16 +490,19 @@ test('계산기·컨설팅 해시·새로고침·키보드 전환은 운영과 �
   }
 });
 
-test('계산기 시연 이미지는 원본 열기·확대·닫기를 키보드로 조작하고 포커스를 돌려준다', async ({ page }, testInfo) => {
+test('계산기 시연 화면은 전체 보기·확대·닫기를 키보드로 조작하고 포커스를 돌려준다', async ({ page }, testInfo) => {
   await prepare(page, { loggedIn: false });
   await page.setViewportSize({ width: 320, height: 900 }); await page.goto('/2027-jungsi-consulting#calculator');
-  const opener = page.getByRole('button', { name: '합격 계산기 시연 원본 전체 보기' });
-  await opener.click(); const dialog = page.getByRole('dialog', { name: '합격 계산기 시연 원본' });
+  const opener = page.getByRole('button', { name: '합격 계산기 시연 화면 전체 보기' });
+  await opener.click(); const dialog = page.getByRole('dialog', { name: '합격 계산기 시연 화면' });
   await expect(dialog).toBeVisible(); const zoom = dialog.locator('.demo-zoom');
   await expect(zoom).toHaveText('원본 크기로 확대 +');
   await zoom.click(); await expect(zoom).toHaveAttribute('aria-pressed', 'true');
   await expect(zoom).toHaveText('화면에 맞추기 −');
-  await expect.poll(() => dialog.locator('img').evaluate(node => node.naturalWidth)).toBe(941);
+  await expect(dialog.getByRole('region', { name: '합격 계산기 결과 예시' })).toBeVisible();
+  await expect(dialog).toContainText('857.00점');
+  await expect(dialog).toContainText('약 70%');
+  await expect(dialog.locator('.demo-dialog-preview')).toHaveCSS('min-width', '941px');
   await page.screenshot({ path: testInfo.outputPath('calculator-demo-dialog-320.png') });
   await page.keyboard.press('Escape'); await expect(dialog).toBeHidden(); await expect(opener).toBeFocused();
   await opener.click(); await expect(zoom).toHaveAttribute('aria-pressed', 'false');

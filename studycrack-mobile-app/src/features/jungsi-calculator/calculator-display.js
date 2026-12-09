@@ -29,12 +29,11 @@ function comparableCutoffs(possibility) {
 export function calculatorOfferLine(possibility) {
   const estimate = displayedCutoffs(possibility) && possibility.offerEstimate;
   if (!estimate) return null;
-  const csatComponent = estimate.scope === 'csat_component';
   const percent = `약 ${estimate.percent}%`;
   return {
-    label: csatComponent ? '수능 반영분 추정 합격 가능성' : '추정 합격 가능성',
+    label: '추정 합격 가능성',
     value: `${percent} (${estimate.low}~${estimate.high}%)`,
-    summary: csatComponent ? `수능 기준 ${percent}` : percent
+    summary: percent
   };
 }
 
@@ -69,11 +68,13 @@ export function calculatorCutoffLines(reference, possibility, { showOffer = true
 }
 
 export function previewScoreLabel(cutoff) {
+  if (cutoff.assumedSchoolRecordPoints) return cutoff.inputBasis === 'official' ? '예상 환산점수' : '가채점 환산점수';
   if (cutoff.scoreEstimateBasis === 'preliminary_mixed_inquiry') return '혼합탐구 예상 환산점수';
   if (cutoff.scoreScope === 'csat_component') return cutoff.inputBasis === 'official' ? '수능 반영점수' : '가채점 수능 반영점수';
   return cutoff.inputBasis === 'official' ? '예상 환산점수' : '가채점 환산점수';
 }
 export function previewScoreNote(cutoff) {
+  if (cutoff.assumedSchoolRecordPoints) return `학생부 만점(${cutoff.assumedSchoolRecordPoints}점)을 가정해 내 점수와 두 컷을 같은 척도로 비교합니다. 실제 학생부 점수에 따라 결과가 달라질 수 있습니다.`;
   if (cutoff.scoreEstimateBasis === 'preliminary_mixed_inquiry') return '혼합탐구 환산점수는 확정 결과와 다를 수 있습니다.';
   return cutoff.projectedInputs ? '예상 환산점수는 확정 결과와 다를 수 있습니다.' : null;
 }

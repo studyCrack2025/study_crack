@@ -1,5 +1,5 @@
 import React from 'react';
-import { CalculatorButton, CalculatorNote } from './CalculatorUi.jsx';
+import { CalculatorButton, CalculatorLoading, CalculatorNote } from './CalculatorUi.jsx';
 import { candidateKey, majorMatches, MAX_CANDIDATES, universityMatches } from './calculator-model.js';
 
 export default function CalculatorCatalog({ resource, candidates, onAdd, onRetry }) {
@@ -18,7 +18,7 @@ export default function CalculatorCatalog({ resource, candidates, onAdd, onRetry
   return <section className="jcalc-panel" aria-labelledby="jcalc-search-title">
     <div className="jcalc-section-head"><div><p className="jcalc-eyebrow">02 · 지원 후보</p><h2 id="jcalc-search-title">대학·학과 찾아보기</h2></div></div>
     <CalculatorNote>지역 선택 없이 대학명부터 검색하세요. 검색 목록과 2027학년도 모집 조건의 검증 여부는 다를 수 있습니다.</CalculatorNote>
-    {resource.status === 'loading' && <p className="jcalc-state" role="status">대학·학과 목록을 불러오고 있습니다.</p>}
+    {resource.status === 'loading' && <CalculatorLoading className="jcalc-state">대학·학과 목록을 불러오고 있습니다.</CalculatorLoading>}
     {resource.status === 'error' && <div className="jcalc-state" role="alert"><p>{resource.error}</p><CalculatorButton onClick={onRetry}>목록 다시 불러오기</CalculatorButton></div>}
     {resource.status === 'ready' && (!resource.data.length ? <p className="jcalc-state" role="status">현재 조회할 수 있는 대학·학과가 없습니다.</p> : <>
       {!university ? <>

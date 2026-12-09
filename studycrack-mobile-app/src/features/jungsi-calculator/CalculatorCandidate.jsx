@@ -5,7 +5,7 @@ import { CalculatorButton, CalculatorNote } from './CalculatorUi.jsx';
 import { calculatorIndicator } from './calculator-indicators.js';
 import { calculatorOfferLine, calculatorTrackLabel } from './calculator-display.js';
 
-export function CalculatorCandidateDetails({ target, entry, indicator, representative, label, onRetry, portfolio = false }) {
+export function CalculatorCandidateDetails({ target, entry, indicator, representative, label, onRetry, portfolio = false, expanded = false }) {
   const { universityName, unitName, campusName, trackName } = target.selection;
   const result = entry?.result;
   const offer = result && calculatorOfferLine(result.previewCutoff ?? result.possibility);
@@ -20,7 +20,7 @@ export function CalculatorCandidateDetails({ target, entry, indicator, represent
         {offer && <strong className="jcalc-candidate-estimate" aria-label={offer.label + ' ' + offer.value}>{offer.summary}</strong>}
       </div>
     </header>
-    <details className="jcalc-candidate-details" open={portfolio || undefined}>
+    <details className="jcalc-candidate-details" open={portfolio || expanded || undefined}>
       <summary><span className="jcalc-card-expand">펼쳐보기 <span aria-hidden="true">▾</span></span><span className="jcalc-card-collapse">접기 <span aria-hidden="true">▴</span></span><span className="jcalc-card-context"> {description}</span></summary>
       <p>{result?.selectionCampusName ?? campusName} · {track}</p>
       {result ? <CalculatorResult exactSelection current result={result} offerInDetails={portfolio} />

@@ -1,6 +1,6 @@
 import React from 'react';
 import { getMobileApiBinding } from '../../shared/browser/mobile-runtime.js';
-import { CalculatorButton, CalculatorNote } from './CalculatorUi.jsx';
+import { CalculatorButton, CalculatorLoading, CalculatorNote } from './CalculatorUi.jsx';
 import { CALCULATOR_RISK_BANDS } from './calculator-indicators.js';
 import { requestCalculatorRecommendations } from './calculator-recommendation-api.js';
 
@@ -70,9 +70,9 @@ export default function CalculatorRecommendationPanel({ group, binding, recommen
       {!strategy && <CalculatorButton disabled={disabled} onClick={onEditPreferences}>지원 성향 입력</CalculatorButton>}
       {(shown || error) && <CalculatorButton text disabled={disabled || pending} onClick={() => recommend(Boolean(shown))}>{error ? '추천 다시 시도' : '다시 추천받기'}</CalculatorButton>}
     </div>
-    {pending && <CalculatorNote role="status">지원 후보를 찾고 있습니다…</CalculatorNote>}
+    {(pending || strategy && !disabled && !shown && !error) && <CalculatorLoading>추천 대학·학과를 찾고 있습니다…</CalculatorLoading>}
     {error && <p className="jcalc-error" role="alert">{error}</p>}
-    {shown && <div aria-live="polite">
+    {shown && <div aria-live="polite" aria-busy={pending}>
       {shown.alternative && <CalculatorNote>선택한 지원 성향에 해당하는 후보가 없어 다른 지원 단계의 후보를 보여드려요.</CalculatorNote>}
       {shownItems.length === 0 ? <CalculatorNote>{emptyMessages[shown.emptyReason] ?? '현재 조건에 맞는 추천 후보가 없습니다.'} 대학·학과를 직접 검색할 수 있습니다.</CalculatorNote> : <>
         <ul className="jcalc-recommendation-list">{shownItems.map(item => {
@@ -81,7 +81,7 @@ export default function CalculatorRecommendationPanel({ group, binding, recommen
           return <li key={selection.key}><div>
             <strong>{selection.universityName} · {labels.get(riskBand)}</strong>
             <span>{selection.unitName}</span>
-            <small>{offerEstimate ? `추정 합격 가능성 ${offerEstimate.low}~${offerEstimate.high}%` : '추정치 없음'}</small>
+            <small>{offerEstimate ? `약 ${offerEstimate.percent}%` : '추정치 없음'}</small>
           </div>{selected ? <small>담음</small> : <CalculatorButton text disabled={pending || disabled || !canAdd} aria-label={`${selection.universityName} ${selection.unitName} 이 후보 담기`}
             onClick={() => onPick(target)}>담기</CalculatorButton>}</li>;
         })}</ul>
