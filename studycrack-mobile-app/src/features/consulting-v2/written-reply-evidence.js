@@ -31,7 +31,11 @@ export const assessmentLabel = row => row.reasonCodes.includes('FEMALE_APPLICANT
 export const catalogReason = code => ({ AMBIGUOUS_ENTITY: '캠퍼스·모집단위 확인 필요', FORMULA_REVIEW_PENDING: '환산식 검수 중', CUT_UNAVAILABLE: '비교 가능한 컷 미확인',
   CAPACITY_PENDING: '이월 인원 확정 대기', INELIGIBLE: '지원 요건 미충족', ELIGIBILITY_REVIEW_REQUIRED: '지원 자격 확인 필요',
   SCORE_CONFIRMATION_REQUIRED: '성적표 확인 필요', PARTIAL_SEARCH: '검색 미완료' })[code] || '전형 자료 확인 필요';
-export const signedScore = value => (value > 0 ? '+' : '') + value + '점';
+const writtenPoints = { maximumFractionDigits: 2 };
+const writtenScoreFormatter = new Intl.NumberFormat('ko-KR', writtenPoints);
+const writtenDifferenceFormatter = new Intl.NumberFormat('ko-KR', { ...writtenPoints, signDisplay: 'exceptZero' });
+export const formatWrittenScore = value => writtenScoreFormatter.format(value) + '점';
+export const signedScore = value => writtenDifferenceFormatter.format(value) + '점';
 export const passLineLabel = unit => unit.proof.cut?.passStatistic === 'final_admission_minimum' ? '최종 합격 최저선' : '합격권 추정선';
 export const registeredLineLabel = unit => unit.proof.cut?.registered70Statistic === 'registered_70pct_estimate' ? '등록자 70% 추정선' : '등록자 70%선';
 export function evidenceUrl(value) {

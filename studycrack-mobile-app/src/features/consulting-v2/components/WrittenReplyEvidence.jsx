@@ -1,5 +1,5 @@
 import React from 'react';
-import { assessmentLabel, catalogReason, evidenceBand, evidenceGroup, evidenceUrl, passLineLabel, registeredLineLabel, signedScore, unitEvidenceSources, validReplyEvidence } from '../written-reply-evidence.js';
+import { assessmentLabel, catalogReason, evidenceBand, evidenceGroup, evidenceUrl, formatWrittenScore, passLineLabel, registeredLineLabel, signedScore, unitEvidenceSources, validReplyEvidence } from '../written-reply-evidence.js';
 
 const questionNames = {
   admission_comparison: '지원 가능성', major_alternatives: '다른 학과', application_portfolio: '지원 조합', academic_transfer: '전과·복수전공',
@@ -29,8 +29,8 @@ function EvidenceRows({ evidence, claims, catalog, official, emptyText }) {
     {!claims.length && !catalog.length && !official.length && emptyText ? <p>{emptyText}</p> : claims.map(claim => {
       const unit = evidence.units.find(row => row.admissionUnitId === claim.admissionUnitId), lines = claim.kind === 'cut_comparison' ? unit.referenceLines : null;
       return <article key={unit.admissionUnitId} className="consulting-reply-unit"><h4>{unit.universityName}</h4><p>{unit.campusName} · {unit.admissionUnitName}</p><small>{unit.admissionYear}학년도 · {evidenceGroup(unit.admissionGroup)}{unit.admissionTrackName ? ' · ' + unit.admissionTrackName : ''}{unit.assessment ? ' · ' + assessmentLabel(unit.assessment) : ''}</small>
-        <dl><div><dt>{unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd>{unit.convertedScore}점 {unit.maximumScore !== null && <small>/ {unit.maximumScore}점</small>}</dd></div>
-          {lines ? <><div><dt>{passLineLabel(unit)}</dt><dd>{lines.passLine}점</dd></div><div><dt>{registeredLineLabel(unit)}</dt><dd>{lines.registered70Line}점</dd></div>
+        <dl><div><dt>{unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd>{formatWrittenScore(unit.convertedScore)} {unit.maximumScore !== null && <small>/ {formatWrittenScore(unit.maximumScore)}</small>}</dd></div>
+          {lines ? <><div><dt>{passLineLabel(unit)}</dt><dd>{formatWrittenScore(lines.passLine)}</dd></div><div><dt>{registeredLineLabel(unit)}</dt><dd>{formatWrittenScore(lines.registered70Line)}</dd></div>
             <div><dt>{unit.assessment ? '합격 컷 대비 차이' : '추정선 대비 차이'}</dt><dd>{signedScore(Number((unit.convertedScore - lines.passLine).toFixed(6)))}</dd></div>
             {unit.assessment && <div><dt>등록자 70%선 대비 차이</dt><dd>{signedScore(unit.assessment.registered70Delta)}</dd></div>}
             {unit.possibilityIndex !== null ? <div><dt>가능성 지수 · {evidenceBand(unit.riskBand)}</dt><dd>{unit.possibilityIndex} <small>확률이 아닌 참고 지수</small></dd></div> : null}</> : <div><dt>컷 비교</dt><dd>이 답변에서 사용하지 않음</dd></div>}

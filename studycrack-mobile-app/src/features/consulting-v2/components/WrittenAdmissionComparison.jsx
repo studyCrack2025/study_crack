@@ -1,6 +1,6 @@
 import React from 'react';
 import { getWrittenAdmissionComparison } from '../written-session-api.js';
-import { evidenceGroup } from '../written-reply-evidence.js';
+import { evidenceGroup, formatWrittenScore, signedScore } from '../written-reply-evidence.js';
 
 const basisLabels = {
   official_reviewed: '검수 성적 기준',
@@ -31,9 +31,6 @@ const reasons = {
   carryover: '수시 이월이 있을 때 모집'
 };
 const comparisons = [['atOrAbove70', '70% 컷 이상'], ['between', '합격 컷 이상 · 70% 컷 미만'], ['belowPass', '합격 컷 미만']];
-const points = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 6 });
-const formatScore = value => points.format(value) + '점';
-const formatDifference = value => (value > 0 ? '+' : '') + formatScore(value);
 
 function ComparisonUnit({ unit }) {
   const title = [unit.campusName, unit.unitName].filter(Boolean).join(' · ');
@@ -41,9 +38,9 @@ function ComparisonUnit({ unit }) {
     {Array.isArray(unit.entryMajors) && unit.entryMajors.length > 0 && <small>입학 후 {unit.entryMajors.join('·')} 선택 가능</small>}
     {unit.status === 'comparable' ? <>
       <dl>
-        <div><dt>{unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd><strong>{formatScore(unit.score)}</strong></dd></div>
-        <div><dt>{unit.passStatistic === 'final_admission_minimum' ? '최종 합격 최저선' : '예상 합격 컷'}</dt><dd>{formatScore(unit.pass)} ({formatDifference(unit.passDelta)})</dd></div>
-        <div><dt>{unit.registered70Statistic === 'registered_70pct' ? '등록자 70% 컷' : '예상 등록자 70% 컷'}</dt><dd>{formatScore(unit.registered70)} ({formatDifference(unit.registered70Delta)})</dd></div>
+        <div><dt>{unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd><strong>{formatWrittenScore(unit.score)}</strong></dd></div>
+        <div><dt>{unit.passStatistic === 'final_admission_minimum' ? '최종 합격 최저선' : '예상 합격 컷'}</dt><dd>{formatWrittenScore(unit.pass)} ({signedScore(unit.passDelta)})</dd></div>
+        <div><dt>{unit.registered70Statistic === 'registered_70pct' ? '등록자 70% 컷' : '예상 등록자 70% 컷'}</dt><dd>{formatWrittenScore(unit.registered70)} ({signedScore(unit.registered70Delta)})</dd></div>
       </dl>
       <small>{unit.sourceYear}학년도 입결 기준 · 2027학년도 환산{unit.projectedInputs ? ' · 일부 환산 입력 추정' : ''}{unit.peerEstimate ? ' · 유사 모집단위 참고' : ''}</small>
     </> : <small>{reasons[unit.status] || '비교 자료 확인 필요'}</small>}
@@ -62,9 +59,9 @@ function RankComparison({ rank }) {
       <p>{rank.rows.length}개 전형 중 {rank.counts.evaluated}개 비교{rank.counts.unavailable ? ' · 확인 필요 ' + rank.counts.unavailable + '개' : ''}</p>
       {rank.rows.length > 0 && rank.rows.every(row => row.status === 'eligibility_unverified') && <p>{reasons.eligibility_unverified}</p>}
       <dl className="consulting-written-comparison-counts">{comparisons.map(([key, text]) => <div key={key}><dt>{text}</dt><dd>{rank.counts[key]}개</dd></div>)}</dl>
-      {representative && <p>{representative.unitName} · {evidenceGroup(representative.admissionGroup)} · 학생 {formatScore(representative.score)} / 합격 컷 {formatScore(representative.pass)}</p>}
+      {representative && <p>{representative.unitName} · {evidenceGroup(representative.admissionGroup)} · 학생 {formatWrittenScore(representative.score)} / 합격 컷 {formatWrittenScore(representative.pass)}</p>}
       {rows.length > 0 && <details onToggle={event => setExpanded(event.currentTarget.open)}><summary>모집단위별 점수 보기</summary>{expanded && <>
-        {rank.ranges.map((range, index) => <p key={index}>동일 환산 기준 {range.count}개 전형의 합격 컷 {formatScore(range.minimum)}~{formatScore(range.maximum)} · 중앙값 {formatScore(range.median)}</p>)}
+        {rank.ranges.map((range, index) => <p key={index}>동일 환산 기준 {range.count}개 전형의 합격 컷 {formatWrittenScore(range.minimum)}~{formatWrittenScore(range.maximum)} · 중앙값 {formatWrittenScore(range.median)}</p>)}
         <div className="consulting-written-comparison-rows">{rows.slice(0, visibleCount).map(row => <ComparisonUnit key={row.key} unit={row} />)}</div>
         {rows.length > visibleCount && <button type="button" className="consulting-written-comparison-refresh" onClick={() => setVisibleCount(value => value + 20)}>전형 더 보기</button>}
       </>}</details>}
