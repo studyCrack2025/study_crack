@@ -53,7 +53,9 @@ async function scores(page) {
   await page.getByRole('button', { name: /^(입력 성적 확인|이 성적으로 시작하기)$/ }).click();
 }
 async function candidate(page) {
-  await page.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('가상대학교'); await page.getByRole('button', { name: /가상대학교/ }).click();
+  await page.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('가상대학교');
+  await page.getByRole('list', { name: '대학 검색 결과', exact: true })
+    .getByRole('button', { name: /^가상대학교(?:\s|$)/ }).click();
   await page.getByRole('button', { name: '예시학과 후보에 추가', exact: true }).click();
 }
 const writes = state => state.calls.filter(x => ['student_save_calculator_input', 'student_delete_calculator_input'].includes(x.type));

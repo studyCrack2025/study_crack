@@ -7,7 +7,7 @@ import './calculator-plan-board.css';
 
 const examples = [
   { universityName: '가천대학교', unitName: '경영학과', campusName: '글로벌캠퍼스(성남)', trackName: '수능(일반전형1)',
-    convertedScore: 857, pass: 851.7, registered70: 854.7, percent: 70, riskBand: 'stable' },
+    convertedScore: 857, pass: 851.7, registered70: 854.7, percent: 70, riskBand: 'appropriate' },
   { universityName: '단국대학교', unitName: '미디어커뮤니케이션학부', campusName: '죽전', trackName: '수능(일반학생)',
     convertedScore: 859.5, pass: 878.835, registered70: 881.205, percent: 9, riskBand: 'risky' }
 ];
