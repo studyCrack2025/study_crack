@@ -13,7 +13,7 @@ import CalculatorWorkspace from './CalculatorWorkspace.jsx';
 import useCalculatorAccess from './useCalculatorAccess.js';
 import useCalculatorScoreConversion from './useCalculatorScoreConversion.js';
 import { requestCalculatorConversion } from './calculator-api.js';
-import { CALCULATOR_PATH, candidateKey, clearCalculatorDrafts, editableScores, emptyScores, MAX_CANDIDATES, prepareCalculatorScores, readCalculatorDraft, scoresChanged, uniqueCandidates, writeCalculatorDraft } from './calculator-model.js';
+import { CALCULATOR_PATH, candidateKey, clearCalculatorDrafts, editableScores, emptyScores, prepareCalculatorScores, readCalculatorDraft, scoresChanged, uniqueCandidates, writeCalculatorDraft } from './calculator-model.js';
 import './calculator.css';
 
 function storage() { try { return globalThis.sessionStorage; } catch (_) { return null; } }
@@ -97,8 +97,8 @@ function Workspace({ owner, access, denyAccess, entitlement }) {
   const changeCandidates = next => { invalidate(); setCandidates(next); persist(confirmed, next); };
   return <div hidden={!allowed}><div className="jcalc-layout" data-score-first={!confirmed || undefined}>
     <div className="jcalc-inputs"><CalculatorScoreForm scores={scores} confirmed={confirmed} changed={changed} errors={errors} conversion={scoreConversion} onConfirm={confirm} onChange={value => { invalidate(); setScores(value); setErrors({}); }} />
-      {confirmed && <CalculatorCatalog resource={resource} candidates={candidates} onRetry={() => setAttempt(value => value + 1)} onAdd={candidate => { if (candidates.length < MAX_CANDIDATES) changeCandidates(uniqueCandidates([...candidates, candidate])); }} />}</div>
-    <aside hidden={!confirmed} className="jcalc-panel jcalc-summary" aria-labelledby="jcalc-summary-title"><p className="jcalc-eyebrow">나의 비교 후보</p><h2 id="jcalc-summary-title">지원 후보 {candidates.length}<small> / {MAX_CANDIDATES}</small></h2>
+      {confirmed && <CalculatorCatalog resource={resource} candidates={candidates} onRetry={() => setAttempt(value => value + 1)} onAdd={candidate => changeCandidates(uniqueCandidates([...candidates, candidate]))} />}</div>
+    <aside hidden={!confirmed} className="jcalc-panel jcalc-summary" aria-labelledby="jcalc-summary-title"><p className="jcalc-eyebrow">나의 비교 후보</p><h2 id="jcalc-summary-title">지원 후보 {candidates.length}개</h2>
       <CalculatorNote role="status">{confirmed ? changed ? '성적 수정 중 · 입력 성적을 다시 확인해주세요.' : `${confirmed.basis === 'official' ? '성적표' : '가채점 원점수'} 기준 · 성적 입력 확인 완료` : '성적을 확인하고 비교할 후보를 담아보세요.'}</CalculatorNote>
       <button className="jcalc-primary jcalc-calculate" type="button" disabled={!queriesOpen || !confirmed || changed || !candidates.length || conversion.status === 'loading'} onClick={calculate}>{conversion.status === 'loading' ? '분석 자료 확인 중…' : '환산점수·가능성 조회'}</button>
       {conversion.status === 'loading' ? <CalculatorLoading>계산 결과를 불러오고 있습니다.</CalculatorLoading>

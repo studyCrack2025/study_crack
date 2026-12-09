@@ -4,7 +4,6 @@ import { FOREIGN_LANGUAGE_SUBJECTS, SPLIT_SCORE_LIMITS } from '../consulting-v2/
 
 export const CALCULATOR_PATH = '/2027-jungsi-consulting/calculator';
 export const CALCULATOR_YEAR = 2027;
-export const MAX_CANDIDATES = 6;
 export const DRAFT_PREFIX = 'sc_jungsi_calculator_v1:';
 export { FOREIGN_LANGUAGE_SUBJECTS };
 export const SUBJECTS = [
@@ -115,14 +114,14 @@ export function uniqueCandidates(items) {
       unique.set(candidateKey(candidate), candidate);
     }
   }
-  return [...unique.values()].slice(0, MAX_CANDIDATES);
+  return [...unique.values()];
 }
 
 export function readCalculatorDraft(storage, owner) {
   try {
     if (!owner) return { confirmed: null, candidates: [] };
     const text = storage.getItem(DRAFT_PREFIX + encodeURIComponent(owner));
-    if (!text || text.length > 24000) return { confirmed: null, candidates: [] };
+    if (!text) return { confirmed: null, candidates: [] };
     const data = JSON.parse(text);
     if (data.version !== 1 || data.owner !== owner || data.admissionYear !== CALCULATOR_YEAR) return { confirmed: null, candidates: [] };
     const score = prepareCalculatorScores(data.confirmed);

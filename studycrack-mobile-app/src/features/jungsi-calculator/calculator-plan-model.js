@@ -1,6 +1,5 @@
 import { normalizeStoredCalculatorInput } from './calculator-storage-api.js';
 import { calculatorDigest, calculatorLabel, calculatorRecordId, calculatorSelectionKey } from './calculator-validation.js';
-import { MAX_CANDIDATES } from './calculator-model.js';
 
 export const CALCULATOR_GROUPS = [['ga', '가군'], ['na', '나군'], ['da', '다군']];
 export const emptyRepresentatives = () => ({ ga: null, na: null, da: null });
@@ -12,7 +11,7 @@ export function normalizePlanSelection(value) {
   return Object.fromEntries(['key', 'recordId', 'trackId', 'admissionGroup', 'universityName', 'campusName', 'unitName', 'trackName', 'catalogDigest'].map(key => [key, value[key]]));
 }
 export function normalizePlanTargets(scores, value) {
-  if (!Array.isArray(value) || value.length > 6) return null;
+  if (!Array.isArray(value)) return null;
   const targets = [], seen = new Set(), selections = new Set();
   for (const row of value) {
     const prepared = normalizeStoredCalculatorInput({ scores, targets: [row] });
@@ -64,7 +63,7 @@ export function samePlanSelection(a, b) {
 }
 
 export function addCalculatorPlanCandidate(draft, target) {
-  if (draft.targets.length >= MAX_CANDIDATES || draft.targets.some(row => samePlanSelection(row, target))) return draft;
+  if (draft.targets.some(row => samePlanSelection(row, target))) return draft;
   const group = target.selection.admissionGroup;
   const representatives = draft.targets.some(row => row.selection.admissionGroup === group)
     ? draft.representatives : { ...draft.representatives, [group]: target.selection.key };

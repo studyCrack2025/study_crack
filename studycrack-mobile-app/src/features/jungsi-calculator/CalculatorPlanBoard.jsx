@@ -8,7 +8,7 @@ import { requestCalculatorCatalog } from './calculator-catalog-api.js';
 import { calculatorIndicator, calculatorSelectionNotice } from './calculator-indicators.js';
 import { calculatorTrackLabel } from './calculator-display.js';
 import { CALCULATOR_GROUPS, planTargetKey, samePlanSelection } from './calculator-plan-model.js';
-import { MAX_CANDIDATES, universityMatches } from './calculator-model.js';
+import { universityMatches } from './calculator-model.js';
 import './calculator-plan-board.css';
 
 const CalculatorRecommendationPanel = React.lazy(() => import('./CalculatorRecommendationPanel.jsx'));
@@ -111,7 +111,6 @@ function UnitPicker({ group, trigger, currentTarget, onClose, onAdd, denyAccess,
   const indexMatches = React.useMemo(() => index.items.filter(school =>
     universityMatches([school.name, school.displayName, ...school.campuses, ...school.aliases].join(' '), term)), [index.items, term]);
   const page = useIndex ? { ...index, items: indexMatches, nextCursor: null } : resource;
-  const full = inline && targets.length >= MAX_CANDIDATES;
   const alreadyAdded = target => targets.some(row => samePlanSelection(row, target));
   React.useEffect(() => {
     if (restoring.current) { restoring.current = false; return; }
@@ -187,10 +186,9 @@ function UnitPicker({ group, trigger, currentTarget, onClose, onAdd, denyAccess,
       {inline && active && <CalculatorButton text onClick={onDeactivate}>검색 접기</CalculatorButton>}
     </div>}
     {inline && <CalculatorNote role="status" className={numericOnly ? 'jcalc-picker-announcement' : 'jcalc-note'}>{lastAdded}</CalculatorNote>}
-    {full && <CalculatorNote>한 조합에는 후보를 최대 {MAX_CANDIDATES}개 담을 수 있습니다.</CalculatorNote>}
     {showRecommendation && <React.Suspense fallback={<CalculatorLoading>추천 화면을 준비하고 있습니다…</CalculatorLoading>}><CalculatorRecommendationPanel group={group} binding={binding}
       recommendation={{ ...recommendation, onEditPreferences: () => { if (recommendation.onEditPreferences() && !inline) onClose(); } }} disabled={locked} saved={savedRecommendation} onResults={onRecommendation} currentTarget={currentTarget} denyAccess={denyAccess}
-      canAdd={!full} alreadyAdded={inline ? alreadyAdded : undefined}
+      alreadyAdded={inline ? alreadyAdded : undefined}
       onPick={target => { if (currentTarget && !globalThis.confirm('현재 군의 지원 후보를 바꿀까요?')) return; add(target); }} /></React.Suspense>}
     {!showResults ? !inline && <CalculatorNote>대학명을 입력하면 검색 결과가 표시됩니다.</CalculatorNote> : <>
     {page.status === 'loading' && !locked && <CalculatorLoading>{university ? '학과를 검색하고 있습니다…' : '대학을 검색하고 있습니다…'}</CalculatorLoading>}
@@ -206,7 +204,7 @@ function UnitPicker({ group, trigger, currentTarget, onClose, onAdd, denyAccess,
         : recommendationEligibility === 'female' && (recommendation?.manualApplicantGender ?? recommendation?.applicantGender) !== 'female' ? '여성 지원 자격 확인 필요' : '';
       const track = calculatorTrackLabel(target.selection.trackName);
       const holdLabel = calculationHoldReason && calculatorSelectionNotice({ reasonCodes: [calculationHoldReason] })?.label;
-      return <li key={target.selection.key}><div><span>{target.selection.unitName}</span><small>{target.selection.campusName} · {track}</small>{holdLabel && <small>{holdLabel}</small>}{eligibilityNote && <small>{eligibilityNote}</small>}</div><CalculatorButton disabled={selected || locked || full} aria-label={`${target.selection.universityName} ${target.selection.unitName} ${track} ${action}`} onClick={() => add(candidate)}>{selected ? inline ? '담은 후보' : '선택됨' : currentTarget ? '이 후보로 바꾸기' : '후보 추가'}</CalculatorButton></li>;
+      return <li key={target.selection.key}><div><span>{target.selection.unitName}</span><small>{target.selection.campusName} · {track}</small>{holdLabel && <small>{holdLabel}</small>}{eligibilityNote && <small>{eligibilityNote}</small>}</div><CalculatorButton disabled={selected || locked} aria-label={`${target.selection.universityName} ${target.selection.unitName} ${track} ${action}`} onClick={() => add(candidate)}>{selected ? inline ? '담은 후보' : '선택됨' : currentTarget ? '이 후보로 바꾸기' : '후보 추가'}</CalculatorButton></li>;
     })}</ul>}
     {page.nextCursor !== null && <CalculatorButton text={numericOnly} disabled={page.status !== 'ready'} onClick={() => setCursor(page.nextCursor)}>{university ? '학과 더 보기' : '대학 더 보기'}</CalculatorButton>}
     </>}
@@ -305,10 +303,10 @@ export default function CalculatorPlanBoard({ targets, archivedTargets, conversi
         </li></ul></fieldset>}
       </section>;
     })}</div>
-    <CalculatorNote>{multiCandidate ? `담은 후보 ${targets.length} / ${MAX_CANDIDATES}개` : `가·나·다군에서 한 곳씩 선택할 수 있습니다. 현재 ${targets.length} / 3개`}</CalculatorNote>
+    <CalculatorNote>{multiCandidate ? `담은 후보 ${targets.length}개` : `가·나·다군에서 한 곳씩 선택할 수 있습니다. 현재 ${targets.length} / 3개`}</CalculatorNote>
     {numericOnly && Object.values(representatives).some(Boolean) && <CalculatorRepresentativeSummary compact targets={targets} representatives={representatives} />}
     {archivedTargets.length > 0 && <details className="jcalc-panel"><summary>이전에 저장한 후보 ({archivedTargets.length})</summary><fieldset className="jcalc-workspace-fields" disabled={locked}><ul className="jcalc-candidates">{archivedTargets.map(target => <li key={planTargetKey(target)}><strong>{target.selection?.universityName || target.university}</strong><span>{target.selection?.unitName || target.major}</span>{target.selection
-      ? <><small>{target.selection.campusName} · {calculatorTrackLabel(target.selection.trackName)}</small><CalculatorButton text disabled={multiCandidate && targets.length >= MAX_CANDIDATES} onClick={() => { selectGroup(target.selection.admissionGroup); onAdd(target); }}>{CALCULATOR_GROUPS.find(([key]) => key === target.selection.admissionGroup)[1]} 후보로 선택</CalculatorButton></>
+      ? <><small>{target.selection.campusName} · {calculatorTrackLabel(target.selection.trackName)}</small><CalculatorButton text onClick={() => { selectGroup(target.selection.admissionGroup); onAdd(target); }}>{CALCULATOR_GROUPS.find(([key]) => key === target.selection.admissionGroup)[1]} 후보로 선택</CalculatorButton></>
       : <small>모집군을 확인하려면 군별 검색에서 다시 찾아보세요.</small>}</li>)}</ul></fieldset></details>}
     {visible && picker && (!locked || saving) && (picker.mode === 'browse' ? <CalculatorCatalogDialog {...picker} onClose={() => setPicker(null)} denyAccess={denyAccess} />
       : <UnitPicker {...picker} locked={locked} recommendation={recommendation} savedRecommendation={recommendations[picker.group]}

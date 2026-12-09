@@ -9,7 +9,7 @@ import CalculatorPlanBoard from './CalculatorPlanBoard.jsx';
 import { createCalculatorComparisonPortfolio, createCalculatorPortfolio } from './calculator-portfolio-model.js';
 import { addCalculatorPlanCandidate, calculatorPlanDraft, planTargetKey, removeCalculatorPlanCandidate, setPlanTarget } from './calculator-plan-model.js';
 import { requestCalculatorConversion } from './calculator-api.js';
-import { candidateKey, editableScores, emptyScores, MAX_CANDIDATES, SUBJECTS, prepareCalculatorScores, scoresChanged } from './calculator-model.js';
+import { candidateKey, editableScores, emptyScores, SUBJECTS, prepareCalculatorScores, scoresChanged } from './calculator-model.js';
 import { CALCULATOR_STORAGE_CONSENT } from './calculator-storage-api.js';
 import { parseRecommendationPreferences } from './calculator-recommendation-preferences.js';
 import useCalculatorScoreConversion from './useCalculatorScoreConversion.js';
@@ -280,8 +280,8 @@ function WorkspaceEditor({ store, enabled, service, denyAccess, grouped, recomme
           onRemove={key => multiCandidate ? setDraft(previous => removeCalculatorPlanCandidate(previous, key)) : setTargets(previous => previous.filter(target => planTargetKey(target) !== key))} />
         {!multiCandidate && <div className="jcalc-plan-save-mobile">{savePlanButton(locked)}</div>}
       </section> : <>
-      <fieldset className="jcalc-workspace-fields" disabled={locked}><CalculatorCatalog resource={catalog} candidates={targets} onRetry={() => setCatalogAttempt(value => value + 1)} onAdd={target => { if (targets.length < MAX_CANDIDATES) setTargets(previous => [...previous, target]); }} /></fieldset>
-      <section className="jcalc-panel" aria-label="현재 지원 조합"><div className="jcalc-section-head"><h2>지원 후보 {targets.length} / {MAX_CANDIDATES}</h2>{targets.length > 0 && <CalculatorButton disabled={locked || !calculationEnabled || conversion.status === 'loading'} onClick={() => setQueryAttempt(value => value + 1)}>다시 계산</CalculatorButton>}</div>
+      <fieldset className="jcalc-workspace-fields" disabled={locked}><CalculatorCatalog resource={catalog} candidates={targets} onRetry={() => setCatalogAttempt(value => value + 1)} onAdd={target => setTargets(previous => previous.some(row => candidateKey(row) === candidateKey(target)) ? previous : [...previous, target])} /></fieldset>
+      <section className="jcalc-panel" aria-label="현재 지원 조합"><div className="jcalc-section-head"><h2>지원 후보 {targets.length}개</h2>{targets.length > 0 && <CalculatorButton disabled={locked || !calculationEnabled || conversion.status === 'loading'} onClick={() => setQueryAttempt(value => value + 1)}>다시 계산</CalculatorButton>}</div>
         {!targets.length && <CalculatorNote>대학과 학과를 검색해 지원 후보를 담아주세요.</CalculatorNote>}
         {conversion.key === queryKey && conversion.status === 'loading' && <CalculatorLoading>지원 후보를 계산하고 있습니다…</CalculatorLoading>}
         {conversion.key === queryKey && conversion.status === 'error' && <p className="jcalc-error" role="alert">{conversion.error}</p>}

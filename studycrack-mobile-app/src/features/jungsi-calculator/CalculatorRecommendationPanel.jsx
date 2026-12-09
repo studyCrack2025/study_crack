@@ -14,7 +14,7 @@ const emptyMessages = {
 };
 const visibleRecommendations = data => data?.alternative ? [data.alternative] : data?.items ?? [];
 
-export default function CalculatorRecommendationPanel({ group, binding, recommendation, saved, onResults, currentTarget, onPick, denyAccess, disabled, canAdd = true, alreadyAdded }) {
+export default function CalculatorRecommendationPanel({ group, binding, recommendation, saved, onResults, currentTarget, onPick, denyAccess, disabled, alreadyAdded }) {
   const { scores, preferences, revision, eligibilityEnabled, applicationId, onEditPreferences, manualApplicantGender } = recommendation;
   const consulting = React.useMemo(() => getMobileApiBinding('consulting', 'consultingApiUrl'), []);
   const strategy = preferences.strategy;
@@ -82,7 +82,7 @@ export default function CalculatorRecommendationPanel({ group, binding, recommen
             <strong>{selection.universityName} · {labels.get(riskBand)}</strong>
             <span>{selection.unitName}</span>
             <small>{offerEstimate ? `약 ${offerEstimate.percent}%` : '추정치 없음'}</small>
-          </div>{selected ? <small>담음</small> : <CalculatorButton text disabled={pending || disabled || !canAdd} aria-label={`${selection.universityName} ${selection.unitName} 이 후보 담기`}
+          </div>{selected ? <small>담음</small> : <CalculatorButton text disabled={pending || disabled} aria-label={`${selection.universityName} ${selection.unitName} 이 후보 담기`}
             onClick={() => onPick(target)}>담기</CalculatorButton>}</li>;
         })}</ul>
         {current.unchanged && <CalculatorNote>현재 조건에서 다른 추천 조합을 찾지 못했어요.</CalculatorNote>}

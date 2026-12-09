@@ -60,17 +60,20 @@ async function setup(page, options = {}) {
       if (state.deferCatalog) await new Promise(resolve => { state.catalogRelease = resolve; });
       expect(options.grouped).toBe(true); const { admissionGroup, query, cursor, view, universityKey } = body.data;
       const schoolKey = 'UNIV_' + '1'.repeat(32);
+      const catalogTargets = (options.catalogTargets ?? groupedTargets).filter(row => row.selection.admissionGroup === admissionGroup);
       if (view === 'universities') {
-        const items = '예시대학교'.includes(query) ? [{ universityKey: schoolKey, name: '예시대학교', campuses: ['서울캠퍼스'], unitCount: 2 }] : [];
+        const items = '예시대학교'.includes(query) ? [{ universityKey: schoolKey, name: '예시대학교', campuses: ['서울캠퍼스'], unitCount: catalogTargets.length }] : [];
         return route.fulfill({ json: { success: true, contractVersion: 'calculator-universities-v1', admissionYear: 2027, catalogDigest, admissionGroup, query, total: items.length, items, nextCursor: null } });
       }
       expect(view).toBe('units'); expect(universityKey).toBe(schoolKey);
-      const rows = groupedTargets.filter(row => row.selection.admissionGroup === admissionGroup && (!query || row.university.includes(query)))
+      const rows = catalogTargets.filter(row => !query || row.university.includes(query))
         .map(row => row.selection.key === options.holdSelectionKey
           ? { ...row, calculationHoldReason: 'SELECTION_EXTERNAL_REFERENCE_PENDING' } : row);
       return route.fulfill({ json: { success: true, contractVersion: 'calculator-catalog-v1', admissionYear: 2027, catalogDigest, admissionGroup, query, universityKey, total: rows.length, items: rows.slice(cursor), nextCursor: null } });
     }
-    expect(body.type).toBe('get_calculator_conversion'); const converted = calculatorRawPreviewFixture(body.data.scores, body.data.targets);
+    expect(body.type).toBe('get_calculator_conversion');
+    expect(body.data.targets.length).toBeLessThanOrEqual(6);
+    const converted = calculatorRawPreviewFixture(body.data.scores, body.data.targets);
     state.conversionCalls.push(body.data.targets);
     if (options.approvedRawCutoff) converted.release = { dataReleaseId: 'ADMISSION_RELEASE_2027_TEST', contentDigest: catalogDigest, formulaVersion: 'formula-1.0.0', eligibilityRuleVersion: 'eligibility-1.0.0' };
     converted.results.forEach((row, index) => {
@@ -131,7 +134,7 @@ async function setup(page, options = {}) {
       const groups = data.targets.map(target => target.selection?.admissionGroup);
       if (options.grouped) {
         expect(groups.every(Boolean)).toBe(true);
-        if (options.multiCandidate) { expect(data.planSelectionVersion).toBe(2); expect(groups.length).toBeLessThanOrEqual(6); }
+        if (options.multiCandidate) expect(data.planSelectionVersion).toBe(2);
         else expect(new Set(groups).size).toBe(groups.length);
       }
       const oldGroups = old?.targets.map(target => target.selection?.admissionGroup);
@@ -166,6 +169,36 @@ async function addTarget(page) {
   await page.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('예시대학교'); await page.getByRole('button', { name: /예시대학교/ }).click();
   await page.getByRole('button', { name: '예시학과 후보에 추가', exact: true }).click();
 }
+
+test('같은 모집군의 일곱 번째 후보를 추가하고 저장한 뒤 모두 계산한다', async ({ page }) => {
+  const first = groupedTargets[0];
+  const catalogTargets = Array.from({ length: 7 }, (_, index) => {
+    const number = index + 1;
+    return { ...first, admissionUnitId: `UNIT_TEST_GA_${number}`, selection: {
+      ...first.selection, key: 'PICK_' + number.toString(16).padStart(32, '0'),
+      recordId: 'U_' + number.toString(16).padStart(16, '0'), trackId: `TRACK_TEST_${number}`, trackName: `일반전형${number}`
+    } };
+  });
+  const plan = { planId: 'PLAN_TEST_1', revision: 1, name: '가군 비교', targets: catalogTargets.slice(0, 6),
+    representatives: { ga: first.selection.key, na: null, da: null }, updatedAt: at };
+  const state = await setup(page, { grouped: true, multiCandidate: true, catalogTargets, approvedRawCutoff: true,
+    record: { ...empty(), status: 'saved', updatedAt: at, revision: 1, consentAccepted: true, canDelete: true,
+      profile: { revision: 1, updatedAt: at, scores: raw }, plans: [plan], lastSavedPlanId: plan.planId } });
+  const group = page.getByRole('region', { name: '가군 지원 후보', exact: true });
+  const cards = group.locator('.jcalc-group-candidates > li');
+  await expect(cards).toHaveCount(6);
+  await group.getByRole('searchbox', { name: '대학명 검색' }).fill('예시대학교');
+  await group.getByRole('list', { name: '대학 검색 결과', exact: true }).getByRole('button', { name: /예시대학교/ }).click();
+  await group.getByRole('button', { name: /일반전형7 후보에 추가$/ }).click();
+  await expect(page.getByText('담은 후보 7개', { exact: true })).toBeVisible();
+  await expect.poll(() => state.record.plans[0].targets.length).toBe(7);
+  await expect(cards.getByText('약 75%', { exact: true })).toHaveCount(7);
+  state.conversionCalls.length = 0;
+  await page.reload();
+  await expect(cards).toHaveCount(7);
+  await expect(cards.getByText('약 75%', { exact: true })).toHaveCount(7);
+  expect(state.conversionCalls.map(batch => batch.length)).toEqual([6, 1]);
+});
 
 test('출시 전 추천 일정을 알리고 서버 공개 후 추천과 검색의 진행 상태를 표시한다', async ({ page }) => {
   const openingAt = '2026-12-09T20:00:00+09:00';
