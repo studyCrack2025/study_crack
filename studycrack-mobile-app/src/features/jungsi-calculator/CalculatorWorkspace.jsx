@@ -1,5 +1,5 @@
 import React from 'react';
-import { CalculatorButton, CalculatorNote, CalculatorTabs } from './CalculatorUi.jsx';
+import { CalculatorButton, CalculatorLoading, CalculatorNote, CalculatorTabs } from './CalculatorUi.jsx';
 import { getMobileApiBinding } from '../../shared/browser/mobile-runtime.js';
 import { fetchUniversityCatalog } from '../analysis/api.js';
 import CalculatorScoreForm from './CalculatorScoreForm.jsx';
@@ -35,8 +35,9 @@ function ScoreSummary({ profile, estimates, onEdit, disabled }) {
   </section>;
 }
 
-function WorkspaceEditor({ store, enabled, calculationEnabled, calculationMode, denyAccess, grouped, recommendations }) {
+function WorkspaceEditor({ store, enabled, service, denyAccess, grouped, recommendations }) {
   const data = store.resource.data, binding = React.useMemo(() => getMobileApiBinding('analysis', 'analysisApiUrl'), []);
+  const { calculationEnabled, calculationMode } = service;
   const multiCandidate = grouped && data.planSelectionVersion === 2;
   const initialPlan = data.plans.find(plan => plan.planId === data.lastSavedPlanId)
     || (multiCandidate ? data.plans.reduce((latest, plan) => !latest || latest.updatedAt < plan.updatedAt ? plan : latest, null) : null);
@@ -215,10 +216,6 @@ function WorkspaceEditor({ store, enabled, calculationEnabled, calculationMode, 
     if (result.ok) { openPlan(result.data.plans.find(plan => plan.planId === result.data.lastSavedPlanId) || null); setMessage('지원 조합을 삭제했습니다.'); }
   };
   if (data.status === 'restricted') return <section className="jcalc-panel" aria-label="저장 자료 관리"><h2>현재 이용 상태를 확인해주세요.</h2><CalculatorNote>이용 정보를 다시 확인한 뒤 저장 자료를 열 수 있습니다.</CalculatorNote><CalculatorButton disabled={store.busy} onClick={store.load}>저장 상태 다시 확인</CalculatorButton><CalculatorButton text disabled={store.busy} onClick={async () => { if (globalThis.confirm('이전에 저장한 성적과 지원 조합을 모두 삭제할까요?')) await store.mutate('student_delete_calculator_workspace', { confirmed: true }); }}>저장 자료 전체 삭제</CalculatorButton></section>;
-  const calculationStatus = <>
-    {targets.length > 0 && !calculationEnabled && <CalculatorNote>정식 공개 전입니다. 성적과 지원 조합은 저장할 수 있습니다.</CalculatorNote>}
-    {!grouped && conversion.key === queryKey && conversion.status === 'loading' && <CalculatorNote role="status">지원 후보를 계산하고 있습니다…</CalculatorNote>}
-  </>;
   const savePlanButton = disabled => <CalculatorButton primary disabled={disabled || Boolean(nameEdit) || !planDirty || !targets.length && !baseline} onClick={() => savePlan()}>변경사항 저장</CalculatorButton>;
   const tabPanel = key => ({ role: 'tabpanel', id: `${tabsId}-panel-${key}`, 'aria-labelledby': `${tabsId}-tab-${key}`, hidden: view !== key });
   const portfolioStatus = !profile ? '성적을 저장하고 지원 후보를 담아주세요.' : store.busy ? '대표 조합을 저장하고 있습니다…'
@@ -266,7 +263,6 @@ function WorkspaceEditor({ store, enabled, calculationEnabled, calculationMode, 
         {grouped && !portfolio && <CalculatorNote>{planDirty ? '변경사항을 저장하면 포트폴리오를 볼 수 있습니다.' : !targets.length ? '지원할 대학·학과를 선택해주세요.' : '현재 성적의 계산이 끝나면 포트폴리오를 볼 수 있습니다.'}</CalculatorNote>}
       </section>}
       {grouped ? <section className="jcalc-group-area" aria-label="군별 지원 조합">
-        {calculationStatus}
         <CalculatorPlanBoard key={multiCandidate ? 'comparison' : 'legacy'} visible={view === 'plan' && enabled} targets={targets} archivedTargets={[...archived.values()]} locked={multiCandidate ? boardLocked : locked} saving={enabled && data.canSave && store.busy} denyAccess={denyAccess}
           conversions={groupConversion.byTarget} onRetry={groupConversion.retry} multiCandidate={multiCandidate} representatives={representatives}
           representativeToolbar={multiCandidate && <div className="jcalc-workspace-actions">
@@ -278,7 +274,8 @@ function WorkspaceEditor({ store, enabled, calculationEnabled, calculationMode, 
             <CalculatorButton disabled={!portfolio} onClick={openPortfolio}>포트폴리오 보기</CalculatorButton>
           </div>}
           onRepresentative={target => setDraft(previous => ({ ...previous, representatives: { ...previous.representatives, [target.selection.admissionGroup]: target.selection.key } }))}
-          recommendation={calculationEnabled && showRecommendations ? { scores: profile.scores, preferences, revision: profile.revision, eligibilityEnabled, applicantGender: profile.applicantGender, applicationId: data.applicationId, onEditPreferences: () => (!multiCandidate || !dirty) && editScoreProfile() } : null}
+          recommendation={showRecommendations ? { scores: profile.scores, preferences, revision: profile.revision, eligibilityEnabled, applicantGender: profile.applicantGender,
+            applicationId: data.applicationId, onEditPreferences: () => (!multiCandidate || !dirty) && editScoreProfile() } : null}
           onAdd={target => multiCandidate ? setDraft(previous => addCalculatorPlanCandidate(previous, target)) : setTargets(previous => setPlanTarget(previous, target))}
           onRemove={key => multiCandidate ? setDraft(previous => removeCalculatorPlanCandidate(previous, key)) : setTargets(previous => previous.filter(target => planTargetKey(target) !== key))} />
         {!multiCandidate && <div className="jcalc-plan-save-mobile">{savePlanButton(locked)}</div>}
@@ -286,7 +283,7 @@ function WorkspaceEditor({ store, enabled, calculationEnabled, calculationMode, 
       <fieldset className="jcalc-workspace-fields" disabled={locked}><CalculatorCatalog resource={catalog} candidates={targets} onRetry={() => setCatalogAttempt(value => value + 1)} onAdd={target => { if (targets.length < MAX_CANDIDATES) setTargets(previous => [...previous, target]); }} /></fieldset>
       <section className="jcalc-panel" aria-label="현재 지원 조합"><div className="jcalc-section-head"><h2>지원 후보 {targets.length} / {MAX_CANDIDATES}</h2>{targets.length > 0 && <CalculatorButton disabled={locked || !calculationEnabled || conversion.status === 'loading'} onClick={() => setQueryAttempt(value => value + 1)}>다시 계산</CalculatorButton>}</div>
         {!targets.length && <CalculatorNote>대학과 학과를 검색해 지원 후보를 담아주세요.</CalculatorNote>}
-        {calculationStatus}
+        {conversion.key === queryKey && conversion.status === 'loading' && <CalculatorLoading>지원 후보를 계산하고 있습니다…</CalculatorLoading>}
         {conversion.key === queryKey && conversion.status === 'error' && <p className="jcalc-error" role="alert">{conversion.error}</p>}
         <fieldset className="jcalc-workspace-fields" disabled={locked}><ul className="jcalc-candidates">{targets.map(target => <li key={candidateKey(target)}><strong>{target.university}</strong><span>{target.major}</span><CalculatorResult current={currentResult} result={conversion.data?.results.find(row => candidateKey(row) === candidateKey(target))} selectedId={target.admissionUnitId} onSelect={id => setTargets(previous => previous.map(row => candidateKey(row) === candidateKey(target) ? { ...row, admissionUnitId: id } : row))} /><CalculatorButton text aria-label={`${target.university} ${target.major} 후보 삭제`} onClick={() => setTargets(previous => previous.filter(row => candidateKey(row) !== candidateKey(target)))}>후보 삭제</CalculatorButton></li>)}</ul></fieldset>
       </section>
@@ -294,15 +291,18 @@ function WorkspaceEditor({ store, enabled, calculationEnabled, calculationMode, 
     </> : <section className="jcalc-panel"><CalculatorNote>성적을 저장하면 지원 후보를 담을 수 있습니다.</CalculatorNote><CalculatorButton onClick={() => selectView('score')}>내 성적 입력</CalculatorButton></section>}
     </div>
     {grouped && <div {...tabPanel('portfolio')}>{view === 'portfolio' && (portfolio
-      ? <React.Suspense fallback={<CalculatorNote role="status">포트폴리오를 준비하고 있습니다…</CalculatorNote>}><CalculatorPortfolio model={portfolio} onBack={closePortfolio} onRetry={calculationEnabled ? groupConversion.retry : undefined} focusOnMount={Boolean(portfolioTrigger.current)} /></React.Suspense>
+      ? <React.Suspense fallback={<CalculatorLoading>포트폴리오를 준비하고 있습니다…</CalculatorLoading>}><CalculatorPortfolio model={portfolio} onBack={closePortfolio} onRetry={calculationEnabled ? groupConversion.retry : undefined} focusOnMount={Boolean(portfolioTrigger.current)} /></React.Suspense>
       : <section className="jcalc-panel"><h2>나의 정시 포트폴리오</h2><CalculatorNote role="status">{portfolioStatus}</CalculatorNote><CalculatorButton onClick={profile ? closePortfolio : () => selectView('score')}>{profile ? '지원 조합으로 돌아가기' : '내 성적 입력'}</CalculatorButton></section>)}
     </div>}
     {data.canDelete && <details className="jcalc-data-settings"><summary>저장 자료 관리</summary><CalculatorNote>저장한 성적과 모든 지원 조합을 삭제할 수 있습니다.</CalculatorNote><CalculatorButton text disabled={!enabled || store.busy} onClick={async () => { if (!globalThis.confirm('저장한 성적과 모든 지원 조합을 삭제할까요?')) return; await store.mutate('student_delete_calculator_workspace', { confirmed: true }); }}>저장 자료 전체 삭제</CalculatorButton></details>}
   </div>;
 }
 
-export default function CalculatorWorkspace({ entitlement, enabled, calculationEnabled, calculationMode, denyAccess, grouped = false, recommendations = false }) {
+export default function CalculatorWorkspace({ entitlement, enabled, service, denyAccess, grouped = false, recommendations = false }) {
   const store = useCalculatorWorkspace(entitlement.applicationId, enabled);
-  if (!store.resource.data) return enabled && <section className="jcalc-panel" aria-label="계산기 저장 자료"><CalculatorNote role={store.resource.status === 'error' ? 'alert' : 'status'}>{store.resource.status === 'error' ? store.resource.error : '저장한 성적과 조합을 불러오고 있습니다…'}</CalculatorNote>{store.resource.status === 'error' && <CalculatorButton onClick={store.load}>저장 자료 다시 불러오기</CalculatorButton>}</section>;
-  return <div hidden={!enabled}><WorkspaceEditor key={store.resource.data.workspaceId} store={store} enabled={enabled} calculationEnabled={calculationEnabled} calculationMode={calculationMode} denyAccess={denyAccess} grouped={grouped} recommendations={recommendations} /></div>;
+  if (!store.resource.data) return enabled && <section className="jcalc-panel" aria-label="계산기 저장 자료">
+    {store.resource.status === 'error' ? <><CalculatorNote role="alert">{store.resource.error}</CalculatorNote><CalculatorButton onClick={store.load}>저장 자료 다시 불러오기</CalculatorButton></>
+      : <CalculatorLoading>저장한 성적과 조합을 불러오고 있습니다…</CalculatorLoading>}
+  </section>;
+  return <div hidden={!enabled}><WorkspaceEditor key={store.resource.data.workspaceId} store={store} enabled={enabled} service={service} denyAccess={denyAccess} grouped={grouped} recommendations={recommendations} /></div>;
 }

@@ -27,7 +27,7 @@ function representativeCard(group, label, target, result) {
   const score = formal || preview || hasReference ? {
     label: formal ? previewScoreLabel({ inputBasis: 'official', scoreScope }) : preview ? previewScoreLabel(preview) : referenceScoreLabel(reference),
     value: `${format(formal ? result.convertedScore : preview ? preview.convertedScore : reference.convertedScore)}점`,
-    ...(scoreScope === 'csat_component' ? { scope: scoreScope } : {}),
+    ...(scoreScope === 'csat_component' && !preview?.assumedSchoolRecordPoints ? { scope: scoreScope } : {}),
     maximum: formal ? (finite(result.maximumScore) ? `기준 만점 ${format(result.maximumScore)}점 · 가산점에 따라 초과할 수 있습니다.` : '별도 기준 만점이 없는 점수입니다.') : null
   } : null;
   const notes = [];
@@ -35,7 +35,7 @@ function representativeCard(group, label, target, result) {
   else if (result.reasonCodes?.includes('UNIT_SELECTION_CHANGED')) notes.push('모집단위 자료가 바뀌었습니다. 지원 조합에서 후보를 다시 선택해주세요.');
   else if (result.status === 'ineligible') notes.push('현재 응시 과목이나 지원 조건을 확인해야 합니다.');
   else if (!score) notes.push('계산에 필요한 자료를 확인 중입니다. 지원 단계는 판단 대기입니다.');
-  if (scoreScope === 'csat_component') notes.push('수능 반영점수입니다. 학생부·면접·실기와 최종 소수점 처리는 별도 확인이 필요합니다.');
+  if (score?.scope === 'csat_component') notes.push('수능 반영점수입니다. 학생부·면접·실기와 최종 소수점 처리는 별도 확인이 필요합니다.');
   const scoreNote = preview && previewScoreNote(preview);
   if (scoreNote) notes.push(scoreNote);
   const cutoff = formal ? result.possibility : preview;
