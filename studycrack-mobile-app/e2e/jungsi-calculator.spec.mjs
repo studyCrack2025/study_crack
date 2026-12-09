@@ -175,7 +175,8 @@ async function fillScores(page, basis = 'official') {
 
 async function selectGlobal(page) {
   await page.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('한국외대 글로벌');
-  await page.getByRole('list', { name: '대학 검색 결과', exact: true }).getByRole('button', { name: /한국외국어대학교\(글로벌\)/ }).click();
+  await page.getByRole('list', { name: '대학 검색 결과', exact: true })
+    .getByRole('button', { name: /^한국외국어대학교\(글로벌\)(?:\s|$)/ }).click();
   await expect(page.getByRole('heading', { name: '한국외국어대학교(글로벌)', exact: true })).toBeVisible();
 }
 
@@ -261,7 +262,8 @@ test('검색 결과에서 후보를 6개 넘게 추가하고 다시 불러온 �
   await page.getByRole('button', { name: '대학 변경', exact: true }).click();
   await page.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('한국외대 서울');
   await expect(page.getByRole('list', { name: '대학 검색 결과' }).locator('li')).toHaveCount(1);
-  await page.getByRole('button', { name: /한국외국어대학교\(서울\)/ }).click();
+  await page.getByRole('list', { name: '대학 검색 결과', exact: true })
+    .getByRole('button', { name: /^한국외국어대학교\(서울\)(?:\s|$)/ }).click();
   await expect(page.getByRole('heading', { name: '한국외국어대학교(서울)', exact: true })).toBeVisible();
   await page.getByRole('searchbox', { name: '학과명 검색', exact: true }).fill('없는학과');
   await expect(page.getByText('일치하는 학과가 없습니다. 검색어를 바꿔보세요.')).toBeVisible();

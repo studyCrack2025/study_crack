@@ -165,8 +165,12 @@ async function saveScores(page, applicantGender) {
   await page.getByRole('button', { name: '이 성적으로 시작하기', exact: true }).click();
   await expect(workspaceTab(page, '지원 조합')).toHaveAttribute('aria-selected', 'true');
 }
+const exampleUniversityResult = scope => scope.getByRole('list', { name: '대학 검색 결과', exact: true })
+  .getByRole('button', { name: /^예시대학교(?:\s|$)/ });
+
 async function addTarget(page) {
-  await page.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('예시대학교'); await page.getByRole('button', { name: /예시대학교/ }).click();
+  await page.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('예시대학교');
+  await exampleUniversityResult(page).click();
   await page.getByRole('button', { name: '예시학과 후보에 추가', exact: true }).click();
 }
 
@@ -188,7 +192,7 @@ test('같은 모집군의 일곱 번째 후보를 추가하고 저장한 뒤 모
   const cards = group.locator('.jcalc-group-candidates > li');
   await expect(cards).toHaveCount(6);
   await group.getByRole('searchbox', { name: '대학명 검색' }).fill('예시대학교');
-  await group.getByRole('list', { name: '대학 검색 결과', exact: true }).getByRole('button', { name: /예시대학교/ }).click();
+  await exampleUniversityResult(group).click();
   await group.getByRole('button', { name: /일반전형7 후보에 추가$/ }).click();
   await expect(page.getByText('담은 후보 7개', { exact: true })).toBeVisible();
   await expect.poll(() => state.record.plans[0].targets.length).toBe(7);
@@ -238,7 +242,7 @@ test('출시 전 추천 일정을 알리고 서버 공개 후 추천과 검색�
     await expect.poll(() => Boolean(state.catalogRelease)).toBe(true);
     expect(await searchLoading.evaluate(node => getComputedStyle(node, '::before').animationName)).toBe('jcalc-loading-spin');
     state.deferCatalog = false; state.catalogRelease();
-    await expect(group.getByRole('button', { name: /예시대학교/ })).toBeVisible();
+    await expect(exampleUniversityResult(group)).toBeVisible();
     await expect(searchLoading).toHaveCount(0);
 
     state.deferRecommendation = true;
@@ -440,7 +444,7 @@ async function addGroupTarget(page, label, track = 1, replace = false) {
   const dialog = page.getByRole('dialog', { name: title, exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('예시');
-  await dialog.getByRole('button', { name: /예시대학교/ }).click();
+  await exampleUniversityResult(dialog).click();
   await dialog.getByRole('button', { name: `예시대학교 예시학과 일반전형${track} ${replace ? '후보로 바꾸기' : '후보에 추가'}`, exact: true }).click();
   await expect(dialog).toHaveCount(0);
 }
@@ -473,7 +477,7 @@ test('모바일에서 같은 군 후보를 직접 담고 대표 변경·저장·
   await page.setViewportSize({ width: 320, height: 850 });
   expect(state.catalogCalls).toHaveLength(0);
   await ga.getByRole('searchbox', { name: '대학명 검색' }).fill('예시대학교');
-  await ga.getByRole('button', { name: /예시대학교/ }).click();
+  await exampleUniversityResult(ga).click();
   state.deferPlan = true;
   await ga.getByRole('button', { name: /일반전형1 후보에 추가$/ }).click();
   await expect.poll(() => typeof state.planRelease).toBe('function');
@@ -530,7 +534,7 @@ test('자동 저장의 응답이 끊겨도 같은 요청을 복구한 뒤 새 �
   await saveScores(page);
   const ga = page.getByRole('region', { name: '가군 지원 후보', exact: true });
   await ga.getByRole('searchbox', { name: '대학명 검색' }).fill('예시');
-  await ga.getByRole('button', { name: /예시대학교/ }).click();
+  await exampleUniversityResult(ga).click();
   state.lostReply = true;
   await ga.getByRole('button', { name: /일반전형1 후보에 추가$/ }).click();
   const retry = page.getByRole('button', { name: '저장 다시 시도' });
@@ -777,7 +781,7 @@ test('입결 자료 보류 전형의 검색, 저장 및 포트폴리오에 보�
   await page.getByRole('button', { name: '가군 후보 찾기', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '가군 후보 찾기', exact: true });
   await dialog.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('예시');
-  await dialog.getByRole('button', { name: /예시대학교/ }).click();
+  await exampleUniversityResult(dialog).click();
   const heldButton = { name: '예시대학교 예시학과 일반전형1 후보에 추가', exact: true };
   const regularButton = { name: '예시대학교 예시학과 일반전형2 후보에 추가', exact: true };
   const held = dialog.getByRole('listitem').filter({ has: page.getByRole('button', heldButton) });
@@ -971,8 +975,8 @@ test('직접 검색은 검색어가 있을 때만 대학 목록을 조회한다'
   await expect(dialog.getByText('대학명을 입력하면 검색 결과가 표시됩니다.')).toBeVisible();
   expect(state.catalogCalls).toHaveLength(0);
   await search.fill('예시'); await page.clock.fastForward(350);
-  await expect(dialog.getByRole('button', { name: /예시대학교/ })).toBeVisible();
+  await expect(exampleUniversityResult(dialog)).toBeVisible();
   await search.clear(); await page.clock.fastForward(350);
-  await expect(dialog.getByRole('button', { name: /예시대학교/ })).toHaveCount(0);
+  await expect(exampleUniversityResult(dialog)).toHaveCount(0);
   expect(state.catalogCalls).toMatchObject([{ admissionGroup: 'ga', view: 'universities', query: '예시' }]);
 });
