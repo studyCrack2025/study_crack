@@ -188,10 +188,11 @@ test('같은 모집군의 일곱 번째 후보를 추가하고 저장한 뒤 모
   const cards = group.locator('.jcalc-group-candidates > li');
   await expect(cards).toHaveCount(6);
   await group.getByRole('searchbox', { name: '대학명 검색' }).fill('예시대학교');
-  await group.getByRole('button', { name: /예시대학교/ }).click();
+  await group.getByRole('list', { name: '대학 검색 결과', exact: true }).getByRole('button', { name: /예시대학교/ }).click();
   await group.getByRole('button', { name: /일반전형7 후보에 추가$/ }).click();
   await expect(page.getByText('담은 후보 7개', { exact: true })).toBeVisible();
   await expect.poll(() => state.record.plans[0].targets.length).toBe(7);
+  await expect(cards.getByText('약 75%', { exact: true })).toHaveCount(7);
   state.conversionCalls.length = 0;
   await page.reload();
   await expect(cards).toHaveCount(7);

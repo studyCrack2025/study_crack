@@ -175,7 +175,7 @@ async function fillScores(page, basis = 'official') {
 
 async function selectGlobal(page) {
   await page.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('한국외대 글로벌');
-  await page.getByRole('button', { name: /한국외국어대학교\(글로벌\)/ }).click();
+  await page.getByRole('list', { name: '대학 검색 결과', exact: true }).getByRole('button', { name: /한국외국어대학교\(글로벌\)/ }).click();
   await expect(page.getByRole('heading', { name: '한국외국어대학교(글로벌)', exact: true })).toBeVisible();
 }
 
