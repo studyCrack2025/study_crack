@@ -8,20 +8,20 @@ const labels = new Map(CALCULATOR_RISK_BANDS);
 const historyLimit = 8;
 const emptyMessages = {
   no_eligible_candidates: '이 모집군에 현재 지원 자격으로 추천할 수 있는 전형이 없습니다.',
-  no_matching_fields: '선택한 희망 계열에 해당하는 후보가 없습니다.',
-  no_comparable_cutoffs: '현재 성적으로 환산점수와 합격 컷을 비교할 수 있는 후보가 없습니다.',
+  no_matching_fields: '선택한 계열·지역 조건에 맞는 추천 후보가 없습니다.',
+  no_comparable_cutoffs: '선택 조건에서 지원 단계를 산정할 수 있는 후보가 없습니다.',
   risky_only: '현재 성적으로 비교 가능한 후보는 모두 위험 단계입니다.'
 };
 const visibleRecommendations = data => data?.alternative ? [data.alternative] : data?.items ?? [];
 
 export default function CalculatorRecommendationPanel({ group, binding, recommendation, saved, onResults, currentTarget, onPick, denyAccess, disabled, canAdd = true, alreadyAdded }) {
-  const { scores, preferences, revision, eligibilityEnabled, applicationId, onEditPreferences } = recommendation;
+  const { scores, preferences, revision, eligibilityEnabled, applicationId, onEditPreferences, manualApplicantGender } = recommendation;
   const consulting = React.useMemo(() => getMobileApiBinding('consulting', 'consultingApiUrl'), []);
   const strategy = preferences.strategy;
   const [pending, setPending] = React.useState(false);
   const [error, setError] = React.useState('');
   const controller = React.useRef(null);
-  const requestKey = JSON.stringify([applicationId, group, revision, scores, preferences]);
+  const requestKey = JSON.stringify([applicationId, group, revision, scores, preferences, manualApplicantGender]);
   const current = saved?.key === requestKey ? saved : null;
   const shown = current?.data;
   const shownItems = visibleRecommendations(shown);
@@ -48,7 +48,7 @@ export default function CalculatorRecommendationPanel({ group, binding, recommen
       const previousUniversities = excludePrevious ? current?.history ?? [] : [];
       const result = await requestCalculatorRecommendations(eligibilityEnabled ? consulting : binding, { scores, admissionGroup: group, preferences,
         profile: eligibilityEnabled ? { applicationId, profileRevision: revision } : null,
-        previousUniversities, signal: request.signal });
+        previousUniversities, applicantGender: manualApplicantGender, signal: request.signal });
       if (request.signal.aborted) return;
       if (result.code === 'CALCULATOR_ACCESS_REQUIRED' || [401, 403].includes(result.status)) { denyAccess(); return; }
       if (!result.ok) { setError(result.error); return; }
@@ -74,7 +74,7 @@ export default function CalculatorRecommendationPanel({ group, binding, recommen
     {error && <p className="jcalc-error" role="alert">{error}</p>}
     {shown && <div aria-live="polite">
       {shown.alternative && <CalculatorNote>선택한 지원 성향에 해당하는 후보가 없어 다른 지원 단계의 후보를 보여드려요.</CalculatorNote>}
-      {shownItems.length === 0 ? <CalculatorNote>{emptyMessages[shown.emptyReason] ?? '조건을 넓혀도 해당 지원 단계의 후보가 없습니다.'} 대학·학과를 직접 검색할 수 있습니다.</CalculatorNote> : <>
+      {shownItems.length === 0 ? <CalculatorNote>{emptyMessages[shown.emptyReason] ?? '현재 조건에 맞는 추천 후보가 없습니다.'} 대학·학과를 직접 검색할 수 있습니다.</CalculatorNote> : <>
         <ul className="jcalc-recommendation-list">{shownItems.map(item => {
           const { target, riskBand, offerEstimate } = item;
           const { selection } = target, selected = alreadyAdded ? alreadyAdded(target) : currentTarget?.selection.key === selection.key;

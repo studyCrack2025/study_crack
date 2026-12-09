@@ -16,11 +16,11 @@ function recommendationItem(row, admissionGroup, bands) {
     offerEstimate: safeOfferEstimate(row.offerEstimate, row.scoreScope) };
 }
 
-export async function requestCalculatorRecommendations(binding, { scores, admissionGroup, preferences, previousUniversities, profile, signal }) {
+export async function requestCalculatorRecommendations(binding, { scores, admissionGroup, preferences, previousUniversities, profile, applicantGender, signal }) {
   const result = await postJson({ apiFetch: binding.apiFetch, url: profile ? binding.consultingApiUrl : binding.analysisApiUrl, signal,
     payload: profile
       ? { type: 'student_get_calculator_profile_recommendations', data: { ...profile, admissionGroup, previousUniversities } }
-      : { type: 'get_calculator_recommendations', data: { scores, admissionGroup, preferences, previousUniversities } },
+      : { type: 'get_calculator_recommendations', data: { scores, admissionGroup, preferences, previousUniversities, ...(applicantGender ? { applicantGender } : {}) } },
     fallbackError: '추천을 불러오지 못했습니다. 다시 시도해주세요.' });
   if (!result.ok) return result;
   const value = result.data;
@@ -29,16 +29,25 @@ export async function requestCalculatorRecommendations(binding, { scores, admiss
     || scores.basis === 'official' && value.scoreBasis !== 'official' || !Array.isArray(value.items) || value.items.length > 2) return apiInvalidResponse(result);
   const safe = preferences.strategy === 'safe';
   const bands = safe ? ['stable', 'appropriate'] : ['neutral', 'challenge', 'appropriate'];
-  const items = value.items.map(row => recommendationItem(row, admissionGroup, bands));
+  const { items: responseItems, alternative: responseAlternative, ...summary } = value;
+  const items = responseItems.map(row => recommendationItem(row, admissionGroup, bands));
   if (items.some(item => !item) || new Set(items.map(item => item.universityKey)).size !== items.length) return apiInvalidResponse(result);
   let alternative;
-  if (value.alternative !== undefined) {
-    alternative = recommendationItem(value.alternative, admissionGroup, safe ? ['neutral', 'challenge'] : ['stable']);
+  if (responseAlternative !== undefined) {
+    alternative = recommendationItem(responseAlternative, admissionGroup, safe ? ['neutral', 'challenge'] : ['stable']);
     if (!alternative || items.length || value.emptyReason !== undefined) return apiInvalidResponse(result);
   }
   if (value.emptyReason !== undefined && (items.length || !emptyReasons.has(value.emptyReason))) return apiInvalidResponse(result);
   if (items.length === 2 && (items[0].riskBand === 'appropriate' || items[1].riskBand !== 'appropriate'
     || items[0].target.selection.catalogDigest !== items[1].target.selection.catalogDigest)
     || value.repeatedUniversities !== items.filter(row => previousUniversities.includes(row.universityKey)).length) return apiInvalidResponse(result);
-  return { ...result, data: { ...value, items, ...(alternative ? { alternative } : {}) } };
+  const hasFilters = preferences.streams.length > 0 || preferences.regions.length > 0;
+  const matches = row => !hasFilters || row.tier === 0;
+  const matchingItems = items.filter(matches);
+  const matchingAlternative = alternative && matches(alternative) ? alternative : undefined;
+  const discardedAll = (items.length > 0 || alternative) && !matchingItems.length && !matchingAlternative;
+  return { ...result, data: { ...summary, items: matchingItems,
+    repeatedUniversities: matchingItems.filter(row => previousUniversities.includes(row.universityKey)).length,
+    ...(matchingAlternative ? { alternative: matchingAlternative } : {}),
+    ...(discardedAll ? { emptyReason: 'no_matching_fields' } : {}) } };
 }

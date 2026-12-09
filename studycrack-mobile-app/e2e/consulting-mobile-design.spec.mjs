@@ -218,7 +218,7 @@ async function prepare(page, { loggedIn = true } = {}) {
         f.survey.workflowState='SCHEDULING';
         data=f.availability;
       }
-      else if(type==='student_get_v2_written_booking') data={caseId:f.survey.caseId,session:null,...f.booking};
+      else if(type==='student_get_v2_written_booking') data={caseId:f.survey.caseId,session:null,serverTime:'2026-12-06T02:00:00.000Z',...f.booking};
       else if(type==='student_respond_written_reschedule'){
         f.lastResponse=input;
         const change=f.booking.change;
@@ -1348,6 +1348,20 @@ test('학생이 마이페이지에서 변경 제안을 수락하고 남은 시�
   await fits(page);
 });
 
+test('학생 홈은 종료된 서면상담의 다음 단계와 대화 내역을 보여준다', async ({ page }) => {
+  const fixture = await prepare(page);
+  fixture.home = { ...homeFor(states.find(([state]) => state === 'WRITTEN_SESSION_BOOKED')), writtenSessionEnded: true, writtenHistoryAvailable: true };
+  await page.goto('/2027-jungsi-consulting/home');
+  await expect(page.getByRole('heading', { name: '서면 상담 시간이 끝났어요.' })).toBeVisible();
+  await expect(page.getByText('다음 단계가 준비되면 이 화면에서 확인할 수 있어요.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('link', { name: /상담 일정 확인·변경/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /상담 대화 내역 보기/ })).toBeVisible();
+  fixture.home = { ...homeFor(states.find(([state]) => state === 'WRITTEN_SESSION_COMPLETED')), writtenHistoryAvailable: true };
+  await page.reload();
+  await expect(page.getByRole('button', { name: /보고서 상태 보기/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /상담 대화 내역 보기/ })).toHaveAttribute('href', '/2027-jungsi-consulting/written-session');
+});
+
 test('복수 변경 제안은 학생이 고른 두 번째 시간으로 확정한다', async ({ page }, testInfo) => {
   const fixture = await prepare(page);
   fixture.booking = {
@@ -1376,6 +1390,7 @@ test('복수 변경 제안은 학생이 고른 두 번째 시간으로 확정한
 });
 
 test('운영팀 제안에 답하는 중에도 학생이 다른 가능 시간을 재제안한다', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2035-01-01T00:00:00.000Z'));
   const fixture = await prepare(page);
   fixture.booking = {
     canRequestChange: true, changeRevision: 3,
@@ -1386,7 +1401,9 @@ test('운영팀 제안에 답하는 중에도 학생이 다른 가능 시간을 
   };
   await page.setViewportSize({ width: 320, height: 900 });
   await page.goto('/2027-jungsi-consulting/schedule');
-  await page.getByRole('button', { name: '다른 시간 제안하기' }).click();
+  const propose = page.getByRole('button', { name: '다른 시간 제안하기' });
+  await expect(propose).toBeEnabled();
+  await propose.click();
   await page.getByRole('button', { name: /12월 20일.*개 선택/ }).click();
   await page.getByRole('button', { name: '10:30' }).last().click();
   await page.getByRole('button', { name: '변경 요청 보내기' }).click();

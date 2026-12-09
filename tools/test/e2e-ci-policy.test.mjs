@@ -17,8 +17,10 @@ test('smoke and regression partition all files without an opt-out or unknown sui
 test('deployment runs calculator checks in their own job and retains the remaining coverage', () => {
   const jobs = browserJobs('all');
   const focus = jobs.filter(job => job.suite === 'calculator');
-  assert.deepEqual(focus.map(job => job.shard), ['1/1']);
-  assert.deepEqual(jobs.filter(job => job.suite === 'without-calculator').map(job => job.shard), ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']);
+  assert.deepEqual(focus, [{ label: 'calculator', suite: 'calculator', shard: '1/1' }]);
+  const general = jobs.filter(job => job.suite === 'without-calculator');
+  assert.deepEqual(general.map(job => job.shard), ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']);
+  assert.ok(general.every(job => job.workers === 2));
   assert.equal(new Set(jobs.map(job => job.label)).size, jobs.length);
   assert.equal(jobs.length, 7);
   const calculator = e2eSuiteSelection('calculator'), rest = e2eSuiteSelection('without-calculator');
@@ -57,7 +59,8 @@ test('parallel browser jobs preserve one final gate, scope, immutable bytes and 
   assert.ok(browser.includes('include: ${{ fromJSON(needs.prepare.outputs.browser-matrix) }}'));
   assert.ok(browser.includes('PLAYWRIGHT_SUITE: ${{ matrix.suite }}'));
   assert.ok(browser.includes('SHARD: ${{ matrix.shard }}'));
-  assert.ok(browser.includes('--shard="$SHARD" --workers=1 --retries=0'));
+  assert.ok(browser.includes('PLAYWRIGHT_WORKERS: ${{ matrix.workers || 1 }}'));
+  assert.ok(browser.includes('--shard="$SHARD" --workers="$PLAYWRIGHT_WORKERS" --retries=0'));
   const tests = browser.indexOf('- name: Test required browser coverage');
   assert.ok(browser.indexOf('- name: Verify candidate bytes before browser tests') < tests);
   assert.ok(browser.indexOf('- name: Verify candidate bytes remained unchanged during browser tests') > tests);

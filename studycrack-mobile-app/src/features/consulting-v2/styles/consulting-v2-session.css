@@ -36,7 +36,7 @@ html.jungsi-app-root[data-written-chat="open"] { --consulting-page-height:100%; 
 .consulting-written[data-composer-expanded="true"] { --consulting-composer-height:min(142px,max(48px,calc(var(--consulting-chat-height,100dvh) - 190px))); --consulting-composer-max:142px; }
 .consulting-chat-compose-actions { margin-top:6px; display:flex; align-items:center; gap:10px; }
 .consulting-chat-compose-actions small { margin-left:auto; font-size:.72rem; color:var(--sc-ink-muted); }
-.consulting-written-chat footer button,.consulting-written-tools button,.consulting-chat-finished button { min-height:42px; padding:8px 14px; border:1px solid transparent; border-radius:8px; background:var(--sc-brand-navy); color:var(--sc-on-brand); font:inherit; font-size:.85rem; font-weight:700; cursor:pointer; }
+.consulting-written-chat footer button,.consulting-written-tools button:not(:where(.consulting-written-calculator *)),.consulting-chat-finished button { min-height:42px; padding:8px 14px; border:1px solid transparent; border-radius:8px; background:var(--sc-brand-navy); color:var(--sc-on-brand); font:inherit; font-size:.85rem; font-weight:700; cursor:pointer; }
 .consulting-chat-compose-actions .consulting-chat-attach { padding-left:4px; background:transparent; color:var(--sc-brand-navy); }
 .consulting-written-chat footer .consulting-chat-expand { flex-shrink:0; min-width:44px; padding:8px; font-size:.78rem; background:var(--sc-surface-subtle); color:var(--sc-brand-navy); border-color:var(--sc-line-subtle); }
 .consulting-written-chat button:disabled,.consulting-written-tools button:disabled { cursor:not-allowed; opacity:.5; }
@@ -50,8 +50,8 @@ html.jungsi-app-root[data-written-chat="open"] { --consulting-page-height:100%; 
 .consulting-written-tools h2 { margin:0 0 12px; color:var(--sc-brand-navy-deep); font-size:1rem; }
 .consulting-chat-notes > label { display:grid; gap:7px; color:var(--sc-ink-muted); font-size:.8rem; }
 .consulting-written-tools textarea { width:100%; min-height:130px; padding:10px; border:1px solid var(--sc-line-strong); border-radius:8px; color:var(--sc-ink); background:var(--sc-surface-card); font:inherit; resize:vertical; }
-.consulting-written-tools fieldset { margin:0; padding:12px; display:grid; gap:10px; border:1px solid var(--sc-line-subtle); border-radius:8px; }
-.consulting-written-tools fieldset label { display:flex; align-items:flex-start; gap:8px; color:var(--sc-ink-muted); font-size:.8rem; line-height:1.5; }
+.consulting-written-tools fieldset:not(:where(.consulting-written-calculator *)) { margin:0; padding:12px; display:grid; gap:10px; border:1px solid var(--sc-line-subtle); border-radius:8px; }
+.consulting-written-tools fieldset label:not(:where(.consulting-written-calculator *)) { display:flex; align-items:flex-start; gap:8px; color:var(--sc-ink-muted); font-size:.8rem; line-height:1.5; }
 .consulting-written-tools .consulting-written-complete { background:var(--sc-action-positive-strong); }
 .consulting-chat-notes > p { margin:0; color:var(--sc-ink-muted); font-size:.74rem; line-height:1.6; }
 .consulting-chat-preparation h3 { margin:16px 0 8px; font-size:.84rem; color:var(--sc-brand-navy); }
@@ -133,6 +133,58 @@ html.jungsi-app-root[data-written-chat="open"] { --consulting-page-height:100%; 
 .consulting-reply-checks ul { margin:8px 0 0; padding-left:18px; }
 .consulting-reply-choice { display:grid; gap:8px; padding:12px; border:1px solid var(--sc-line-strong); border-radius:8px; line-height:1.65; }
 .consulting-reply-choice p { margin:0; }
+.consulting-written-calculator { display:var(--consulting-reply-display,block); min-width:0; padding:12px 14px; border:1px solid var(--sc-line-subtle); border-radius:14px; background:var(--sc-surface-card); font-size:.85rem; }
+.consulting-written-calculator > summary { min-height:36px; align-content:center; cursor:pointer; color:var(--sc-brand-navy-deep); font-weight:750; }
+.consulting-calculator-body { display:grid; gap:8px; min-width:0; padding-top:6px; }
+.consulting-calculator-score-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 8px; }
+.consulting-calculator-preferences { margin-block:0 8px; padding-bottom:6px; border-bottom:1px solid var(--sc-line-subtle); }
+.consulting-calculator-preferences > summary { min-height:36px; align-content:center; cursor:pointer; color:var(--sc-brand-navy); font-weight:700; }
+.consulting-calculator-preferences > summary small { margin-inline-start:4px; color:var(--sc-ink-muted); font-size:.7rem; font-weight:500; }
+.consulting-written-calculator .jcalc-panel { padding:12px; }
+.consulting-written-calculator .jcalc-section-head { margin-bottom:10px; }
+.consulting-written-calculator .jcalc-subjects { grid-template-columns:minmax(0,1fr); gap:10px; margin-top:12px; }
+.consulting-written-calculator .jcalc-field { display:grid; }
+.consulting-written-calculator :is(.jcalc-primary,.jcalc-secondary) { min-height:38px; padding:6px 10px; border-radius:7px; font-size:.76rem; }
+.consulting-written-calculator .jcalc-primary { background:var(--sc-brand-navy); color:var(--sc-on-brand); }
+.consulting-written-calculator .jcalc-secondary { border-color:var(--sc-line-strong); }
+.consulting-written-calculator .jcalc-secondary[aria-pressed="true"] { border-color:var(--sc-brand-navy); background:var(--sc-surface-subtle); }
+.consulting-written-calculator .jcalc-text-button { min-height:36px; padding:4px 2px; color:var(--sc-brand-navy); text-decoration:none; }
+.consulting-written-calculator .jcalc-text-button:hover:not(:disabled) { text-decoration:underline; }
+.consulting-written-calculator .jcalc-group-workspace { gap:9px; }
+.consulting-written-calculator .jcalc-group-tabs button { min-height:40px; }
+.consulting-written-calculator .jcalc-inline-picker { gap:6px; margin-bottom:8px; }
+.consulting-written-calculator .jcalc-inline-picker .jcalc-field input { min-height:42px; padding:7px 9px; border-radius:7px; }
+.consulting-written-calculator .jcalc-picker-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.consulting-written-calculator .jcalc-picker-actions .jcalc-text-button { margin-inline-start:auto; }
+.consulting-written-calculator .jcalc-picker-path { gap:4px 8px; margin:0; }
+.consulting-written-calculator .jcalc-picker-results { display:block; max-height:min(17rem,42dvh); margin:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; border-block:1px solid var(--sc-line-subtle); }
+.consulting-written-calculator .jcalc-picker-results li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; padding:6px 2px; border:0; border-radius:0; }
+.consulting-written-calculator .jcalc-picker-results li + li { border-top:1px solid var(--sc-line-subtle); }
+.consulting-written-calculator .jcalc-picker-results[data-view="universities"] li { display:block; padding:0; }
+.consulting-written-calculator .jcalc-university-choice { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 8px; min-height:44px; padding:7px 5px; border-radius:5px; }
+.consulting-written-calculator .jcalc-university-choice:hover { background:var(--sc-surface-subtle); }
+.consulting-written-calculator .jcalc-university-choice > span { grid-area:1 / 2 / 3 / 3; align-self:center; margin:0; font-size:1rem; }
+.consulting-written-calculator .jcalc-picker-results li > div > span { margin:0; font-size:.8rem; line-height:1.35; }
+.consulting-written-calculator .jcalc-picker-results small { margin:2px 0 0; line-height:1.4; }
+.consulting-written-calculator .jcalc-picker-results :is(.jcalc-secondary,.jcalc-text-button) { white-space:nowrap; }
+.consulting-written-calculator .jcalc-picker-announcement { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.consulting-written-calculator .jcalc-recommendation-list li { padding:6px 2px; border:0; border-radius:0; border-top:1px solid var(--sc-line-subtle); }
+.consulting-written-calculator .jcalc-note { margin:4px 0; }
+.consulting-written-calculator .jcalc-group-candidates { gap:0; margin:0; }
+.consulting-written-calculator .jcalc-result[data-card] { gap:5px; padding:0; }
+.consulting-written-calculator .jcalc-result[data-card] .jcalc-forecast { gap:6px; }
+.consulting-written-calculator .jcalc-card-offer { padding:0; background:transparent; text-align:start; }
+.consulting-written-calculator .jcalc-representative-summary header { margin:0; }
+.consulting-written-calculator .jcalc-representative-summary h2 { margin:0; font-size:.8rem; }
+.consulting-written-calculator .jcalc-representative-summary ul { grid-template-columns:minmax(0,1fr); gap:2px; }
+.consulting-written-calculator .jcalc-representative-summary li { min-height:0; padding:3px 0; border:0; background:transparent; font-size:.75rem; }
+.jcalc-numeric-candidate { display:grid; gap:6px; padding:10px 0 4px; border-top:1px solid var(--sc-line-subtle); }
+.jcalc-numeric-candidate > header { display:flex; justify-content:space-between; align-items:baseline; gap:6px; }
+.jcalc-numeric-candidate > header > div { min-width:0; overflow-wrap:anywhere; }
+.jcalc-numeric-candidate > header strong { display:block; color:var(--sc-ink-strong); line-height:1.4; }
+.jcalc-numeric-candidate > header small { display:block; color:var(--sc-ink-muted); line-height:1.4; }
+.jcalc-numeric-candidate > header > span { flex-shrink:0; color:var(--sc-brand-navy); font-size:.75rem; font-weight:700; }
+.jcalc-numeric-candidate-actions { display:flex; justify-content:space-between; align-items:center; gap:8px; color:var(--sc-ink-muted); }
 .consulting-written[data-tab="chat"] { --consulting-chat-tools-display:var(--consulting-mobile-tools-hidden,grid); }
 .consulting-written[data-tab="preparation"] { --consulting-chat-display:var(--consulting-mobile-chat-hidden,flex); --consulting-chat-notes-display:var(--consulting-mobile-notes-hidden,grid); --consulting-reply-display:var(--consulting-mobile-reply-hidden,grid); }
 .consulting-written[data-tab="notes"] { --consulting-chat-display:var(--consulting-mobile-chat-hidden,flex); --consulting-chat-materials-display:var(--consulting-mobile-materials-hidden,block); --consulting-reply-display:var(--consulting-mobile-reply-hidden,grid); }

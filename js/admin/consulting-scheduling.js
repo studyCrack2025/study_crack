@@ -1,5 +1,6 @@
 let consultingScheduleGeneration = 0;
 let currentConsultingSchedule = null;
+let consultingScheduleEndTimer;
 let consultingScheduleBoardGeneration = 0;
 let consultingScheduleBoardTimer;
 let consultingScheduleBoardLoading = false;
@@ -64,6 +65,21 @@ function renderConsultingCurrentSession(data) {
     const section = consultingScheduleNode('consultingCurrentSession');
     if (!section) return;
     const session = data?.session;
+    const ended = data?.recommendationStatus === 'session_ended' || ['completed', 'review'].includes(session?.status);
+    const inProgress = data?.recommendationStatus === 'session_in_progress';
+    const waitingNewTime = data?.workflowState === 'AVAILABILITY_REQUIRED';
+    const canShowCandidates = data && !ended && !inProgress && !waitingNewTime;
+    const scheduleGuide = consultingScheduleNode('consultingScheduleGuide');
+    scheduleGuide.textContent = waitingNewTime ? '학생이 가능 시간을 제출하면 새 상담 일정을 배정할 수 있습니다.'
+        : ended ? data.canReopen ? '이전 상담 기록을 보관하고 학생에게 새 가능 시간을 받을 수 있습니다.'
+            : data.reopenBlockedReason === 'report_in_progress' ? '보고서 단계에 들어간 상담입니다. 아래에서 상담 기록을 확인할 수 있습니다.' : '종료된 일정과 상담 기록을 확인할 수 있습니다.'
+            : inProgress ? '상담이 진행 중입니다. 다음 작업은 상담이 종료된 뒤 확인할 수 있습니다.'
+                : '학생이 선택한 가능 시간에서 일정을 확정하세요.';
+    consultingScheduleNode('consultingScheduleLookupTitle').textContent = canShowCandidates || !data ? '선택 학생의 일정 후보' : '상담 상태';
+    consultingScheduleNode('consultingLoadCandidatesBtn').textContent = canShowCandidates || !data ? '후보 조회' : '상담 상태 새로고침';
+    consultingScheduleNode('consultingScheduleManual').hidden = !canShowCandidates;
+    const chat = consultingScheduleNode('consultingWrittenChatLink');
+    if (chat) chat.textContent = ended || session?.archivedAt ? '서면상담 대화 내역 보기 →' : '서면상담 대화 열기 →';
     section.hidden = !session;
     consultingScheduleNode('consultingManualSessionBtn').hidden = data?.canManage === false || !data?.canChange;
     consultingScheduleNode('consultingProposeSessionBtn').hidden = data?.canManage === false || !data?.canChange || Boolean(data?.change);
@@ -72,7 +88,7 @@ function renderConsultingCurrentSession(data) {
     if (reopen) reopen.hidden = data?.canReopen !== true;
     const copy = consultingScheduleNode('consultingCurrentSessionCopy');
     if (!session) { copy.textContent = ''; return; }
-    const label = session.archivedAt ? '이전 일정' : data.recommendationStatus === 'session_ended' ? '종료 일정' : '확정 일정';
+    const label = session.archivedAt ? '이전 일정' : ended ? '종료 일정' : inProgress ? '진행 중인 일정' : '확정 일정';
     copy.textContent = `${label} · ${consultingWrittenDateTime(session.startAt)} · ${consultingCounselorLabel(session)}`;
     if (data.change) {
         const detail = document.createElement('p');
@@ -119,12 +135,14 @@ const consultingRecommendationMessages = {
     no_open_slot: '학생이 선택한 시간에 배정 가능한 담당자가 없습니다. 확정 일정과 불가 시간을 확인해주세요.',
     shared_schedule: '다른 학생의 선택 시간과 함께 조정이 필요합니다. 직접 선택에서 가능한 시간을 확인할 수 있습니다.',
     waiting_student: '학생이 현재 변경 제안에 답하기를 기다리고 있습니다.',
-    session_ended: '서면상담 일정이 종료되었습니다.'
+    session_ended: '서면상담 일정이 종료되었습니다.',
+    session_in_progress: '서면상담이 진행 중입니다.'
 };
 function renderConsultingScheduleCandidates(data) {
     const body = consultingScheduleNode('consultingScheduleCandidatesBody');
     if (!body) return;
     body.replaceChildren();
+    if (['session_ended', 'session_in_progress'].includes(data.recommendationStatus) || data.workflowState === 'AVAILABILITY_REQUIRED') return;
     const recommendations = data.recommendations || (data.candidates || []).slice(0, 2);
     if (!recommendations.length) {
         const note = document.createElement('p');
@@ -151,6 +169,7 @@ function renderConsultingScheduleCandidates(data) {
 async function loadConsultingScheduleCandidates() {
     const caseId = consultingScheduleNode('consultingScheduleCaseId')?.value.trim();
     if (!caseId) return setConsultingScheduleStatus('학생을 먼저 선택해주세요.', 'error');
+    clearTimeout(consultingScheduleEndTimer);
     const generation = ++consultingScheduleGeneration;
     const button = consultingScheduleNode('consultingLoadCandidatesBtn');
     button.disabled = true;
@@ -162,6 +181,16 @@ async function loadConsultingScheduleCandidates() {
         renderConsultingCurrentSession(data);
         renderConsultingWrittenHistory(data.pastSessions);
         renderConsultingScheduleCandidates(data);
+        const remainingMs = Date.parse(data.session?.endAt) - (Date.parse(data.serverTime) || Date.now());
+        if (data.workflowState === 'WRITTEN_SESSION_BOOKED' && !data.session?.archivedAt
+            && ['booked', 'open'].includes(data.session?.status) && remainingMs > 0) {
+            consultingScheduleEndTimer = setTimeout(() => {
+                if (generation === consultingScheduleGeneration && !consultingScheduleNode('consultingWorkspaceWritten')?.hidden
+                    && consultingScheduleNode('section-consulting')?.classList.contains('active')) {
+                    void loadConsultingScheduleCandidates();
+                }
+            }, Math.min(remainingMs, 2147483647));
+        }
         const count = (data.recommendations || data.candidates || []).length;
         consultingScheduleNode('consultingScheduleManual').open = false;
         setConsultingScheduleStatus(count ? `추천 일정 ${Math.min(count, 2)}개 · 전체 학생의 가능 시간과 확정 일정을 함께 반영했습니다.${data.limited ? ' 계산 범위 안에서 찾은 조합입니다.' : ''}` : consultingRecommendationMessages[data.recommendationStatus] || '추천 가능한 일정이 없습니다.', count ? 'success' : '');
@@ -548,6 +577,7 @@ function openConsultingFinalCall() {
 }
 
 function resetConsultingSchedule() {
+    clearTimeout(consultingScheduleEndTimer);
     consultingScheduleGeneration++;
     consultingScheduleChoiceGeneration++;
     consultingScheduleChoice = null;

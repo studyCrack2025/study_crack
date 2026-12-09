@@ -36,7 +36,7 @@ async function setup(page, options = {}) {
       items: groupedTargets.filter(row => row.selection.admissionGroup === admissionGroup).map((row, index) => ({
         target: { ...row, university: names[index], selection: { ...row.selection, universityName: names[index] } },
         universityKey: 'UNIV_' + String(index + round * 2 + 1).repeat(32),
-        tier: index, riskBand: index ? 'appropriate' : preferences.strategy === 'safe' ? 'stable' : 'neutral',
+        tier: 0, riskBand: index ? 'appropriate' : preferences.strategy === 'safe' ? 'stable' : 'neutral',
         convertedScore: 725, cutoffs: { pass: 700, registered70: 735 },
         offerEstimate: { policy: 'consulting-offer-estimate-1.1.0', scope: 'converted_score', percent: 75, low: 72, high: 78 }
       })) } });
@@ -76,13 +76,15 @@ async function setup(page, options = {}) {
       row.selectionKey = target.selection.key;
       Object.assign(row.referenceComparison, { recordId: target.selection.recordId, candidateAdmissionIdentity: { admissionUnitId: target.admissionUnitId }, riskBand: 'stable' });
       if (options.approvedRawCutoff && target.selection.admissionGroup === 'ga') {
+        const csatComponent = target.selection.trackId === options.csatComponentTrackId;
         row.reasonCodes = ['RAW_SCOREBOARD_NOT_RELEASED'];
         row.referenceComparison.historical70 = { year: 2026, score: 704.2 };
         row.previewCutoff = { status: 'available', dataReleaseId: converted.release.dataReleaseId, admissionUnitId: target.admissionUnitId,
           convertedScore: options.multiCandidate && target.selection.trackId === 'TRACK_TEST_2' ? 726.50 : 720.36,
           cutoffs: { pass: 700, registered70: 715 }, riskBand: 'stable', publicationId: 'CUT_RELEASE_TEST',
           publicationDigest: catalogDigest, referenceDigest: catalogDigest, sourceYear: 2026, targetYear: 2027,
-          offerEstimate: { policy: 'consulting-offer-estimate-1.1.0', scope: 'converted_score', percent: 75, low: 72, high: 78 } };
+          ...(csatComponent ? { scoreScope: 'csat_component' } : {}),
+          offerEstimate: { policy: 'consulting-offer-estimate-1.1.0', scope: csatComponent ? 'csat_component' : 'converted_score', percent: 75, low: 72, high: 78 } };
       }
       const notice = options.selectionNotices?.[target.selection.admissionGroup];
       if (notice) row.reasonCodes = [notice];
@@ -349,7 +351,7 @@ async function addGroupTarget(page, label, track = 1, replace = false) {
 }
 
 test('모바일에서 같은 군 후보를 직접 담고 대표 변경·저장·포트폴리오를 확인한다', async ({ page }) => {
-  const state = await setup(page, { grouped: true, multiCandidate: true, approvedRawCutoff: true });
+  const state = await setup(page, { grouped: true, multiCandidate: true, approvedRawCutoff: true, csatComponentTrackId: 'TRACK_TEST_2' });
   await expect(workspaceTab(page, '내 성적')).toHaveAttribute('aria-selected', 'true');
   await workspaceTab(page, '포트폴리오').click();
   await expect(page.getByText('성적을 저장하고 지원 후보를 담아주세요.', { exact: true })).toBeVisible();
@@ -384,7 +386,7 @@ test('모바일에서 같은 군 후보를 직접 담고 대표 변경·저장·
   const cards = ga.locator('.jcalc-group-candidates > li');
   await expect(cards).toHaveCount(2);
   await expect(cards.first().getByText('약 75%', { exact: true })).toBeVisible();
-  await expect(cards.nth(1).getByText('약 75%', { exact: true })).toBeVisible();
+  await expect(cards.nth(1).getByText('수능 기준 약 75%', { exact: true })).toBeVisible();
   await expect(cards.first().getByText('720.36점', { exact: true })).toBeHidden();
   const details = cards.nth(1).locator('details.jcalc-candidate-details');
   const disclosure = details.locator('summary').first();
@@ -574,7 +576,7 @@ test('저장한 지원 후보를 포트폴리오로 보고 돌아와도 성적·
   await expect(ga.locator('.jcalc-forecast-badge')).toHaveAttribute('data-risk', 'unavailable');
   await expect(portfolio.getByRole('article', { name: '나군 지원 후보', exact: true })).toContainText('미선택');
   await expect(portfolio.getByRole('article', { name: '다군 지원 후보', exact: true })).toContainText('미선택');
-  await expect(portfolio).toContainText('기존 산식 환산점수'); await expect(portfolio).toContainText('실제 합격 확률이 아닙니다');
+  await expect(portfolio).toContainText('참고 환산점수'); await expect(portfolio).toContainText('실제 합격 확률이 아닙니다');
   for (const width of [320, 375, 430, 768, 1440]) { await page.setViewportSize({ width, height: 900 }); expect(await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth)).toBeLessThanOrEqual(1); }
   await page.screenshot({ path: testInfo.outputPath('portfolio-partial.png'), fullPage: true });
   await portfolio.getByRole('button', { name: '지원 조합으로 돌아가기', exact: true }).click(); await expect(portfolio).toHaveCount(0); await expect(open).toBeEnabled();
@@ -606,7 +608,7 @@ test('가채점의 승인된 두 컷과 지원 단계를 계산기와 포트폴�
   await expect(markers[2]).not.toHaveAttribute('data-offscale');
   await expect(gaCandidate.getByText('약 75% (72~78%)', { exact: true })).toBeVisible();
   await expect(gaCandidate.getByText('2026학년도 최종등록자 70% 컷', { exact: true })).toHaveCount(0);
-  const notes = gaCandidate.getByText(/확인된 모집인원과 입결을 반영한 추정치/);
+  const notes = gaCandidate.getByText(/지원 단계는 실제 합격 확률이 아닙니다/);
   await expect(notes).toHaveCount(1);
   await expect(notes).toBeHidden();
   const cautions = gaCandidate.getByText('주의사항', { exact: true });
@@ -692,7 +694,7 @@ test('입결 자료 보류 전형의 검색, 저장 및 포트폴리오에 보�
 
   const label = '지원 단계: 입결 자료 확인 중';
   const note = /계산과 추천을 보류합니다/;
-  const cutoff = /외부 CSV 추정 합격 컷|70% 컷|855\.53점/;
+  const cutoff = /합격 참고선|70% 컷|855\.53점/;
   const candidate = page.getByRole('region', { name: '가군 지원 후보', exact: true });
   await expect(candidate.getByLabel(label, { exact: true })).toBeVisible();
   await expect(candidate).toContainText(note);
@@ -738,7 +740,7 @@ test('저장된 제외 전형은 재접속 후에도 계산 제외 사유를 표
   expect(state.calls.filter(call => call.type.startsWith('student_save_'))).toHaveLength(0);
 });
 
-test('외부 CSV 컷이 있으면 환산 대기 전형의 지원 조합과 포트폴리오에 출처를 표시한다', async ({ page }) => {
+test('환산 대기 전형의 지원 조합과 포트폴리오에 참고 점수만 표시한다', async ({ page }) => {
   const target = groupedTargets[0];
   const plan = { planId: 'PLAN_EXTERNAL_1', revision: 1, name: '외부 점수 참고 조합', targets: [target],
     representatives: { ga: target.selection.key, na: null, da: null }, updatedAt: at };
@@ -747,16 +749,17 @@ test('외부 CSV 컷이 있으면 환산 대기 전형의 지원 조합과 포�
   await setup(page, { record, grouped: true, externalCutoff: true, referenceMissingGroups: ['ga'],
     selectionNotices: { ga: 'SELECTION_SCORE_POLICY_UNCONFIRMED' } });
   const candidate = page.getByRole('region', { name: '가군 지원 후보', exact: true });
-  await expect(candidate.getByText('외부 CSV 추정 합격 컷', { exact: true })).toBeVisible();
+  await expect(candidate.getByText('합격 참고선', { exact: true })).toBeVisible();
   await expect(candidate.getByText('약 855.53점', { exact: true })).toBeVisible();
-  await expect(candidate).toContainText('외부 CSV의 나군 점수');
+  await expect(candidate).not.toContainText(/자료 출처|외부 자료|외부 추정/);
   await expect(candidate).not.toContainText(/70% 컷|내 점수 차이|추정 합격 가능성/);
 
   await page.getByRole('button', { name: '포트폴리오 보기', exact: true }).click();
   const portfolio = page.getByRole('region', { name: '나의 정시 포트폴리오', exact: true });
   const card = portfolio.getByRole('article', { name: '가군 지원 후보', exact: true });
-  await expect(card.getByText('외부 CSV 추정 합격 컷', { exact: true })).toBeVisible();
+  await expect(card.getByText('합격 참고선', { exact: true })).toBeVisible();
   await expect(card.getByText('약 855.53점', { exact: true })).toBeVisible();
+  await expect(card).not.toContainText(/자료 출처|외부 자료|외부 추정/);
 });
 
 test('비교 보류인 군도 보존하며 성적 수정 후 이전 계산으로 포트폴리오를 열지 않는다', async ({ page }) => {

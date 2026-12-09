@@ -303,8 +303,9 @@ async function prepare(page, hash = '', configure = () => {}) {
             const student = state.students.find(item => item.case?.caseId === request.data.caseId);
             const archivedAt = '2026-12-08T00:00:00.000Z';
             Object.assign(student.case, { workflowState: 'AVAILABILITY_REQUIRED', hasWrittenHistory: true });
-            const previous = { ...state.scheduleCandidates.session, archivedAt, note: '이전 상담 메모' };
-            Object.assign(state.scheduleCandidates, { canReopen: false, session: previous, pastSessions: [previous],
+            const history = state.scheduleCandidates.pastSessions || [];
+            const previous = { ...state.scheduleCandidates.session, archivedAt, note: `이전 상담 메모 ${history.length + 1}` };
+            Object.assign(state.scheduleCandidates, { canReopen: false, session: previous, pastSessions: [previous, ...history],
                 workflowState: 'AVAILABILITY_REQUIRED', recommendationStatus: 'no_submission' });
             data = { caseId, archivedSessionId: previous.sessionId, workflowState: 'AVAILABILITY_REQUIRED' };
         } else if (request.type === 'admin_confirm_written_assignment') {
@@ -905,18 +906,20 @@ test('서면상담 운영 기간은 고정하고 DEV 초대 테스트 기간은 
     await expect(save).toBeDisabled();
 });
 
-test('종료된 서면상담을 다시 열면 이전 기록을 확인하고 학생의 가능 시간 제출을 기다린다', async ({ page }) => {
+test('서면상담 재진행 버튼은 새 회차가 종료되면 다시 표시되고 각 회차 기록을 보관한다', async ({ page }) => {
     const state = await prepare(page);
     const sessionId = 'SESSION_1c0a8acc-f845-4bd1-ad54-556f3c3f2dab';
-    Object.assign(state.students[1].case, { workflowState: 'WRITTEN_SESSION_COMPLETED', hasWrittenSession: true });
+    Object.assign(state.students[1].case, { workflowState: 'WRITTEN_SESSION_BOOKED', hasWrittenSession: true });
     state.scheduleCandidates = { caseId, canManage: true, canChange: false, canReopen: true, caseRevision: 8,
-        workflowState: 'WRITTEN_SESSION_COMPLETED', recommendationStatus: 'session_ended', candidates: [],
-        session: { sessionId, status: 'completed', startAt: '2026-12-07T04:00:00.000Z', revision: 3 } };
+        workflowState: 'WRITTEN_SESSION_BOOKED', recommendationStatus: 'session_ended', candidates: [],
+        session: { sessionId, status: 'review', startAt: '2026-12-07T04:00:00.000Z', revision: 3 } };
     await enterConsulting(page);
     await openStudent(page, 1);
     await page.locator('[data-student-tab="written"]').click();
     const reopen = page.getByRole('button', { name: '서면상담 다시 진행', exact: true });
     await expect(reopen).toBeVisible();
+    await expect(page.getByText('직접 다른 시간 선택', { exact: true })).toBeHidden();
+    await expect(page.getByRole('link', { name: /서면상담 대화 내역 보기/ })).toBeVisible();
     page.once('dialog', dialog => dialog.dismiss());
     await reopen.click();
     expect(state.calls.some(call => call.type === 'admin_reopen_written_session')).toBe(false);
@@ -928,8 +931,37 @@ test('종료된 서면상담을 다시 열면 이전 기록을 확인하고 학�
     ]);
     await expect(reopen).toBeHidden();
     await page.getByText('이전 상담 이력', { exact: true }).click();
-    await expect(page.locator('#consultingWrittenHistoryBody')).toContainText('이전 상담 메모');
+    await expect(page.locator('#consultingWrittenHistoryBody')).toContainText('이전 상담 메모 1');
     await expect(page.locator('#consultingWrittenChatLink')).toBeVisible();
+
+    await page.clock.install();
+    const secondSessionId = 'SESSION_1c0a8acc-f845-4bd1-ad54-556f3c3f2dac';
+    const endAt = '2026-12-08T00:31:00.000Z';
+    Object.assign(state.students[1].case, { workflowState: 'WRITTEN_SESSION_BOOKED' });
+    Object.assign(state.scheduleCandidates, { workflowState: 'WRITTEN_SESSION_BOOKED', recommendationStatus: 'session_in_progress', caseRevision: 11,
+        serverTime: '2026-12-08T00:30:00.000Z',
+        session: { sessionId: secondSessionId, status: 'open', startAt: '2026-12-08T00:01:00.000Z', endAt, revision: 2 } });
+    await page.locator('[data-student-tab="overview"]').click();
+    await page.locator('[data-student-tab="written"]').click();
+    await expect(page.locator('#consultingCurrentSessionCopy')).toContainText('진행 중인 일정');
+    await expect(reopen).toBeHidden();
+
+    state.scheduleCandidates.session = { ...state.scheduleCandidates.session, status: 'review', revision: 3 };
+    Object.assign(state.scheduleCandidates, { canReopen: true, recommendationStatus: 'session_ended', serverTime: endAt });
+    await page.clock.fastForward(60000);
+    await expect(reopen).toBeVisible();
+    page.once('dialog', dialog => dialog.accept());
+    await reopen.click();
+    await expect(page.locator('#consultingScheduleStatus')).toContainText('학생이 상담 가능 시간을 다시 제출할 수 있습니다.');
+    expect(state.calls.filter(call => call.type === 'admin_reopen_written_session').map(call => call.data)).toEqual([
+        { caseId, expectedCaseRevision: 8, expectedSessionId: sessionId, expectedSessionRevision: 3 },
+        { caseId, expectedCaseRevision: 11, expectedSessionId: secondSessionId, expectedSessionRevision: 3 }
+    ]);
+    const history = page.locator('#consultingWrittenHistory');
+    await expect(history).toBeVisible();
+    await history.locator('summary').click();
+    await expect(history).toContainText('이전 상담 메모 1');
+    await expect(history).toContainText('이전 상담 메모 2');
 });
 
 test('학생과 직접 합의한 예외 변경은 확인과 사유를 입력한 뒤에만 전송한다', async ({ page }) => {

@@ -24,7 +24,9 @@ export function browserJobs(suite) {
   if (suite !== 'all') throw new Error('Invalid deployment browser suite');
   return [
     { label: 'calculator', suite: 'calculator', shard: '1/1' },
-    ...Array.from({ length: 6 }, (_, index) => ({ label: String(index + 1), suite: 'without-calculator', shard: `${index + 1}/6` }))
+    ...Array.from({ length: 6 }, (_, index) => ({
+      label: String(index + 1), suite: 'without-calculator', shard: `${index + 1}/6`, workers: 2
+    }))
   ];
 }
 

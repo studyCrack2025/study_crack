@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { classifyChanges, classifyPreflightChanges, gitChangedFiles, resolveVerificationScope, webCssFiles } from '../verification-scope.mjs';
+import { classifyChanges, classifyPreflightChanges, devPreflightBase, gitChangedFiles, resolveVerificationScope, webCssFiles } from '../verification-scope.mjs';
 import { browserJobs, e2eSuiteSelection, webCssSpecs } from '../../studycrack-mobile-app/scripts/e2e-suite-policy.mjs';
 
 const repository = 'example/site', baseline = 'a'.repeat(40), head = 'b'.repeat(40);
@@ -87,6 +87,9 @@ test('git detects removals and both sides of renames without losing unusual path
     assert.deepEqual(gitChangedFiles(base, current, cwd).sort(), ['old.css', 'space name.css']);
     assert.throws(() => gitChangedFiles(current, base, cwd));
     assert.throws(() => gitChangedFiles('--bad', current, cwd));
+    git('update-ref', 'refs/remotes/origin/dev', current);
+    assert.deepEqual(devPreflightBase(base, cwd), { devHead: current, missingCommits: 1 });
+    assert.deepEqual(devPreflightBase(current, cwd), { devHead: current, missingCommits: 0 });
   } finally { await rm(cwd, { recursive: true, force: true }); }
 });
 

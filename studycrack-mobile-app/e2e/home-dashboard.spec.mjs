@@ -113,19 +113,29 @@ test('타이머를 접어도 공부가 유지되고 새로고침·보상 오류�
   await page.goto('/studycrack-mobile.html?screen=timer');
   await page.locator('.timer-v2-plan-list > button').first().click();
   await page.locator('.study-start-confirm').click();
-  const dialog = page.locator('.home-study-body');
-  await expect(dialog).toBeVisible();
-  await page.getByRole('button', { name: '공부 영역 접기' }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page.locator('.home-active-study')).toContainText('수학');
-  await page.locator('.home-active-study').click();
+  const trigger = page.locator('.home-active-study');
+  const disclosure = page.locator('.home-study-inline > .sc-disclosure-region');
+  const dialog = disclosure.locator('.home-study-body');
+  const collapse = dialog.getByRole('button', { name: '공부 영역 접기', exact: true });
+  async function collapseTimer() {
+    await expect(disclosure).toHaveAttribute('data-open', 'true');
+    await expect.poll(() => disclosure.evaluate(node => node.getAnimations().length)).toBe(0);
+    await collapse.scrollIntoViewIfNeeded();
+    await expect(collapse).toBeInViewport();
+    await collapse.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toBeFocused();
+    await expect(dialog).toBeHidden();
+  }
+  await collapseTimer();
+  await expect(trigger).toContainText('수학');
+  await trigger.click();
   await expect(page.locator('.timer-v2-clock')).toBeInViewport();
-  await page.getByRole('button', { name: '공부 영역 접기' }).click();
-  await expect(page.locator('.home-active-study')).toBeFocused();
+  await collapseTimer();
   await page.locator('.tabbar [data-tab="planner"]').click();
   await page.locator('.tabbar [data-tab="timer"]').click();
   await expect(dialog).toBeVisible();
-  await expect(page.locator('.home-active-study')).toContainText('수학');
+  await expect(trigger).toContainText('수학');
   await page.reload();
   await expect(dialog).toBeVisible();
   expect(api.requests.filter(({ payload }) => payload.type === 'start_study_session')).toHaveLength(1);

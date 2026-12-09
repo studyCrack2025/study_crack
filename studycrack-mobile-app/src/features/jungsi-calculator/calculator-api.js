@@ -63,7 +63,7 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
     || !Number.isFinite(value.convertedScore) || value.convertedScore < 0 || !validCutoffs(value.cutoffs)
     || value.scoreScope !== undefined && value.scoreScope !== 'csat_component') return null;
   const modeled = value.model === '2027-cohort-cut-estimate-v1';
-  if (modeled ? body.execution?.mode !== 'development_preview' || !digest(value.modelDigest)
+  if (modeled ? !['development_preview', 'published_estimate'].includes(body.execution?.mode) || !digest(value.modelDigest)
     || value.calculatorCatalogDigest !== target.selection.catalogDigest || value.selectionKey !== target.selection.key
     || value.admissionUnitId !== target.admissionUnitId || value.targetYear !== 2027
     || !Number.isInteger(value.sourceYear) || value.sourceYear < 2000 || value.sourceYear >= 2027
@@ -78,13 +78,17 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
   const historicalGuideComparison = value.historicalGuideComparison === true;
   if (value.historicalGuideComparison !== undefined && (!historicalGuideComparison || !modeled || status !== 'reference_only'
     || value.peerEstimate || value.projectedInputs)) return null;
-  const csvCalibrated = modeled && !historicalGuideComparison && !value.scoreScope && value.csvCalibrated === true;
+  const csvCalibrated = modeled && !historicalGuideComparison && value.csvCalibrated === true;
   const estimate = historicalGuideComparison ? null : safeOfferEstimate(value.offerEstimate, value.scoreScope);
+  const mixedInquiry = modeled && !historicalGuideComparison && value.projectedInputs
+    && target.selection.universityName === '명지대학교' && (value.scoreEstimateBasis === 'preliminary_mixed_inquiry'
+      || typeof value.scoreEstimateBasis === 'string' && /^[a-z]{1,16}_20261129_mixed_inquiry$/.test(value.scoreEstimateBasis));
   return { status, convertedScore: value.convertedScore,
     cutoffs: { pass: value.cutoffs.pass, registered70: value.cutoffs.registered70 }, sourceYear: value.sourceYear, targetYear: value.targetYear,
     ...(modeled ? { modeled, modelDigest: value.modelDigest, peerEstimate: value.peerEstimate, projectedInputs: value.projectedInputs, inputBasis: body.basis }
       : { publicationDigest: value.publicationDigest }),
     ...(historicalGuideComparison ? { historicalGuideComparison } : {}),
+    ...(mixedInquiry ? { scoreEstimateBasis: 'preliminary_mixed_inquiry' } : {}),
     ...(csvCalibrated ? { csvCalibrated } : {}),
     ...(value.riskBand !== undefined ? { riskBand: value.riskBand } : {}),
     ...(estimate ? { offerEstimate: estimate } : {}),
@@ -143,9 +147,10 @@ function validResponse(body, scores, targets) {
   });
 }
 
-export async function requestCalculatorConversion({ apiFetch, analysisApiUrl, scores, targets, signal }) {
+export async function requestCalculatorConversion({ apiFetch, analysisApiUrl, scores, targets, applicantGender, signal }) {
   const response = await postJson({ apiFetch, url: analysisApiUrl, signal,
-    payload: { type: 'get_calculator_conversion', data: { scores, targets } }, fallbackError: '환산점수를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.' });
+    payload: { type: 'get_calculator_conversion', data: { scores, targets, ...(applicantGender ? { applicantGender } : {}) } },
+    fallbackError: '환산점수를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.' });
   if (!response.ok) {
     if (response.code === 'CALCULATOR_ACCESS_REQUIRED') return apiFailure('이용 권한이 변경되었습니다. 이용 정보를 다시 확인해주세요.', response);
     if (response.code === 'CALCULATOR_NOT_OPEN') return apiFailure('계산 결과는 정식 공개 후 조회할 수 있습니다. 성적과 지원 후보는 미리 저장할 수 있습니다.', response);
@@ -182,15 +187,18 @@ export async function requestCalculatorAccess({ apiFetch, analysisApiUrl, signal
   const access = { allowed: value.access.allowed && value.access.source !== 'membership', source: value.access.source === 'membership' ? 'none' : value.access.source };
   const entitlement = value.entitlement ?? null;
   const mode = value.service.calculationMode ?? 'closed', enabled = value.service.calculationEnabled ?? false;
+  const { openingAt, serverTime } = value.service;
   if (entitlement !== null && (!access.allowed || access.source !== 'purchase' || !/^APP_[0-9a-f-]{36}$/i.test(entitlement.applicationId || '')
     || typeof entitlement.accessEndsAt !== 'string' || !Number.isFinite(Date.parse(entitlement.accessEndsAt)))
     || access.source === 'purchase' && entitlement === null
-    || !['development_preview', 'published', 'closed'].includes(mode) || typeof enabled !== 'boolean'
+    || !['development_preview', 'published', 'published_estimate', 'closed'].includes(mode) || typeof enabled !== 'boolean'
     || enabled !== (mode !== 'closed') || enabled && !access.allowed
     || access.allowed && (value.service.calculationEnabled === undefined || value.service.calculationMode === undefined)
-    || value.service.earlyAccess === true && mode !== 'development_preview') return apiInvalidResponse(response, '이용권 정보를 확인하지 못했습니다. 잠시 후 다시 시도해주세요.');
+    || value.service.earlyAccess === true && mode !== 'development_preview'
+    || (openingAt !== undefined || serverTime !== undefined) && ![openingAt, serverTime].every(at => typeof at === 'string' && Number.isFinite(Date.parse(at)))) return apiInvalidResponse(response, '이용권 정보를 확인하지 못했습니다. 다시 시도해주세요.');
   return { ...response, data: { access, entitlement: entitlement ? { applicationId: entitlement.applicationId, accessEndsAt: entitlement.accessEndsAt } : null,
     service: { state: value.service.state, purchaseAvailable: false, ...(value.service.workspaceVersion === undefined ? {} : { workspaceVersion: value.service.workspaceVersion }),
       ...(value.service.selectionVersion === undefined ? {} : { selectionVersion: value.service.selectionVersion }),
-      ...(value.service.recommendationVersion === 1 ? { recommendationVersion: 1 } : {}), earlyAccess: value.service.earlyAccess === true, calculationEnabled: enabled, calculationMode: mode } } };
+      ...(value.service.recommendationVersion === 1 ? { recommendationVersion: 1 } : {}), ...(openingAt ? { openingAt, serverTime } : {}),
+      earlyAccess: value.service.earlyAccess === true, calculationEnabled: enabled, calculationMode: mode } } };
 }
