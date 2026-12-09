@@ -280,10 +280,16 @@ test('공개 메인은 여덟 화면 크기에서 운영과 같은 탭·가격·
     await expect(page.locator('#calculator .hero-price')).toContainText('25,000원');
     await expect(page.locator('#calculatorApply')).toHaveAttribute('href', '#application');
     await expect(page.locator('#calculator input, #calculator select, #calculator form')).toHaveCount(0);
-    for (const image of ['.hero-photo', '.demo-window img']) {
-      const element = page.locator('#calculator').locator(image);
-      await expect.poll(() => element.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
-    }
+    const hero = page.locator('#calculator .hero-photo');
+    await expect.poll(() => hero.evaluate(node => node.complete && node.naturalWidth > 0)).toBe(true);
+    const demo = page.locator('#calculator .demo-window');
+    await demo.scrollIntoViewIfNeeded();
+    const example = demo.getByRole('region', { name: '합격 계산기 결과 예시' });
+    await expect(example).toBeVisible();
+    await expect(example.locator('.jcalc-basic-result-card')).toHaveCount(2);
+    await expect(example.getByText('857.00점', { exact: true })).toBeVisible();
+    await expect(example).toContainText('약 70%');
+    await expect.poll(() => demo.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     await fits(page);
     if ([320, 1440].includes(width)) await page.screenshot({ path: testInfo.outputPath(`consulting-landing-calculator-${width}.png`), fullPage: true });
   }
