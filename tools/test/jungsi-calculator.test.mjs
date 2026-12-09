@@ -110,7 +110,7 @@ test('search recognizes familiar names and campus words without merging distinct
   const second = { university: '예시대학교(다른캠퍼스)', major: '경영학과' };
   assert.notEqual(candidateKey(first), candidateKey(second));
   assert.equal(uniqueCandidates([first, first, second]).length, 2);
-  assert.equal(uniqueCandidates(Array.from({ length: 9 }, (_, index) => ({ university: '예시대', major: `학과${index}` }))).length, 6);
+  assert.equal(uniqueCandidates(Array.from({ length: 9 }, (_, index) => ({ university: '예시대', major: `학과${index}` }))).length, 9);
 });
 
 test('drafts are owner-bound, tolerate corrupt storage, and clear without touching invitations', () => {

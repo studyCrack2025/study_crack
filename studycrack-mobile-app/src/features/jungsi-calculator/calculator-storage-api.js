@@ -5,7 +5,7 @@ import { admissionUnitId, calculatorTargetNames } from './calculator-validation.
 export const CALCULATOR_STORAGE_CONSENT = 'CALCULATOR_INPUT_STORAGE_20261120_V1';
 export function normalizeStoredCalculatorInput(value) {
   const score = prepareCalculatorScores(value?.scores);
-  if (!score.ok || !Array.isArray(value?.targets) || value.targets.length > 6) return null;
+  if (!score.ok || !Array.isArray(value?.targets)) return null;
   const seen = new Set(), targets = [];
   for (const row of value.targets) {
     if (!calculatorTargetNames(row) || row.admissionUnitId !== undefined && !admissionUnitId(row.admissionUnitId)) return null;
