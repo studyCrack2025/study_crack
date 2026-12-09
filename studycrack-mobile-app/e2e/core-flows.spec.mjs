@@ -965,6 +965,10 @@ test('잠긴 PRO 기능에서 플랜 선택과 웹 결제 조건이 이어진다
   await expect(page.locator('[data-screen="payment"]')).toBeVisible();
   await expect(page.locator('[data-action="selectDuration"]')).toHaveCount(0);
   await expect(page.locator('.payment-fixed-term')).toContainText('4주(28일) 단건 결제');
+  await page.route('https://pay.nicepay.co.kr/v1/js/**', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: ''
+  }));
   await page.getByRole('button', { name: '웹 결제로 계속하기' }).click();
   await page.waitForURL(/\/payment\?/, { waitUntil: 'domcontentloaded' });
   const paymentUrl = new URL(page.url());
