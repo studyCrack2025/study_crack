@@ -502,6 +502,7 @@ test('계산기 시연 화면은 전체 보기·확대·닫기를 키보드로 �
   await expect(dialog.getByRole('region', { name: '합격 계산기 결과 예시' })).toBeVisible();
   await expect(dialog).toContainText('857.00점');
   await expect(dialog).toContainText('약 70%');
+  await expect(dialog.getByLabel('지원 단계: 적정', { exact: true })).toBeVisible();
   await expect(dialog.locator('.demo-dialog-preview')).toHaveCSS('min-width', '941px');
   await page.screenshot({ path: testInfo.outputPath('calculator-demo-dialog-320.png') });
   await page.keyboard.press('Escape'); await expect(dialog).toBeHidden(); await expect(opener).toBeFocused();

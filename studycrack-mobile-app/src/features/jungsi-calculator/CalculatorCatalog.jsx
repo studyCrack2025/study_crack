@@ -1,6 +1,6 @@
 import React from 'react';
 import { CalculatorButton, CalculatorLoading, CalculatorNote } from './CalculatorUi.jsx';
-import { candidateKey, majorMatches, MAX_CANDIDATES, universityMatches } from './calculator-model.js';
+import { candidateKey, majorMatches, universityMatches } from './calculator-model.js';
 
 export default function CalculatorCatalog({ resource, candidates, onAdd, onRetry }) {
   const [query, setQuery] = React.useState('');
@@ -35,11 +35,11 @@ export default function CalculatorCatalog({ resource, candidates, onAdd, onRetry
         <ul className="jcalc-results" aria-label="학과 검색 결과">{majors.slice(0, majorLimit).map(major => {
           const candidate = { university: university.univName, major };
           const added = candidates.some(item => candidateKey(item) === candidateKey(candidate));
-          return <li key={major}><div className="jcalc-major"><div><strong>{major}</strong><span>2027 전형·모집군 확인 대기</span></div><CalculatorButton disabled={added || candidates.length >= MAX_CANDIDATES} aria-label={`${major} ${added ? '추가됨' : '후보에 추가'}`} onClick={() => { onAdd(candidate); setNotice(`${major}을 비교 후보에 추가했습니다.`); }}>{added ? '추가됨' : '후보에 추가'}</CalculatorButton></div></li>;
+          return <li key={major}><div className="jcalc-major"><div><strong>{major}</strong><span>2027 전형·모집군 확인 대기</span></div><CalculatorButton disabled={added} aria-label={`${major} ${added ? '추가됨' : '후보에 추가'}`} onClick={() => { onAdd(candidate); setNotice(`${major}을 비교 후보에 추가했습니다.`); }}>{added ? '추가됨' : '후보에 추가'}</CalculatorButton></div></li>;
         })}</ul>
         {majors.length > majorLimit && <button className="jcalc-secondary jcalc-more" type="button" onClick={() => setMajorLimit(value => value + 12)}>학과 더 보기</button>}
       </>}
     </>)}
-    <CalculatorNote role="status">{candidates.length >= MAX_CANDIDATES ? '최대 6개까지 담을 수 있습니다. 기존 후보를 삭제하면 다시 추가할 수 있어요.' : notice}</CalculatorNote>
+    <CalculatorNote role="status">{notice}</CalculatorNote>
   </section>;
 }

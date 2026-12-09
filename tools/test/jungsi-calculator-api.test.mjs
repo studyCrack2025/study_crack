@@ -29,6 +29,25 @@ test('calculator adapter submits only confirmed inputs/targets and preserves a f
   assert.equal(result.ok, true); assert.equal(result.data.results[0].convertedScore, 0);
 });
 
+test('calculator batches more than six candidates in order and rejects results from different releases', async () => {
+  const many = Array.from({ length: 13 }, (_, index) => ({ university: targets[0].university, major: `학과${index + 1}` }));
+  for (const changeRelease of [false, true]) {
+    const submitted = [];
+    const result = await run(null, { targets: many, apiFetch: async (url, options) => {
+      const batch = JSON.parse(options.body).data.targets;
+      submitted.push(batch);
+      const body = response();
+      body.results = batch.map(target => ({ ...body.results[0], ...target }));
+      if (changeRelease && submitted.length > 1) body.release.dataReleaseId = 'ADMISSION_RELEASE_2027_NEW';
+      return { ok: true, status: 200, json: async () => body };
+    } });
+    assert.deepEqual(submitted.map(batch => batch.length), [6, 6, 1]);
+    assert.deepEqual(submitted.flat(), many);
+    if (changeRelease) assert.equal(result.code, 'INVALID_RESPONSE');
+    else assert.deepEqual(result.data.results.map(row => row.major), many.map(row => row.major));
+  }
+});
+
 function modeledCutoffFixture(university = targets[0].university) {
   const body = response();
   const selection = { key: `PICK_${'1'.repeat(32)}`, catalogDigest: `sha256:${'3'.repeat(64)}`, universityName: university };

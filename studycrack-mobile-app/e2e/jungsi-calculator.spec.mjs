@@ -209,13 +209,13 @@ test('공식 성적 확인·후보 검색·수정 상태·새로고침은 기존
   await selectGlobal(page);
   await page.getByRole('searchbox', { name: '학과명 검색', exact: true }).fill('컴퓨터');
   await page.getByRole('button', { name: '컴퓨터공학부 후보에 추가', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '지원 후보 1 / 6' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '지원 후보 1개' })).toBeVisible();
   await page.getByRole('textbox', { name: '국어 표준점수', exact: true }).fill('129');
   await expect(page.getByText('성적이 바뀌었어요. 입력 성적을 다시 확인해주세요.', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toHaveValue('130');
   await expect(page.getByRole('combobox', { name: '제2외국어·한문 등급' })).toHaveValue('3');
-  await expect(page.getByRole('heading', { name: '지원 후보 1 / 6' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '지원 후보 1개' })).toBeVisible();
   await expect(page.getByText('검수 완료 자료에 한해 환산합니다.', { exact: true })).toHaveCount(0);
   await expect(page.getByText('DEV 테스트', { exact: true })).toBeVisible();
   expect(control.calls.every(call => ['get_univ_list_only', 'get_calculator_access'].includes(call.type))).toBe(true);
@@ -239,7 +239,7 @@ test('가채점은 원점수에서 예상 성적을 표시하고 원래 입력�
   await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toHaveValue('60');
 });
 
-test('검색은 캠퍼스·학과를 구분하고 더 보기와 최대6개 후보·삭제를 제공한다', async ({ page }) => {
+test('검색 결과에서 후보를 6개 넘게 추가하고 다시 불러온 뒤 삭제할 수 있다', async ({ page }) => {
   await setup(page); await page.goto(path);
   await expect(page.getByRole('list', { name: '대학 검색 결과' }).locator('li')).toHaveCount(12);
   await page.getByRole('button', { name: '대학 더 보기', exact: true }).click();
@@ -247,13 +247,17 @@ test('검색은 캠퍼스·학과를 구분하고 더 보기와 최대6개 후�
   await selectGlobal(page);
   await page.getByRole('button', { name: '학과 더 보기', exact: true }).click();
   await expect(page.getByRole('list', { name: '학과 검색 결과' }).locator('li')).toHaveCount(18);
-  for (let index = 0; index < 6; index++) {
+  for (let index = 0; index < 8; index++) {
     await page.getByRole('list', { name: '학과 검색 결과' }).getByRole('button', { name: /후보에 추가$/ }).first().click();
   }
-  await expect(page.getByRole('heading', { name: '지원 후보 6 / 6' })).toBeVisible();
-  await expect(page.getByRole('list', { name: '학과 검색 결과' }).getByRole('button', { name: /후보에 추가$/ }).first()).toBeDisabled();
+  const eightCandidates = page.getByRole('heading', { name: '지원 후보 8개', exact: true });
+  await expect(eightCandidates).toBeVisible();
+  await expect(page.getByRole('list', { name: '학과 검색 결과' }).getByRole('button', { name: /후보에 추가$/ }).first()).toBeEnabled();
+  await page.reload();
+  await expect(eightCandidates).toBeVisible();
   await page.getByRole('button', { name: /후보 삭제$/ }).first().click();
-  await expect(page.getByRole('heading', { name: '지원 후보 5 / 6' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '지원 후보 7개', exact: true })).toBeVisible();
+  await selectGlobal(page);
   await page.getByRole('button', { name: '대학 변경', exact: true }).click();
   await page.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('한국외대 서울');
   await expect(page.getByRole('list', { name: '대학 검색 결과' }).locator('li')).toHaveCount(1);
@@ -291,7 +295,7 @@ test('로그아웃·다른 계정·늦은 목록 응답은 이전 학생 성적�
     dispatchEvent(new StorageEvent('storage', { key: 'userId' }));
   });
   await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toHaveValue('');
-  await expect(page.getByRole('heading', { name: '지원 후보 0 / 6' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '지원 후보 0개' })).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('sc_jungsi_calculator_v1:calculator-student-A'))).toBeNull();
   control.mode = 'defer'; await page.reload();
   await expect.poll(() => Boolean(control.release)).toBe(true);
@@ -395,7 +399,7 @@ test('환산 결과는 실제 점수·기준 만점·캠퍼스·전형·군을 �
   const calls = control.calls.filter(call => call.type === 'get_calculator_conversion');
   expect(calls).toHaveLength(2); expect(calls[1].data.scores.exam.kor.std).toBe(129);
   await page.reload();
-  await expect(page.getByRole('heading', { name: '지원 후보 1 / 6' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '지원 후보 1개' })).toBeVisible();
   await expect(page.locator('.jcalc-score')).toHaveCount(0);
 });
 
@@ -489,7 +493,7 @@ test('진행 중 성적 수정·계정 변경은 늦은 환산 응답을 버린�
   await expect.poll(() => Boolean(control.conversionRelease)).toBe(true);
   await page.evaluate(() => { localStorage.setItem('userId', 'calculator-student-C'); dispatchEvent(new StorageEvent('storage', { key: 'userId' })); });
   control.conversionMode = 'ready'; control.conversionRelease();
-  await expect(page.getByRole('heading', { name: '지원 후보 0 / 6' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '지원 후보 0개' })).toHaveCount(0);
   await expect(page.locator('.jcalc-score')).toHaveCount(0);
   await expect(page.locator('.jcalc-forecast-badge')).toHaveCount(0);
 });
@@ -540,7 +544,7 @@ test('범위 밖 지수는 배지를 만들지 않고 정상 양끝도 숫자 �
     await expect(page.locator('.jcalc-forecast-badge')).toHaveAttribute('data-risk', Number.isInteger(points) && points >= 1 && points <= 99 ? riskBand : 'unavailable');
     await expect(page.locator('.jcalc-result')).not.toContainText('/ 100'); await expect(page.locator('.jcalc-result')).not.toContainText('%');
   }
-  await page.reload(); await expect(page.getByRole('heading', { name: '지원 후보 1 / 6' })).toBeVisible(); await expect(page.locator('.jcalc-forecast-badge')).toHaveCount(0);
+  await page.reload(); await expect(page.getByRole('heading', { name: '지원 후보 1개' })).toBeVisible(); await expect(page.locator('.jcalc-forecast-badge')).toHaveCount(0);
 });
 
 test.describe('합격 계산기 공개 일정', () => {

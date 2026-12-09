@@ -238,7 +238,7 @@ test('상담 계산기는 저장 성적으로 즉시 추천하고 대학 검색�
   await expect(group.locator('.jcalc-score-position, .jcalc-risk-scale')).toHaveCount(0);
   await group.getByRole('button', { name: '학과 추천', exact: true }).click();
   await group.getByRole('button', { name: '예시대학교 경영학과 이 후보 담기' }).click();
-  await expect(panel.getByText('담은 후보 2 / 6개')).toBeVisible();
+  await expect(panel.getByText('담은 후보 2개')).toBeVisible();
   expect(s.calls.some(call => call.type.startsWith('student_save_calculator'))).toBe(false);
   await fits(page);
 });

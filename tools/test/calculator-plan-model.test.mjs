@@ -30,10 +30,11 @@ test('same-named units remain distinct by unit, track and group; representatives
   for (const wrong of [{ ga: null, na: null }, { ...reps, da: ga.selection.key }, { ...reps, na: 'PICK_' + 'f'.repeat(32) }, { ...reps, extra: null }]) assert.equal(Boolean(validRepresentatives(wrong, [ga, na])), false);
 });
 
-test('multi-candidate drafts retain all selections, cap at six, and clear a removed representative', () => {
+test('multi-candidate drafts retain more than six selections and clear a removed representative', () => {
   const targets = Array.from({ length: 7 }, (_, index) => target(index + 1));
   const draft = targets.reduce(addCalculatorPlanCandidate, calculatorPlanDraft(null, true, true));
-  assert.deepEqual(draft.targets, targets.slice(0, 6));
+  assert.deepEqual(draft.targets, targets);
+  assert.deepEqual(normalizePlanTargets(scores, targets), targets);
   assert.equal(draft.representatives.ga, targets[0].selection.key);
   const changed = removeCalculatorPlanCandidate(draft, targets[0].selection.key);
   assert.equal(changed.representatives.ga, null);
