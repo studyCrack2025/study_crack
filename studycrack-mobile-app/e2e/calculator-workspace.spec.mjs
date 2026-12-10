@@ -47,6 +47,7 @@ async function setup(page, options = {}) {
     if (body.type === 'get_calculator_access') {
       if (state.failAccess) return route.fulfill({ status: 503, json: { success: false, code: 'CALCULATOR_ACCESS_UNAVAILABLE' } });
       const value = calculatorAccessFixture({ applicationId: appId, calculationEnabled: state.calculationEnabled, mode: state.calculationMode });
+      if (state.officialScoreboardAvailable) value.service.officialScoreboardAvailable = true;
       Object.assign(value.service, state.openingSchedule, { workspaceVersion: 2 });
       if (options.grouped) value.service.selectionVersion = 1;
       if (options.recommendations) value.service.recommendationVersion = 1;
@@ -167,6 +168,22 @@ async function saveScores(page, applicantGender) {
 }
 const exampleUniversityResult = scope => scope.getByRole('list', { name: '대학 검색 결과', exact: true })
   .getByRole('button', { name: /^예시대학교(?:\s|$)/ });
+
+test('성적표 공개 후 새 프로필은 성적표를 입력하고 저장 가채점은 그대로 열어 수정한다', async ({ page }) => {
+  const state = await setup(page, { officialScoreboardAvailable: true });
+  await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toBeVisible();
+  state.record = { ...empty(), status: 'saved', revision: 1, updatedAt: at, consentAccepted: true, canDelete: true,
+    profile: { revision: 1, updatedAt: at, scores: raw } };
+  await page.reload();
+  await page.getByRole('tab', { name: '내 성적', exact: true }).click();
+  await page.getByRole('button', { name: '성적 수정', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toHaveValue('60');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '성적표 성적으로 입력', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '성적 수정 취소', exact: true }).click();
+  expect(state.record.profile.scores).toEqual(raw);
+});
 
 async function addTarget(page) {
   await page.getByRole('searchbox', { name: '대학명 검색', exact: true }).fill('예시대학교');

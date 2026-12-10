@@ -19,7 +19,7 @@ export function scoreConversionLabel(row) {
     : `${row.conversionAdmissionYear}학년도 수능${row.conversionAdmissionYear < 2027 ? ' 참고' : ' 기준'}`;
 }
 
-export function scoreConversionBatch(value, fields, allowRaw = true, editedFields = []) {
+export function scoreConversionBatch(value, fields, allowRaw = true, editedFields = [], basis = 'raw') {
   if (!isConsultingSurveyExam(value)) return null;
   let inquiryNumber = 0;
   const entries = value.records.flatMap((row, index) => {
@@ -29,6 +29,11 @@ export function scoreConversionBatch(value, fields, allowRaw = true, editedField
     const split = Object.hasOwn(SPLIT_SCORE_LIMITS, area);
     const rawScore = split ? splitRawTotal(commonRawScore, electiveRawScore) : row.rawScore;
     if ((split && !selection?.trim()) || (area === 'inquiry' && !inquirySubject(row))) return [];
+    if (basis === 'official') {
+      const { standardScore } = row;
+      return Number.isInteger(standardScore) && row.percentile == null
+        ? [{ index, input: { area, subject, selection, standardScore } }] : [];
+    }
     if (!Number.isInteger(rawScore)) return [];
     return [{ index, input: { area, subject, selection, rawScore, commonRawScore, electiveRawScore } }];
   });
@@ -49,7 +54,10 @@ export function applyScoreConversions(records, entries, results) {
     const conversionExamType = result.conversionExamType;
     if (conversionExamType != null && !['csat', 'september_mock', 'csat_estimate'].includes(conversionExamType)) return;
     if (conversionExamType === 'csat_estimate' && conversionAdmissionYear !== 2027) return;
-    updated[index] = { ...row, ...metrics, convertedFromRaw: true, conversionAdmissionYear, conversionExamType, confirmed: false };
+    const official = input.standardScore != null;
+    if (official && (conversionAdmissionYear !== 2027 || conversionExamType && conversionExamType !== 'csat')) return;
+    updated[index] = { ...row, ...metrics, convertedFromRaw: official ? undefined : true, conversionAdmissionYear,
+      conversionExamType: official ? 'csat' : conversionExamType, confirmed: false };
   });
   return updated.some((row, index) => row !== records[index]) ? updated : null;
 }
