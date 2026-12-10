@@ -419,23 +419,25 @@ test('광고 연결 실패는 기존 구글폼 주소로 돌아가며 사이트 
   expect(state.submits).toHaveLength(0);
 });
 
-test('receipt prioritizes the exact product, amount and bank while copy actions never resubmit', async ({ page }) => {
-  const state = await prepare(page);
+test('receipt shows payment instructions and contact recovery without exposing the application identifier', async ({ page }) => {
+  const state = await prepare(page, { attribution: true });
+  await expect(page.locator('#jungsiGoogleForm')).toHaveAttribute('data-available', 'true');
   await page.locator('#consultingApply').click(); await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
   await expect(page.locator('#jungsiEnrollmentTitle')).toHaveText('신청 완료 · 입금 안내');
+  await expect(page.locator('#jungsiEnrollmentTitle')).toBeFocused();
   await expect(page.locator('#jungsiReceiptAmount')).toHaveText('200,000원');
   await expect(page.locator('#jungsiReceiptPaymentInstruction')).toHaveText('아래 계좌로 200,000원을 입금해주세요.');
   await expect(page.locator('#jungsiReceiptState')).toHaveText('입금 확인 대기');
   await expect(page.locator('#jungsiReceiptPeriod')).toBeHidden();
-  await expect(page.locator('#jungsiReceiptNumber')).toBeVisible();
+  await expect(page.getByText(applicationId, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '신청번호 복사', exact: true })).toHaveCount(0);
+  await expect(page.locator('#jungsiGoogleForm')).toBeHidden();
   await page.getByRole('button', { name: '계좌번호 복사', exact: true }).click();
   await expect(page.locator('#jungsiEnrollmentCopyStatus')).toHaveText('계좌번호를 복사했습니다.');
   expect(await page.evaluate(() => window.enrollmentCopiedValues)).toEqual([bankTransfer.accountNumber]);
-  await expect(page.locator('.jungsi-enrollment-details').getByRole('link', {name:'입금했는데 초대를 못 받았어요'})).toHaveAttribute('href','/consulting-contact-recovery.html');
-  await expect(page.locator('#jungsiReceiptNumber')).toHaveText(applicationId);
-  await page.getByRole('button', { name: '신청번호 복사', exact: true }).click();
-  await expect(page.locator('#jungsiEnrollmentCopyStatus')).toHaveText('신청번호를 복사했습니다.');
-  expect(await page.evaluate(() => window.enrollmentCopiedValues)).toEqual([bankTransfer.accountNumber, applicationId]);
+  const recovery = page.getByRole('link', { name: '입금했는데 초대를 못 받았어요', exact: true });
+  await expect(recovery).toBeVisible();
+  await expect(recovery).toHaveAttribute('href', '/consulting-contact-recovery.html');
   expect(state.submits).toHaveLength(1);
 });
 
@@ -484,7 +486,8 @@ test('receipt actions follow payment, claimed, rejected and expired states witho
   await expect(page.locator('#jungsiReceiptLogin')).toHaveAttribute('href', '/login?returnUrl=%2F2027-jungsi-consulting%2Fcalculator');
   await expect(page.locator('#jungsiReceiptSignup')).toHaveAttribute('href', '/signup?returnUrl=%2F2027-jungsi-consulting%2Fcalculator');
   await expect(page.locator('#jungsiReceiptLogin')).toBeHidden(); await expect(page.locator('#jungsiReceiptSignup')).toBeHidden();
-  await expect(page.locator('#jungsiReceiptNumber')).toBeEmpty(); await expect(page.getByRole('button', { name: '신청번호 복사', exact: true })).toBeHidden();
+  await expect(page.getByText(applicationId, { exact: true })).toHaveCount(0);
+  await expect(page.locator('#jungsiReceiptContactRecovery')).toBeHidden();
   await expect(page.locator('#jungsiReceiptDeadline')).toContainText('2027년 1월 6일 18:00');
   state.application.applicationState = 'CLAIMED';
   await page.locator('#jungsiEnrollmentRecover').click();
@@ -497,7 +500,7 @@ test('receipt actions follow payment, claimed, rejected and expired states witho
   expect(state.submits).toHaveLength(2);
 });
 
-test('form groups, receipt numbers and styled controls fit narrow and desktop viewports', async ({ page }, testInfo) => {
+test('form and receipt controls fit narrow and desktop viewports with full-width status action', async ({ page }, testInfo) => {
   await prepare(page, { bankTransfer: { ...bankTransfer, accountNumber: '0123456789012345678901234567890123456789' } });
   for (const width of [320, 390, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
@@ -506,6 +509,10 @@ test('form groups, receipt numbers and styled controls fit narrow and desktop vi
     expect(await page.locator('#jungsiEnrollment').evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
     await expect(page.locator('#jungsiReceiptCopyAccount')).toBeVisible();
+    const [copy, recover, help] = await Promise.all(['#jungsiReceiptCopyAccount', '#jungsiEnrollmentRecover', '#jungsiReceiptContactRecovery'].map(selector => page.locator(selector).boundingBox()));
+    expect(Math.abs(copy.x - recover.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(copy.width - recover.width)).toBeLessThanOrEqual(1);
+    expect(help.y).toBeGreaterThanOrEqual(recover.y + recover.height);
     expect(await page.locator('#jungsiReceiptAccountNumber').evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     expect(await page.locator('#jungsiEnrollment').evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     expect(await page.locator('#jungsiEnrollmentNew').evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
