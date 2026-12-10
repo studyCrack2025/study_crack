@@ -208,6 +208,7 @@ export async function requestCalculatorAccess({ apiFetch, analysisApiUrl, signal
     || !['preparing', 'candidate_check_required'].includes(value.service.state)
     || value.service.workspaceVersion !== undefined && ![1, 2].includes(value.service.workspaceVersion)
     || value.service.selectionVersion !== undefined && value.service.selectionVersion !== 1
+    || value.service.officialScoreboardAvailable !== undefined && typeof value.service.officialScoreboardAvailable !== 'boolean'
     || value.service.earlyAccess !== undefined && typeof value.service.earlyAccess !== 'boolean'
     || value.service.earlyAccess === true && (!value.access.allowed || value.access.source !== 'purchase')) return apiInvalidResponse(response, '이용 상태를 확인하지 못했습니다. 다시 확인해주세요.');
   const access = { allowed: value.access.allowed && value.access.source !== 'membership', source: value.access.source === 'membership' ? 'none' : value.access.source };
@@ -226,5 +227,6 @@ export async function requestCalculatorAccess({ apiFetch, analysisApiUrl, signal
     service: { state: value.service.state, purchaseAvailable: false, ...(value.service.workspaceVersion === undefined ? {} : { workspaceVersion: value.service.workspaceVersion }),
       ...(value.service.selectionVersion === undefined ? {} : { selectionVersion: value.service.selectionVersion }),
       ...(value.service.recommendationVersion === 1 ? { recommendationVersion: 1 } : {}), ...(openingAt ? { openingAt, serverTime } : {}),
+      ...(value.service.officialScoreboardAvailable ? { officialScoreboardAvailable: true } : {}),
       earlyAccess: value.service.earlyAccess === true, calculationEnabled: enabled, calculationMode: mode } } };
 }

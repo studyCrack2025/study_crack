@@ -15,7 +15,8 @@ function savedExam(scores) {
     if (choices.includes(subject)) exam[key][limits ? 'opt' : 'name'] = subject;
     if (limits) Object.assign(exam[key], { common: row.commonRawScore, elective: row.electiveRawScore });
     else exam[key].raw = row.rawScore;
-    if (!row.convertedFromRaw && !row.conversionAdmissionYear && !row.conversionExamType) {
+    const currentScoreboard = row.conversionAdmissionYear === CALCULATOR_YEAR && row.conversionExamType === 'csat';
+    if (!row.convertedFromRaw && (currentScoreboard || !row.conversionAdmissionYear && !row.conversionExamType)) {
       Object.assign(exam[key], { std: row.standardScore, pct: row.percentile, grd: row.grade });
     }
   }
