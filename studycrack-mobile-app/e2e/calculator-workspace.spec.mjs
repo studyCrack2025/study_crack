@@ -172,11 +172,14 @@ const exampleUniversityResult = scope => scope.getByRole('list', { name: '대학
 test('성적표 공개 후 새 프로필은 성적표를 입력하고 저장 가채점은 그대로 열어 수정한다', async ({ page }) => {
   const state = await setup(page, { officialScoreboardAvailable: true });
   await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toBeVisible();
+  await expect(page.getByText('실제 수능 성적표에 적힌 표준점수·백분위·등급을 그대로 입력해 주세요.', { exact: true })).toBeVisible();
   state.record = { ...empty(), status: 'saved', revision: 1, updatedAt: at, consentAccepted: true, canDelete: true,
     profile: { revision: 1, updatedAt: at, scores: raw } };
   await page.reload();
   await page.getByRole('tab', { name: '내 성적', exact: true }).click();
+  await expect(page.getByRole('region', { name: '저장한 내 성적', exact: true })).toContainText('실제 수능 성적표 성적으로 바꿔 주세요.');
   await page.getByRole('button', { name: '성적 수정', exact: true }).click();
+  await expect(page.getByText('실제 수능 성적표를 받았다면 아래 버튼을 눌러 성적표 성적으로 바꿔 주세요.', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toHaveValue('60');
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: '성적표 성적으로 입력', exact: true }).click();

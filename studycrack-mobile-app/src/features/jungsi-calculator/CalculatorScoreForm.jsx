@@ -24,8 +24,9 @@ export default function CalculatorScoreForm({ scores, errors, changed, confirmed
   return <section className="jcalc-panel" aria-labelledby="jcalc-score-title">
     <div className="jcalc-section-head"><div>{!compact && <p className="jcalc-eyebrow">01 · 내 성적</p>}<h2 id="jcalc-score-title">{raw ? '2027학년도 수능 가채점 성적' : compact || officialScoreboardAvailable ? '2027학년도 수능 성적표' : '이전에 저장한 성적표 성적'}</h2></div>{!compact && <span className="jcalc-badge">{raw ? '예상 성적' : officialScoreboardAvailable ? '성적표 기준' : '기존 입력'}</span>}</div>
     <form noValidate onSubmit={event => { event.preventDefault(); onConfirm(); }}>
-      {(!compact || raw) && <CalculatorNote>{raw ? '국어·수학은 공통과 선택 원점수를 나누어 입력해주세요.' : officialScoreboardAvailable
-        ? '수능 성적표에 적힌 표준점수·백분위·등급을 입력해주세요.' : '이전에 입력한 성적을 유지하고 있습니다. 가채점 성적으로 새로 입력하려면 아래 버튼을 눌러주세요.'}</CalculatorNote>}
+      {(!compact || raw) && <CalculatorNote>{raw ? '국어·수학 가채점은 공통과 선택 원점수를 나누어 입력해 주세요.' : officialScoreboardAvailable
+        ? '실제 수능 성적표에 적힌 표준점수·백분위·등급을 그대로 입력해 주세요.' : '이전에 입력한 성적을 유지하고 있습니다. 가채점 성적으로 새로 입력하려면 아래 버튼을 눌러주세요.'}</CalculatorNote>}
+      {!compact && raw && officialScoreboardAvailable && <CalculatorNote>실제 수능 성적표를 받았다면 아래 버튼을 눌러 성적표 성적으로 바꿔 주세요.</CalculatorNote>}
       {!compact && (!raw || officialScoreboardAvailable) && <CalculatorButton onClick={() => {
         const next = raw ? '성적표 성적' : '가채점 원점수';
         if (globalThis.confirm(`현재 성적 입력을 비우고 ${next}을(를) 입력할까요? 지원 후보는 유지됩니다.`)) onChange(emptyScores(raw ? 'official' : 'raw'));

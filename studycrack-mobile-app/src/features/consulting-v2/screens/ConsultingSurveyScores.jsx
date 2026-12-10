@@ -153,8 +153,10 @@ export function ConsultingSurveyScores({ value, update, binding, actionBusy, pre
     {previousExamScores && <p className="consulting-score-note" role="status">이번 수능에 응시한 성적을 입력해 주세요. 이전에 다른 시험으로 저장한 점수는 가져오지 않았어요.</p>}
     {!scope && <div className="consulting-score-tools">
       <div className="consulting-score-subhead"><h2>과목별 성적</h2><span className="consulting-score-pill">선택 입력</span></div>
-      <p className="consulting-score-note">{basis === 'official' ? '국어·수학·탐구는 성적표 표준점수를 입력하면 백분위와 등급이 표시돼요.' : '국어·수학·탐구는 원점수를 입력하면 예상 성적이 표시돼요.'} 영어·한국사는 등급, 제2외국어·한문은 응시했다면 과목과 등급을 선택해 주세요.</p>
     </div>}
+    <p className="consulting-score-note">{basis === 'official'
+      ? '실제 수능 성적표를 보고 그대로 입력해 주세요. 국어·수학·탐구는 표준점수를 입력하면 백분위와 등급이 표시돼요.'
+      : '실제 수능 성적표를 받았다면 아래 ‘성적표로 입력’을 눌러 주세요. 원점수를 입력하면 예상 성적이 표시돼요.'} 영어·한국사는 등급, 제2외국어·한문은 응시했다면 과목과 등급을 선택해 주세요.</p>
     <button type="button" onClick={() => setBasis(basis === 'official' ? 'raw' : 'official')}>{basis === 'official' ? '가채점 원점수로 입력' : '성적표로 입력'}</button>
     {lookup?.key === batchKey && (lookup.phase === 'error' || lookup.results?.some(result => result.status !== 'converted')) && <div className="consulting-score-lookup" role="status"><p className="consulting-score-note">{basis === 'official' ? '성적표 점수를 확인하지 못했어요. 입력한 표준점수는 유지됩니다.' : '성적 환산을 완료하지 못했어요. 입력한 원점수는 유지됩니다.'}</p><button type="button" onClick={() => setRetry(value => value + 1)}>다시 확인</button></div>}
     <div className="consulting-score-list">{value.records.map((row, index) => {
