@@ -29,7 +29,8 @@ function Header({ active }) {
 
 function Workspace({ owner, access, denyAccess, entitlement }) {
   const [restored] = React.useState(() => readCalculatorDraft(storage(), owner));
-  const [scores, setScores] = React.useState(() => restored.confirmed ? editableScores(restored.confirmed) : emptyScores());
+  const officialScoreboardAvailable = access.data?.service.officialScoreboardAvailable;
+  const [scores, setScores] = React.useState(() => restored.confirmed ? editableScores(restored.confirmed) : emptyScores(officialScoreboardAvailable ? 'official' : 'raw'));
   const [confirmed, setConfirmed] = React.useState(restored.confirmed);
   const [candidates, setCandidates] = React.useState(restored.candidates);
   const [errors, setErrors] = React.useState({});
@@ -96,7 +97,7 @@ function Workspace({ owner, access, denyAccess, entitlement }) {
   };
   const changeCandidates = next => { invalidate(); setCandidates(next); persist(confirmed, next); };
   return <div hidden={!allowed}><div className="jcalc-layout" data-score-first={!confirmed || undefined}>
-    <div className="jcalc-inputs"><CalculatorScoreForm scores={scores} confirmed={confirmed} changed={changed} errors={errors} conversion={scoreConversion} onConfirm={confirm} onChange={value => { invalidate(); setScores(value); setErrors({}); }} />
+    <div className="jcalc-inputs"><CalculatorScoreForm scores={scores} confirmed={confirmed} changed={changed} errors={errors} conversion={scoreConversion} officialScoreboardAvailable={officialScoreboardAvailable} onConfirm={confirm} onChange={value => { invalidate(); setScores(value); setErrors({}); }} />
       {confirmed && <CalculatorCatalog resource={resource} candidates={candidates} onRetry={() => setAttempt(value => value + 1)} onAdd={candidate => changeCandidates(uniqueCandidates([...candidates, candidate]))} />}</div>
     <aside hidden={!confirmed} className="jcalc-panel jcalc-summary" aria-labelledby="jcalc-summary-title"><p className="jcalc-eyebrow">나의 비교 후보</p><h2 id="jcalc-summary-title">지원 후보 {candidates.length}개</h2>
       <CalculatorNote role="status">{confirmed ? changed ? '성적 수정 중 · 입력 성적을 다시 확인해주세요.' : `${confirmed.basis === 'official' ? '성적표' : '가채점 원점수'} 기준 · 성적 입력 확인 완료` : '성적을 확인하고 비교할 후보를 담아보세요.'}</CalculatorNote>

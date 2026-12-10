@@ -21,10 +21,11 @@ const CalculatorRecommendationPreferences = React.lazy(() => import('./Calculato
 const CalculatorPortfolio = React.lazy(() => import('./CalculatorPortfolio.jsx'));
 const workspaceTabs = [['score', '내 성적'], ['plan', '지원 조합'], ['portfolio', '포트폴리오']];
 
-function ScoreSummary({ profile, estimates, onEdit, disabled }) {
+function ScoreSummary({ profile, estimates, onEdit, disabled, officialScoreboardAvailable }) {
   const scores = profile.scores, raw = scores.basis === 'raw';
   return <section className="jcalc-panel jcalc-profile" aria-label="저장한 내 성적">
     <div className="jcalc-section-head"><h2>내 성적 <small>{raw ? '가채점 · 추정' : '성적표 기준'}</small></h2><CalculatorButton disabled={disabled} onClick={onEdit}>성적 수정</CalculatorButton></div>
+    {raw && officialScoreboardAvailable && <CalculatorNote>가채점 성적을 저장하셨어요. ‘성적 수정’에서 실제 수능 성적표 성적으로 바꿔 주세요.</CalculatorNote>}
     <dl className="jcalc-profile-overview">{SUBJECTS.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{raw ? '원점수' : '표점'} {scores.exam[key][raw ? 'raw' : 'std']}</dd></div>)}</dl>
     <CalculatorNote>영어 {scores.exam.eng.grd}등급 · 한국사 {scores.exam.hist.grd}등급{scores.exam.foreign ? ` · ${scores.exam.foreign.name} ${scores.exam.foreign.grd}등급` : ''}</CalculatorNote>
     <details className="jcalc-score-details"><summary>성적 상세</summary><div className="jcalc-score-table"><table><caption>{raw ? '2027학년도 수능 추정 성적' : '저장한 성적표 성적'}</caption><thead><tr>{['과목', '선택과목', ...(raw ? ['원점수'] : []), '표점', '백분위', '등급'].map((text, index) => <th key={index} scope="col">{text}</th>)}</tr></thead><tbody>{SUBJECTS.map(([key, label]) => {
@@ -37,11 +38,12 @@ function ScoreSummary({ profile, estimates, onEdit, disabled }) {
 
 function WorkspaceEditor({ store, enabled, service, denyAccess, grouped, recommendations }) {
   const data = store.resource.data, binding = React.useMemo(() => getMobileApiBinding('analysis', 'analysisApiUrl'), []);
-  const { calculationEnabled, calculationMode } = service;
+  const { calculationEnabled, calculationMode, officialScoreboardAvailable } = service;
+  const defaultScoreBasis = officialScoreboardAvailable ? 'official' : 'raw';
   const multiCandidate = grouped && data.planSelectionVersion === 2;
   const initialPlan = data.plans.find(plan => plan.planId === data.lastSavedPlanId)
     || (multiCandidate ? data.plans.reduce((latest, plan) => !latest || latest.updatedAt < plan.updatedAt ? plan : latest, null) : null);
-  const [scores, setScores] = React.useState(() => data.profile ? editableScores(data.profile.scores) : emptyScores()), [editing, setEditing] = React.useState(!data.profile);
+  const [scores, setScores] = React.useState(() => data.profile ? editableScores(data.profile.scores) : emptyScores(defaultScoreBasis)), [editing, setEditing] = React.useState(!data.profile);
   const [preferenceDraft, setPreferenceDraft] = React.useState(() => parseRecommendationPreferences(data.profile?.recommendationPreferences));
   const [genderDraft, setGenderDraft] = React.useState(data.profile?.applicantGender ?? '');
   const [baseline, setBaseline] = React.useState(initialPlan), [name, setName] = React.useState(initialPlan?.name || '기본 조합');
@@ -85,13 +87,13 @@ function WorkspaceEditor({ store, enabled, service, denyAccess, grouped, recomme
       input: { scores: profile.scores, targets, profileRevision: profile.revision } }));
   const openPlan = React.useCallback(plan => { setBaseline(plan); setName(plan?.name || '기본 조합'); setNameEdit(null); setDraft(calculatorPlanDraft(plan, grouped, multiCandidate)); setMessage(''); }, [grouped, multiCandidate]);
   React.useEffect(() => {
-    if (!data.profile) { setScores(emptyScores()); setPreferenceDraft(parseRecommendationPreferences()); setGenderDraft(''); setEditing(true); setView('score'); setConsented(false); setErrors({}); setPlanFailure(null); openPlan(null); }
+    if (!data.profile) { setScores(emptyScores(defaultScoreBasis)); setPreferenceDraft(parseRecommendationPreferences()); setGenderDraft(''); setEditing(true); setView('score'); setConsented(false); setErrors({}); setPlanFailure(null); openPlan(null); }
     if (!editing && data.profile) setScores(editableScores(data.profile.scores));
     if (!planDirty && !planFailure && !nameEdit && (baseline || multiCandidate)) {
       const next = data.plans.find(plan => plan.planId === baseline?.planId) || initialPlan;
       if (next?.planId !== baseline?.planId || next?.revision !== baseline?.revision) openPlan(next);
     }
-  }, [data.revision, data.profile?.revision, openPlan]);
+  }, [data.revision, data.profile?.revision, defaultScoreBasis, openPlan]);
   const comparisonInput = plan => ({ planId: plan?.planId || null, expectedPlanRevision: plan?.revision || 0,
     name: plan?.name || name, targets, representatives, planSelectionVersion: 2 });
   const saveComparison = async input => {
@@ -226,12 +228,13 @@ function WorkspaceEditor({ store, enabled, service, denyAccess, grouped, recomme
     {store.resource.error && <div className="jcalc-state" role="alert"><p>{store.resource.error}</p>{store.resource.status === 'error' && <CalculatorButton onClick={store.load}>최신 저장 상태 확인</CalculatorButton>}</div>}
     {(!multiCandidate || view !== 'plan') && <CalculatorNote role="status">{store.busy ? '저장하고 있습니다…' : message || (dirty ? '수정한 내용이 아직 저장되지 않았습니다.' : profile ? '저장한 성적과 조합을 불러왔습니다.' : '')}</CalculatorNote>}
     <div {...tabPanel('score')}>
-    {editing ? <fieldset className="jcalc-workspace-fields" disabled={locked}><CalculatorScoreForm scores={scores} errors={errors} changed={changed} confirmed={profile?.scores} conversion={estimates}
+    {editing ? <fieldset className="jcalc-workspace-fields" disabled={locked}><CalculatorScoreForm scores={scores} errors={errors} changed={changed} confirmed={profile?.scores} conversion={estimates} officialScoreboardAvailable={officialScoreboardAvailable}
       onChange={value => { setScores(value); setErrors({}); setMessage(''); }} onConfirm={confirmProfile} confirmLabel={profile ? preferencesChanged && !changed ? '추천 조건 저장' : '성적 수정 저장' : '이 성적으로 시작하기'} confirmDisabled={!consented && !data.consentAccepted || eligibilityEnabled && !profile && !genderDraft || Boolean(profile) && !changed && !preferencesChanged}
       onCancel={profile ? () => { setScores(editableScores(profile.scores)); setErrors({}); setEditing(false); } : undefined}>
       {showRecommendations && <React.Suspense fallback={null}><CalculatorRecommendationPreferences value={preferenceDraft} onChange={setPreferenceDraft} gender={genderDraft} onGenderChange={eligibilityEnabled ? setGenderDraft : undefined} /></React.Suspense>}
       {!data.consentAccepted && <div className="jcalc-profile-consent"><CalculatorNote>{showRecommendations ? '입력한 성적·추천 조건·지원 후보를 계정에 저장하고' : '입력한 성적과 지원 후보를 계정에 저장하고'} 운영팀이 계산기 제공·신청 관리를 위해 확인합니다. 컨설팅 검수 성적에는 반영되지 않습니다. <a href="/privacy" target="_blank" rel="noopener noreferrer">개인정보처리방침</a></CalculatorNote><label className="jcalc-storage-consent"><input type="checkbox" checked={consented} onChange={event => setConsented(event.currentTarget.checked)} /><span>성적·지원 후보 저장과 운영팀 열람에 동의합니다</span></label>{!consented && <CalculatorNote>처음 저장할 때 동의가 필요합니다.</CalculatorNote>}</div>}
-    </CalculatorScoreForm></fieldset> : profile && <ScoreSummary profile={profile} estimates={estimates} disabled={locked || Boolean(nameEdit) || multiCandidate && dirty} onEdit={editScoreProfile} />}
+    </CalculatorScoreForm></fieldset> : profile && <ScoreSummary profile={profile} estimates={estimates} disabled={locked || Boolean(nameEdit) || multiCandidate && dirty}
+      officialScoreboardAvailable={officialScoreboardAvailable} onEdit={editScoreProfile} />}
     </div>
     <div className="jcalc-plan-panel" {...tabPanel('plan')}>
     {profile ? <>

@@ -45,6 +45,7 @@ async function setup(page, { signedIn = true, fresh = false } = {}) {
         if (control.accessMode === 'error') return await route.fulfill({ status: 503, json: { code: 'CALCULATOR_ACCESS_UNAVAILABLE' } });
         const fixture = calculatorAccessFixture({ allowed: control.accessAllowed, source: control.accessSource, mode: control.calculationMode ?? 'development_preview', calculationEnabled: control.calculationEnabled ?? control.earlyAccess ?? true, earlyAccess: control.earlyAccess });
         fixture.service.purchaseAvailable = control.accessMode === 'invalid';
+        if (control.officialScoreboardAvailable) fixture.service.officialScoreboardAvailable = true;
         if (control.openingSchedule) Object.assign(fixture.service, control.openingSchedule);
         return await route.fulfill({ json: fixture });
       } catch (_) { return; }
@@ -238,6 +239,23 @@ test('가채점은 원점수에서 예상 성적을 표시하고 원래 입력�
   await page.reload();
   await expect(page.getByRole('heading', { name: '2027학년도 수능 가채점 성적', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toHaveValue('60');
+});
+
+test('공식 점수 공개 후 새 입력은 성적표로 시작하고 가채점으로도 전환할 수 있다', async ({ page }) => {
+  const control = await setup(page, { fresh: true });
+  control.officialScoreboardAvailable = true;
+  await page.goto(path);
+  await expect(page.getByRole('heading', { name: '2027학년도 수능 성적표', exact: true })).toBeVisible();
+  await fillScores(page);
+  await page.getByRole('button', { name: '이 성적으로 시작하기', exact: true }).click();
+  await expect(page.getByText('성적표 기준 · 성적 입력 확인 완료', { exact: true })).toBeVisible();
+  expect(control.calls.some(call => call.type === 'get_calculator_score_conversion')).toBe(false);
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '가채점 성적으로 새로 입력', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '성적표 성적으로 입력', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toBeVisible();
 });
 
 test('검색 결과에서 후보를 6개 넘게 추가하고 다시 불러온 뒤 삭제할 수 있다', async ({ page }) => {

@@ -155,6 +155,8 @@ async function prepare(page, { loggedIn = true } = {}) {
         if(f.failScoreOnce){f.failScoreOnce=false;return new Response(JSON.stringify({success:false,code:'SCORE_CONVERSION_UNAVAILABLE'}),{status:503});}
         data={results:input.records.map(row=>{
           if(f.scoreboardUnavailable) return {status:'board_unavailable'};
+          if(row.standardScore != null) return row.standardScore === 138 ? {status:'score_unavailable'}
+            : {status:'converted',metrics:{standardScore:row.standardScore,percentile:100,grade:1},conversionAdmissionYear:2027};
           if(f.estimateScores){
             const metrics=row.commonRawScore===0 && row.electiveRawScore===0
               ? {standardScore:45,percentile:0,grade:9} : {standardScore:64,percentile:3,grade:9};
@@ -1008,12 +1010,34 @@ test('국어·수학 공통과 선택 원점수를 유지하고 표준점수·�
   expect(conversions.every(({ examYear, examType }) => examYear === 2026 && examType === 'csat')).toBe(true);
 });
 
+test('성적표 표준점수로 백분위와 등급을 조회하고 기준 연도를 저장한다', async ({ page }) => {
+  await prepare(page);
+  await page.goto('/2027-jungsi-consulting/survey');
+  const next = page.getByRole('button', { name: '저장하고 다음' });
+  await next.click();
+  await expect(page.getByText('실제 수능 성적표를 보고 그대로 입력해 주세요.', { exact: false })).toBeVisible();
+  const korean = page.getByRole('group', { name: '국어', exact: true });
+  await korean.getByRole('combobox', { name: '선택과목', exact: true }).selectOption('언어와매체');
+  const standard = korean.getByRole('spinbutton', { name: '표준점수', exact: true });
+  await standard.fill('138');
+  await expect(korean.getByRole('status')).toContainText('성적표의 과목과 표준점수를 확인');
+  await standard.fill('139');
+  await expect(korean.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('100');
+  await expect(korean.getByRole('textbox', { name: '등급', exact: true })).toHaveValue('1');
+  await next.click();
+  await expect(page.getByRole('heading', { name: '지원 조건', exact: true })).toBeVisible();
+  const saved = await page.evaluate(() => window.__design.survey.draft.snapshot.scores.records[0]);
+  expect(saved).toMatchObject({ standardScore: 139, percentile: 100, grade: 1, conversionAdmissionYear: 2027, conversionExamType: 'csat' });
+  expect(saved.convertedFromRaw).toBeUndefined();
+});
+
 test('원점수만 입력하면 세 결과가 자동 표시되고 늦은 응답과 재시도에도 입력을 보존한다', async ({ page }, testInfo) => {
   await prepare(page);
   await page.setViewportSize({ width: 320, height: 900 });
   await page.goto('/2027-jungsi-consulting/survey');
   const next = page.getByRole('button', { name: '저장하고 다음' });
   await next.click();
+  await page.getByRole('button', { name: '가채점 원점수로 입력', exact: true }).click();
   const korean = page.getByRole('group', { name: '국어', exact: true });
   const standard = korean.getByRole('textbox', { name: '표준점수', exact: true });
   const common = korean.getByRole('spinbutton', { name: '공통 원점수', exact: true });
@@ -1070,6 +1094,7 @@ test('수능 추정치는 0백분위도 표시하고 저장 후 재진입에도 
   await page.evaluate(() => { window.__design.estimateScores = true; });
   const next = page.getByRole('button', { name: '저장하고 다음' });
   await next.click();
+  await page.getByRole('button', { name: '가채점 원점수로 입력', exact: true }).click();
   const korean = page.getByRole('group', { name: '국어', exact: true });
   await korean.getByRole('combobox', { name: '선택과목', exact: true }).selectOption('화법과작문');
   await korean.getByRole('spinbutton', { name: '공통 원점수' }).fill('0');
@@ -1311,8 +1336,8 @@ test('기존 모의평가 초안의 점수는 수능으로 복사하지 않고 �
   await next.click();
   await expect(page.getByText(/이전에 다른 시험으로 저장한 점수는 가져오지 않았어요/)).toBeVisible();
   const korean = page.getByRole('group', { name: '국어', exact: true });
-  await expect(korean.getByRole('spinbutton', { name: '공통 원점수', exact: true })).toHaveValue('');
-  await expect(korean.getByRole('textbox', { name: '표준점수', exact: true })).toHaveValue('—');
+  await expect(korean.getByRole('spinbutton', { name: '표준점수', exact: true })).toHaveValue('');
+  await expect(korean.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('—');
   await next.click();
   await expect(page.getByText('이전에 45분으로 입력했어요.', { exact: false })).toBeVisible();
   await expect(page.getByLabel('최대 편도 통학 시간')).toHaveValue('');
