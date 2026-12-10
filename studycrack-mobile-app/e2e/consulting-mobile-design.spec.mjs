@@ -1015,6 +1015,7 @@ test('성적표 표준점수로 백분위와 등급을 조회하고 기준 연�
   await page.goto('/2027-jungsi-consulting/survey');
   const next = page.getByRole('button', { name: '저장하고 다음' });
   await next.click();
+  await expect(page.getByText('실제 수능 성적표를 보고 그대로 입력해 주세요.', { exact: false })).toBeVisible();
   const korean = page.getByRole('group', { name: '국어', exact: true });
   await korean.getByRole('combobox', { name: '선택과목', exact: true }).selectOption('언어와매체');
   const standard = korean.getByRole('spinbutton', { name: '표준점수', exact: true });
