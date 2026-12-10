@@ -435,7 +435,7 @@ test('receipt shows payment instructions and contact recovery without exposing t
   await page.getByRole('button', { name: '계좌번호 복사', exact: true }).click();
   await expect(page.locator('#jungsiEnrollmentCopyStatus')).toHaveText('계좌번호를 복사했습니다.');
   expect(await page.evaluate(() => window.enrollmentCopiedValues)).toEqual([bankTransfer.accountNumber]);
-  const recovery = page.getByRole('link', { name: '입금했는데 초대를 못 받았어요', exact: true });
+  const recovery = page.getByRole('dialog').getByRole('link', { name: '입금했는데 초대를 못 받았어요', exact: true });
   await expect(recovery).toBeVisible();
   await expect(recovery).toHaveAttribute('href', '/consulting-contact-recovery.html');
   expect(state.submits).toHaveLength(1);
