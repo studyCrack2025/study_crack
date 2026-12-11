@@ -177,7 +177,7 @@ export function clientSurveyError(snapshot, readyFiles) {
   return null;
 }
 
-function surveyScoreError(records) {
+export function surveyScoreError(records) {
   for (const row of records) {
     if (row.area === 'foreign_language' && (row.subject || row.grade != null)
         && (!FOREIGN_LANGUAGE_SUBJECTS.includes(row.subject) || !integerInRange(row.grade, 1, 9))) return '응시한 제2외국어·한문 과목과 등급을 모두 선택해주세요.';

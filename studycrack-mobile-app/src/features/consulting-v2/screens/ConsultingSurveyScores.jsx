@@ -89,7 +89,7 @@ function ScoreCard({ row, label, field, change, lookup, pending }) {
   </fieldset>;
 }
 
-export function ConsultingSurveyScores({ value, update, binding, actionBusy, previousExamScores, autoConvert = true }) {
+export function ConsultingSurveyScores({ value, update, binding, actionBusy, previousExamScores, autoConvert = true, wholeSheet = false }) {
   const scope = React.useContext(SurveyFieldContext);
   const [lookup, setLookup] = React.useState(null);
   const [retry, setRetry] = React.useState(0);
@@ -128,7 +128,7 @@ export function ConsultingSurveyScores({ value, update, binding, actionBusy, pre
   return <div className="consulting-score-entry">
     <div className="consulting-score-exam"><span>입력 대상</span><strong>2027학년도 수능</strong></div>
     {previousExamScores && <p className="consulting-score-note" role="status">이번 수능에 응시한 성적을 입력해 주세요. 이전에 다른 시험으로 저장한 점수는 가져오지 않았어요.</p>}
-    {!scope && <div className="consulting-score-tools">
+    {!scope && !wholeSheet && <div className="consulting-score-tools">
       <div className="consulting-score-subhead"><h2>과목별 성적</h2><span className="consulting-score-pill">선택 입력</span></div>
     </div>}
     <p className="consulting-score-note">실제 수능 성적표를 보고 그대로 입력해 주세요. 국어·수학·탐구는 표준점수를 입력하면 백분위와 등급이 표시돼요. 영어·한국사는 등급, 제2외국어·한문은 응시했다면 과목과 등급을 선택해 주세요.</p>
