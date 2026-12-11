@@ -1,5 +1,6 @@
 import { calculatorAccessFixture, calculatorEmptyStorage, calculatorLegacyDraft, calculatorRawPreviewFixture, calculatorScoreFixture } from './support/calculator-fixture.mjs';
 import { expect, test } from '@playwright/test';
+import { expectCalculatorScoreEntry } from './support/calculator-score-entry.mjs';
 
 const path = '/2027-jungsi-consulting/calculator';
 async function refreshAccess(page) {
@@ -224,7 +225,7 @@ test('표준점수 범위를 검증하고 공식 조회 결과와 입력만 초�
   const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('sc_jungsi_calculator_v1:calculator-student-A')));
   expect(saved.confirmed.exam.kor).toEqual({ opt: '언어와매체', std: 130, pct: 96, grd: 1 });
   await page.reload();
-  await expect(page.getByRole('heading', { name: '2027학년도 수능 성적표', exact: true })).toBeVisible();
+  await expectCalculatorScoreEntry(page);
   await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toHaveValue('130');
 });
 
@@ -232,7 +233,7 @@ test('새 입력은 성적표로 시작하고 가채점 전환 없이 표준점�
   const control = await setup(page, { fresh: true });
   control.officialScoreboardAvailable = true;
   await page.goto(path);
-  await expect(page.getByRole('heading', { name: '2027학년도 수능 성적표', exact: true })).toBeVisible();
+  await expectCalculatorScoreEntry(page);
   await fillScores(page);
   await page.getByRole('button', { name: '이 성적으로 시작하기', exact: true }).click();
   await expect(page.getByText('성적표 기준 · 성적 입력 확인 완료', { exact: true })).toBeVisible();

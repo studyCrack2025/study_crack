@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { expectCalculatorScoreEntry } from './support/calculator-score-entry.mjs';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { calculatorLegacyDraft, calculatorAccessFixture, calculatorRawPreviewFixture, calculatorScoreFixture } from './support/calculator-fixture.mjs';
@@ -394,7 +395,7 @@ test('군별 추천은 저장한 조건을 사용하고 재추천 후 선택한 
 
 test('내 성적 탭에서 새 탭·재접속 후에도 저장한 성적을 확인한다', async ({ page }, testInfo) => {
   const state = await setup(page, { withoutOwner: true });
-  await expect(page.getByRole('heading', { name: '2027학년도 수능 성적표', exact: true })).toBeVisible();
+  await expectCalculatorScoreEntry(page);
   expect(await page.evaluate(() => ({ owner: localStorage.getItem('userId'), persistentToken: localStorage.getItem('accessToken') }))).toEqual({ owner: null, persistentToken: null });
   await expect(page.getByRole('searchbox')).toHaveCount(0); await expect(page.getByText('다른 기기에서도 이어보기', { exact: true })).toHaveCount(0);
   await saveScores(page); expect(state.record.profile.scores).toEqual(calculatorLegacyDraft('').confirmed);
