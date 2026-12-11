@@ -1,0 +1,12 @@
+body:has(#jungsi-policy-dialog[open]) { overflow:hidden; }
+.jungsi-policy-dialog { width:min(760px,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:85dvh; margin:auto; padding:0; border:1px solid var(--line,var(--sc-line-subtle)); border-radius:16px; color:var(--ink,var(--sc-ink)); background:#fff; font:inherit; overflow:hidden; }
+.jungsi-policy-dialog[open] { display:flex; flex-direction:column; }
+.jungsi-policy-dialog::backdrop { background:#142435a8; backdrop-filter:blur(5px); }
+.jungsi-policy-head { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 20px; border-bottom:1px solid var(--line,var(--sc-line-subtle)); flex-shrink:0; }
+.jungsi-policy-head h2 { margin:0; font-size:20px; }
+.jungsi-policy-close { display:grid; place-items:center; flex-shrink:0; width:44px; height:44px; border:0; border-radius:50%; background:var(--wash,var(--sc-surface-subtle)); color:var(--ink,var(--sc-ink)); font-size:28px; cursor:pointer; }
+.jungsi-policy-body { min-height:0; padding:20px; overflow:auto; overscroll-behavior:contain; font-size:14px; line-height:1.85; overflow-wrap:anywhere; }
+.jungsi-policy-body section + section { margin-top:28px; padding-top:24px; border-top:1px solid var(--line,var(--sc-line-subtle)); }
+.jungsi-policy-body h3 { margin:0 0 16px; font-size:16px; }
+.jungsi-policy-body p { margin:0; white-space:pre-wrap; word-break:normal; line-height:1.85; }
+.jungsi-policy-retry { min-height:44px; margin-top:16px; padding:8px 16px; border:1px solid var(--line,var(--sc-line-subtle)); border-radius:8px; background:var(--wash,var(--sc-surface-subtle)); color:var(--blue,var(--sc-brand-navy)); cursor:pointer; }

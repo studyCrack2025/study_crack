@@ -52,7 +52,7 @@ export default function CalculatorSavedInputs({ home, entitlement, input, change
       {resource.status === 'ready' && <>
         {resource.data.updatedAt && <CalculatorNote>마지막 변경 · {new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(resource.data.updatedAt))} (한국시간)</CalculatorNote>}
         {!resource.data.canSave && <CalculatorNote>현재 신청 상태나 이용 기간에는 새로 저장할 수 없습니다. 저장 자료 확인·삭제는 아래에서 진행해주세요.</CalculatorNote>}
-        <CalculatorNote>입력한 자기신고 성적·선택 과목·지원 후보를 이 신청에 저장하고 운영팀이 신청 관리와 계산기 제공을 위해 확인합니다. 컨설팅 검수 성적에는 반영하지 않습니다. 직접 삭제할 수 있으며 보유·삭제 기준은 <a href="/privacy" target="_blank" rel="noopener noreferrer">개인정보처리방침</a>을 따릅니다.</CalculatorNote>
+        <CalculatorNote>입력한 자기신고 성적·선택 과목·지원 후보를 이 신청에 저장하고 운영팀이 신청 관리와 계산기 제공을 위해 확인합니다. 컨설팅 검수 성적에는 반영하지 않습니다. 직접 삭제할 수 있으며 보유·삭제 기준은 <a href="/privacy" aria-haspopup="dialog">개인정보처리방침</a>을 따릅니다.</CalculatorNote>
         {!readOnly && <label className="jcalc-storage-consent"><input type="checkbox" checked={consented} disabled={busy} onChange={event => setConsented(event.target.checked)} /><span>성적·지원 후보 저장과 운영팀 열람에 동의합니다</span></label>}
         <div className="jcalc-storage-actions">{!readOnly && <><CalculatorButton primary disabled={busy || failed.current || !consented || changed || !normalized || !dirty || !resource.data.canSave} onClick={() => mutate('save')}>성적·지원 후보 서버에 저장</CalculatorButton><CalculatorButton disabled={busy || resource.data.status !== 'saved'} onClick={restore}>서버 저장본 불러오기</CalculatorButton></>}<CalculatorButton text disabled={busy || failed.current || !['saved', 'restricted'].includes(resource.data.status)} onClick={() => mutate('delete')}>서버 저장 자료 삭제</CalculatorButton></div>
       </>}

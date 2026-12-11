@@ -171,6 +171,34 @@ async function saveScores(page, applicantGender) {
 const exampleUniversityResult = scope => scope.getByRole('list', { name: '대학 검색 결과', exact: true })
   .getByRole('button', { name: /^예시대학교(?:\s|$)/ });
 
+test('계산기 하단과 성적 저장 안내에서 개인정보처리방침을 열어도 입력값과 동의 상태가 유지된다', async ({ page }) => {
+  const { documents } = JSON.parse(await readFile(new URL('../../content/legal/legacy.json', import.meta.url), 'utf8'));
+  await page.setViewportSize({ width: 320, height: 720 });
+  await setup(page, { officialScoreboardAvailable: true });
+  const initial = page.url();
+  const score = page.getByRole('textbox', { name: '국어 표준점수', exact: true });
+  await page.getByRole('combobox', { name: '국어 선택과목', exact: true }).selectOption('언어와매체');
+  await score.fill('130');
+  const consent = page.getByRole('checkbox', { name: '성적·지원 후보 저장과 운영팀 열람에 동의합니다', exact: true });
+  const dialog = page.getByRole('dialog', { name: '개인정보처리방침', exact: true });
+  for (const area of ['contentinfo', 'main']) {
+    const trigger = page.getByRole(area).getByRole('link', { name: '개인정보처리방침', exact: true });
+    await trigger.click();
+    await expect(dialog.locator('section p')).toHaveText(documents.privacy.body);
+    await expect(dialog.getByRole('link', { name: '앱으로 이동' })).toHaveCount(0);
+    await expect(page).toHaveURL(initial);
+    expect(page.context().pages()).toHaveLength(1);
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const close = dialog.getByRole('button', { name: '규정 닫기' });
+    if (area === 'contentinfo') await page.keyboard.press('Escape');
+    else await close.click();
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(score).toHaveValue('130');
+    await expect(consent).not.toBeChecked();
+  }
+});
+
 test('성적표 공개 후 새 프로필은 성적표를 입력하고 저장 가채점은 그대로 열어 수정한다', async ({ page }) => {
   const state = await setup(page, { officialScoreboardAvailable: true });
   await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toBeVisible();
