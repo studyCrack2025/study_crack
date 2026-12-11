@@ -1,6 +1,6 @@
 import React from 'react';
 import { CONSULTING_ROUTES, navigateConsulting } from '../route-model.js';
-import { clientSurveyError, COMMUTE_OPTIONS, CONSULTATION_TOPIC_LABELS, createEmptySurvey, currentConsultationAnswers, DECISION_OPTIONS_MAX, hasPreviousExamScores,
+import { clientSurveyError, COMMUTE_OPTIONS, CONSULTATION_TOPIC_LABELS, createEmptySurvey, currentConsultationAnswers, DECISION_OPTIONS_MAX, hasPreviousExamScores, isConsultingSurveyExam,
   MAX_CONSULTATION_QUESTIONS, MAX_CONSULTATION_TOPICS, normalizeSurveyDraft, PRIORITY_LABELS, QUALIFICATION_YEAR_RANGE, surveySaveSnapshot, SURVEY_FORM_VERSION, SURVEY_STEPS } from '../survey-model.js';
 import { confirmV2ScoreUpload, deleteV2ScoreFile, getV2SurveyDraft, getV2SurveySchema, saveV2SurveyDraft, saveV2SurveyRevision, submitV2Survey, uploadV2ScoreFile } from '../survey-api.js';
 import { useSurveyFileScan } from '../use-survey-file-scan.js';
@@ -11,6 +11,7 @@ import { legacyPreferences, SurveyAnswerView } from './SurveyAnswerView.jsx';
 import { SurveySupplementNotes } from './SurveySupplementNotes.jsx';
 import { SurveyFieldContext, SurveyFieldScope, useSurveyFieldAllowed } from './SurveyFieldScope.jsx';
 import { SurveySupplementEditor } from './SurveySupplementEditor.jsx';
+import { replacementSheet, replacementSheetError } from '../survey-supplement-model.js';
 
 const toOptionalNumber = value => value === '' ? null : Number(value);
 const idempotencyKey = prefix => `${prefix}:${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
@@ -73,13 +74,12 @@ function ConditionsStep({ snapshot, update, legacy }) {
   </div>;
 }
 
-function LegacyScoresStep({ value, update, raw }) {
+function LegacyScoresStep({ value, update }) {
   const change = (index, key, fieldValue) => update({ records: value.records.map((row, rowIndex) => index === rowIndex ? { ...row, [key]: fieldValue } : row) });
   let inquiry = 0;
   return <div className="consulting-score-list">{value.records.map((row, index) => {
     const field = `scores.${row.area === 'inquiry' ? `inquiry${++inquiry}` : row.area}`;
-    const fields = raw && ['korean', 'math'].includes(row.area) ? [['commonRawScore', '공통 원점수'], ['electiveRawScore', '선택 원점수']]
-      : raw ? [['rawScore', '원점수'], ['grade', '등급']] : [['standardScore', '표준점수'], ['percentile', '백분위'], ['grade', '등급']];
+    const fields = [['standardScore', '표준점수'], ['percentile', '백분위'], ['grade', '등급']];
     return <SurveyFieldScope field={field} key={index}><fieldset className="consulting-score-card" data-survey-field={field}>
       <legend>{row.subject}</legend>
       <Field label="과목명"><input maxLength="40" value={row.subject} onChange={event => change(index, 'subject', event.target.value)} /></Field>
@@ -232,6 +232,7 @@ export function ConsultingSurveyScreen({ binding, leaveGuard }) {
     focusField.current = supplement?.fields?.some(({ field }) => field === target) ? target : null;
     const current = revisionEditing ? submission : saved;
     const initial = loadSnapshot(current?.snapshot, Boolean(supplement) || revisionEditing && legacySubmission(submission));
+    if (supplement?.fields?.some(({ field }) => field === 'scores')) initial.scores = replacementSheet(initial.scores);
     Object.assign(session, {
       caseId: result.data.caseId,
       genderEnabled: schema.data.schema?.studentStatus?.applicantGenderVersion === 1,
@@ -377,6 +378,11 @@ export function ConsultingSurveyScreen({ binding, leaveGuard }) {
   });
   const submit = () => runAction(async session => {
     const supplement = session.workflowState === 'SUPPLEMENT_REQUIRED';
+    const replaceScores = supplement && session.supplement?.fields?.some(({ field }) => field === 'scores');
+    if (replaceScores) {
+      const error = replacementSheetError(session.snapshot.scores);
+      if (error) return showNotice(error, true);
+    }
     const keepFiles = supplement && session.supplement?.fields?.length && !session.supplement.fields.some(({ field }) => field === 'files');
     const readyFiles = keepFiles ? files.filter(file => session.submission?.fileIds?.includes(file.fileId)) : files.filter(file => file.status === 'ready' || (supplement && file.status === 'linked'
       && session.submission?.fileIds?.includes(file.fileId) && !excludedFileIds.includes(file.fileId)));
@@ -387,7 +393,8 @@ export function ConsultingSurveyScreen({ binding, leaveGuard }) {
       setStep(SURVEY_STEPS.findIndex(item => item.key === validation.section));
       return showNotice(validation.message, true);
     }
-    if (!globalThis.confirm?.(supplement ? '보완한 답변을 운영팀에 다시 제출할까요?' : '기초조사서를 최종 제출할까요?')) return;
+    if (!globalThis.confirm?.(replaceScores ? '새 성적표를 제출하면 기초조사서의 이전 원점수와 추정 성적이 삭제됩니다. 재제출할까요?'
+      : supplement ? '보완한 답변을 운영팀에 다시 제출할까요?' : '기초조사서를 최종 제출할까요?')) return;
     if (!(await save(session))) return;
     const fileIds = readyFiles.map(file => file.fileId);
     const submission = [session.revision, ...fileIds].join('|');
@@ -474,8 +481,8 @@ export function ConsultingSurveyScreen({ binding, leaveGuard }) {
       if (section === 'strategy') return <StrategyStep snapshot={snapshot} update={update} />;
       if (section === 'qualitative') return <QualitativeStep snapshot={snapshot} update={update} />;
       if (section === 'consent') return <ConsentStep snapshot={snapshot} update={update} fileActions={fileActions} />;
-      if (section === 'scores') return legacy ? <LegacyScoresStep value={snapshot.scores} update={updateScores} raw={snapshot.formVersion === 3} />
-        : <ConsultingSurveyScores value={snapshot.scores} update={updateScores} binding={binding} actionBusy={actionBusy} />;
+      if (section === 'scores') return legacy && !isConsultingSurveyExam(snapshot.scores) ? <LegacyScoresStep value={snapshot.scores} update={updateScores} />
+        : <ConsultingSurveyScores value={snapshot.scores} update={updateScores} binding={binding} actionBusy={actionBusy} wholeSheet={field === 'scores'} />;
       return null;
     };
     return <SurveySupplementEditor supplement={supplement} snapshot={snapshot} submission={submission} selectedFileIds={selectedFileIds}
@@ -508,9 +515,9 @@ export function ConsultingSurveyScreen({ binding, leaveGuard }) {
         {key === 'consent' && <SurveyScoreFiles files={submittedFiles} readOnly />}
       </> : <fieldset className="consulting-survey-fields" ref={fields} disabled={actionBusy || held} aria-labelledby="survey-title">
         {key === 'studentStatus' && <StudentStatusStep snapshot={snapshot} update={update} genderEnabled={session.genderEnabled} />}
-        {key === 'scores' && (legacy ? <LegacyScoresStep value={snapshot.scores} update={updateScores} raw={snapshot.formVersion === 3} />
+        {key === 'scores' && (legacy && !isConsultingSurveyExam(snapshot.scores) ? <LegacyScoresStep value={snapshot.scores} update={updateScores} />
           : <ConsultingSurveyScores value={snapshot.scores} update={updateScores} binding={binding} actionBusy={actionBusy}
-            autoConvertRaw={!revisionEditing} previousExamScores={!revisionEditing && session.previousExamScores} />)}
+            autoConvert={!revisionEditing} previousExamScores={!revisionEditing && session.previousExamScores} />)}
         {key === 'conditions' && <ConditionsStep snapshot={snapshot} update={update} legacy={legacy && !snapshot.formVersion} />}
         {key === 'preferences' && (legacy && !snapshot.formVersion ? <LegacyPreferencesStep value={snapshot.preferences} update={update} /> : <ConsultingSurveyPreferences value={snapshot.preferences} update={update} />)}
         {key === 'strategy' && <StrategyStep snapshot={snapshot} update={update} />}

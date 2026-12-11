@@ -161,7 +161,7 @@ export function clientSurveyError(snapshot, readyFiles) {
   if (snapshot.studentStatus.qualificationExamYear != null && !integerInRange(snapshot.studentStatus.qualificationExamYear, QUALIFICATION_YEAR_RANGE.min, QUALIFICATION_YEAR_RANGE.max)) return issue('studentStatus', `검정고시 합격 연도를 ${QUALIFICATION_YEAR_RANGE.min}~${QUALIFICATION_YEAR_RANGE.max} 사이로 입력하거나 비워주세요.`);
   if (!hasText(snapshot.studentStatus.residenceRegion)) return issue('studentStatus', '거주 지역을 입력해주세요.');
   if (!isConsultingSurveyExam(snapshot.scores)) return issue('scores', '2027학년도 수능 성적을 입력해주세요.');
-  const scoreError = surveyRawScoreError(snapshot.scores.records);
+  const scoreError = surveyScoreError(snapshot.scores.records);
   if (scoreError) return issue('scores', scoreError);
   if (!snapshot.conditions.commuteLimit) return issue('conditions', '최대 편도 통학 시간을 선택해주세요.');
   const { rankedChoices, additionalPreference } = snapshot.preferences;
@@ -177,17 +177,21 @@ export function clientSurveyError(snapshot, readyFiles) {
   return null;
 }
 
-function surveyRawScoreError(records) {
+export function surveyScoreError(records) {
   for (const row of records) {
     if (row.area === 'foreign_language' && (row.subject || row.grade != null)
         && (!FOREIGN_LANGUAGE_SUBJECTS.includes(row.subject) || !integerInRange(row.grade, 1, 9))) return '응시한 제2외국어·한문 과목과 등급을 모두 선택해주세요.';
     const limits = SPLIT_SCORE_LIMITS[row.area];
     const { rawScore, commonRawScore, electiveRawScore } = row;
+    if (row.standardScore != null && rawScore == null && !row.convertedFromRaw) {
+      if (limits && !hasText(row.selection)) return `${row.subject} 선택과목을 골라주세요.`;
+      if (row.area === 'inquiry' && !inquirySubject(row)) return '표준점수를 적은 탐구 과목을 선택해주세요.';
+    }
     if (limits && (commonRawScore != null || electiveRawScore != null)) {
-      if (!integerInRange(commonRawScore, 0, limits[0]) || !integerInRange(electiveRawScore, 0, limits[1])) return `${row.subject} 공통·선택 원점수를 모두 입력해주세요.`;
+      if (!integerInRange(commonRawScore, 0, limits[0]) || !integerInRange(electiveRawScore, 0, limits[1])) return `${row.subject} 성적표의 표준점수를 입력해주세요.`;
       if (!hasText(row.selection)) return `${row.subject} 선택과목을 골라주세요.`;
     }
-    if (row.area === 'inquiry' && rawScore != null && !inquirySubject(row)) return '원점수를 적은 탐구 과목을 선택해주세요.';
+    if (row.area === 'inquiry' && rawScore != null && !inquirySubject(row)) return '탐구 과목을 선택하고 성적표의 표준점수를 입력해주세요.';
   }
   const inquiry = records.filter(row => row.area === 'inquiry').map(row => inquirySubject(row).normalize('NFC').replace(/\s+/gu, '')).filter(Boolean);
   if (new Set(inquiry).size !== inquiry.length) return '탐구 과목 두 개를 서로 다르게 선택해주세요.';

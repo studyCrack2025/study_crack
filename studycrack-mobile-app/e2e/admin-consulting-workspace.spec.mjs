@@ -263,7 +263,7 @@ async function prepare(page, hash = '', configure = () => {}) {
             const current = state.students[1].case;
             current.workflowState = 'SUPPLEMENT_REQUIRED';
             state.supplement = { fields: request.data.fieldNotes.map(({ field, note }) => ({
-                field, label: field === 'studentStatus.residenceRegion' ? '거주 지역' : '1지망 대학', note
+                field, label: field === 'scores' ? '성적표 전체' : field === 'studentStatus.residenceRegion' ? '거주 지역' : '1지망 대학', note
             })) };
             data = { caseId, notificationQueued: true };
         } else if (request.type === 'admin_approve_v2_survey') {
@@ -617,6 +617,37 @@ test('권한과 인원 한도, 실패와 세션 종료는 CSV 발급과 선택 �
     await expect(page.locator('#consultingExportStudentList')).toBeEmpty();
     await expect(page.locator('#consultingDirectoryBody')).toBeEmpty();
     expect(downloads).toHaveLength(0);
+});
+
+test('성적표 전체 보완을 한 항목으로 미리 보고 과목별 요청과 겹치지 않게 보낸다', async ({ page }) => {
+    const state = await prepare(page);
+    state.students[1].case.workflowState = 'MATERIAL_REVIEW';
+    state.supplementFields = ['scores', 'scores.korean', 'files'];
+    await enterConsulting(page);
+    await openStudent(page, 1);
+    await page.getByRole('tab', { name: '성적', exact: true }).click();
+    const panel = page.locator('#consultingSurveyPanel-scores');
+    const whole = panel.locator('[data-supplement-field="scores"]');
+    const subject = panel.locator('[data-supplement-field="scores.korean"]');
+    await subject.locator('summary').click();
+    await subject.getByRole('textbox').fill('국어만 확인');
+    await expect(whole).toBeHidden();
+    await subject.getByRole('textbox').clear();
+    await whole.getByLabel('성적표 전체 보완 메모 추가', { exact: true }).click();
+    await whole.getByRole('button', { name: '성적표 안내 문구 넣기' }).click();
+    await expect(subject).toBeHidden();
+    const note = await whole.getByRole('textbox', { name: '성적표 전체 보완 메모' }).inputValue();
+    expect(note).toContain('표준점수');
+    await expect(page.locator('#consultingSurveyBadge-scores')).toHaveText('작성 1');
+    await page.getByRole('button', { name: '보완 요청 미리보기' }).click();
+    const preview = page.getByRole('dialog', { name: '보완 요청 확인' });
+    await expect(preview).toContainText('이전 원점수와 추정 성적이 삭제');
+    await expect(preview).toContainText(note);
+    await preview.getByRole('button', { name: '보완 요청 보내기' }).click();
+    await expect(page.locator('#consultingMaterialSupplementNotice')).toContainText('성적표 전체');
+    const sent = state.calls.filter(({ type }) => type === 'admin_request_v2_supplement');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].data.fieldNotes).toEqual([{ field: 'scores', note }]);
 });
 
 test('관리자는 항목별 보완 내용을 미리 확인해 한 번에 보내고 검수 완료로 시간 선택을 연다', async ({ page }) => {

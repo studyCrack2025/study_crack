@@ -13,7 +13,7 @@ export const SUBJECTS = [
   ['inq2', '탐구 2', INQUIRY_SUBJECTS]
 ];
 
-export function emptyScores(basis = 'raw') {
+export function emptyScores(basis = 'official') {
   return { admissionYear: CALCULATOR_YEAR, basis, exam: {
     kor: { opt: '', std: '', pct: '', grd: '', common: '', elective: '' },
     math: { opt: '', std: '', pct: '', grd: '', common: '', elective: '' },
@@ -40,10 +40,10 @@ export function prepareCalculatorScores(value) {
     const choice = limits ? 'opt' : 'name';
     if (!choices.includes(row[choice])) errors[`${key}.${choice}`] = `${label} 선택과목을 선택해주세요.`;
     sanitized[key] = { [choice]: row[choice] };
-    const fields = value.basis === 'official' ? [['std', 200], ['pct', 100], ['grd', 9]]
+    const fields = value.basis === 'official' ? [['std', limits ? 200 : 100], ['pct', 100], ['grd', 9]]
       : limits ? [['common', limits[0]], ['elective', limits[1]]] : [['raw', 50]];
     for (const [metric, max] of fields) {
-      const valid = value.basis === 'official' ? !officialMetricError(metric, row[metric]) : integerInRange(row[metric], 0, max);
+      const valid = value.basis === 'official' ? !officialMetricError(metric, row[metric]) && Number(row[metric]) <= max : integerInRange(row[metric], 0, max);
       if (!valid) errors[`${key}.${metric}`] = `${metric === 'grd' ? 1 : 0}~${max} 사이의 정수를 입력해주세요.`;
       else sanitized[key][metric] = Number(row[metric]);
     }
@@ -81,6 +81,18 @@ export function editableScores(confirmed) {
     }
   }
   return empty;
+}
+
+export function officialScoreDraft(confirmed) {
+  const draft = editableScores(confirmed);
+  if (draft.basis === 'official') return draft;
+  const next = emptyScores();
+  for (const [key, , , limits] of SUBJECTS) {
+    const field = limits ? 'opt' : 'name';
+    next.exam[key][field] = draft.exam[key][field];
+  }
+  for (const key of ['eng', 'hist', 'foreign']) next.exam[key] = draft.exam[key];
+  return next;
 }
 
 export function scoresChanged(input, confirmed) {
