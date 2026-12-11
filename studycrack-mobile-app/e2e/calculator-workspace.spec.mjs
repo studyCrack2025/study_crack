@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { calculatorAccessFixture, calculatorRawPreviewFixture, calculatorScoreFixture } from './support/calculator-fixture.mjs';
+import { calculatorLegacyDraft, calculatorAccessFixture, calculatorRawPreviewFixture, calculatorScoreFixture } from './support/calculator-fixture.mjs';
 const path = '/2027-jungsi-consulting/calculator', appId = 'APP_11111111-1111-4111-8111-111111111111', at = '2026-11-21T00:00:00.000Z';
 const workspaceTab = (page, name) => page.getByRole('tablist', { name: '계산기 이용 단계' }).getByRole('tab', { name, exact: true });
 const raw = { admissionYear: 2027, basis: 'raw', exam: { kor: { opt: '언어와매체', common: 60, elective: 20, raw: 80 }, math: { opt: '미적분', common: 60, elective: 14, raw: 74 }, inq1: { name: '사회·문화', raw: 44 }, inq2: { name: '생활과 윤리', raw: 45 }, eng: { grd: 2 }, hist: { grd: 1 } } };
@@ -28,7 +28,7 @@ async function setup(page, options = {}) {
     state.recommendationCalls ??= []; state.recommendationCalls.push(recommendation);
     if (state.deferRecommendation) await new Promise(resolve => { state.recommendationRelease = resolve; });
     const base = { success: true, contractVersion: 'calculator-recommendations-v1', admissionYear: 2027,
-      admissionGroup, strategy: preferences.strategy, scoreBasis: 'estimated', repeatedUniversities: 0 };
+      admissionGroup, strategy: preferences.strategy, scoreBasis: (recommendation.scores ?? state.record.profile.scores).basis === 'official' ? 'official' : 'estimated', repeatedUniversities: 0 };
     if (state.recommendationReply) return route.fulfill({ json: { ...base, ...state.recommendationReply } });
     const rounds = [['예시서울대', '예시경기대'], ['새서울대', '새경기대'], ['다른서울대', '다른경기대']];
     const round = Math.min(2, previousUniversities.length / 2);
@@ -86,7 +86,9 @@ async function setup(page, options = {}) {
         const csatComponent = target.selection.trackId === options.csatComponentTrackId;
         row.reasonCodes = ['RAW_SCOREBOARD_NOT_RELEASED'];
         row.referenceComparison.historical70 = { year: 2026, score: 704.2 };
-        row.previewCutoff = { status: 'available', dataReleaseId: converted.release.dataReleaseId, admissionUnitId: target.admissionUnitId,
+        row.previewCutoff = { status: 'available',
+          ...(body.data.scores.basis === 'official' ? { model: '2027-cohort-cut-estimate-v1', modelDigest: catalogDigest,
+            selectionKey: target.selection.key, calculatorCatalogDigest: catalogDigest, peerEstimate: false, projectedInputs: false } : {}), dataReleaseId: converted.release.dataReleaseId, admissionUnitId: target.admissionUnitId,
           convertedScore: options.multiCandidate && target.selection.trackId === 'TRACK_TEST_2' ? 726.50 : 720.36,
           cutoffs: { pass: 700, registered70: 715 }, riskBand: 'stable', publicationId: 'CUT_RELEASE_TEST',
           publicationDigest: catalogDigest, referenceDigest: catalogDigest, sourceYear: 2026, targetYear: 2027,
@@ -157,8 +159,7 @@ async function setup(page, options = {}) {
 async function saveScores(page, applicantGender) {
   for (const [title, option] of [['국어', '언어와매체'], ['수학', '미적분'], ['탐구 1', '사회·문화'], ['탐구 2', '생활과 윤리']]) {
     await page.getByRole('combobox', { name: `${title} 선택과목`, exact: true }).selectOption(option);
-    if (title.startsWith('탐구')) await page.getByRole('textbox', { name: `${title} 원점수`, exact: true }).fill(title === '탐구 1' ? '44' : '45');
-    else { await page.getByRole('textbox', { name: `${title} 공통 원점수`, exact: true }).fill('60'); await page.getByRole('textbox', { name: `${title} 선택 원점수`, exact: true }).fill(title === '국어' ? '20' : '14'); }
+    await page.getByRole('textbox', { name: `${title} 표준점수`, exact: true }).fill(title.startsWith('탐구') ? '65' : '130');
   }
   await page.getByRole('combobox', { name: '영어 등급', exact: true }).selectOption('2'); await page.getByRole('combobox', { name: '한국사 등급', exact: true }).selectOption('1');
   if (applicantGender) await page.getByRole('combobox', { name: /^성별/ }).selectOption(applicantGender);
@@ -172,18 +173,18 @@ const exampleUniversityResult = scope => scope.getByRole('list', { name: '대학
 test('성적표 공개 후 새 프로필은 성적표를 입력하고 저장 가채점은 그대로 열어 수정한다', async ({ page }) => {
   const state = await setup(page, { officialScoreboardAvailable: true });
   await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toBeVisible();
-  await expect(page.getByText('실제 수능 성적표에 적힌 표준점수·백분위·등급을 그대로 입력해 주세요.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/백분위와 등급은 자동으로 표시됩니다/)).toBeVisible();
   state.record = { ...empty(), status: 'saved', revision: 1, updatedAt: at, consentAccepted: true, canDelete: true,
     profile: { revision: 1, updatedAt: at, scores: raw } };
   await page.reload();
   await page.getByRole('tab', { name: '내 성적', exact: true }).click();
   await expect(page.getByRole('region', { name: '저장한 내 성적', exact: true })).toContainText('실제 수능 성적표 성적으로 바꿔 주세요.');
   await page.getByRole('button', { name: '성적 수정', exact: true }).click();
-  await expect(page.getByText('실제 수능 성적표를 받았다면 아래 버튼을 눌러 성적표 성적으로 바꿔 주세요.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toHaveValue('60');
-  page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: '성적표 성적으로 입력', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /원점수/ })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toHaveValue('');
+  await expect(page.getByLabel('국어 선택과목')).toHaveValue('언어와매체');
+  await expect(page.getByLabel('영어 등급')).toHaveValue('2');
+  await expect(page.getByRole('button', { name: '성적 수정 저장' })).toBeDisabled();
   await page.getByRole('button', { name: '성적 수정 취소', exact: true }).click();
   expect(state.record.profile.scores).toEqual(raw);
 });
@@ -354,7 +355,7 @@ test('군별 추천은 저장한 조건을 사용하고 재추천 후 선택한 
   await page.getByRole('combobox', { name: '지원 성향' }).selectOption('ambitious');
   await page.getByRole('button', { name: '추천 조건 저장', exact: true }).click();
   await expect(page.getByRole('region', { name: '저장한 내 성적', exact: true })).toBeVisible();
-  expect(state.record.profile.scores).toEqual(raw);
+  expect(state.record.profile.scores).toEqual(calculatorLegacyDraft('').confirmed);
   await workspaceTab(page, '지원 조합').click();
   await page.getByRole('button', { name: '가군 후보 찾기', exact: true }).click();
   const picker = page.getByRole('dialog');
@@ -393,19 +394,19 @@ test('군별 추천은 저장한 조건을 사용하고 재추천 후 선택한 
 
 test('내 성적 탭에서 새 탭·재접속 후에도 저장한 성적을 확인한다', async ({ page }, testInfo) => {
   const state = await setup(page, { withoutOwner: true });
-  await expect(page.getByRole('heading', { name: '2027학년도 수능 가채점 성적', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '2027학년도 수능 성적표', exact: true })).toBeVisible();
   expect(await page.evaluate(() => ({ owner: localStorage.getItem('userId'), persistentToken: localStorage.getItem('accessToken') }))).toEqual({ owner: null, persistentToken: null });
   await expect(page.getByRole('searchbox')).toHaveCount(0); await expect(page.getByText('다른 기기에서도 이어보기', { exact: true })).toHaveCount(0);
-  await saveScores(page); expect(state.record.profile.scores).toEqual(raw);
+  await saveScores(page); expect(state.record.profile.scores).toEqual(calculatorLegacyDraft('').confirmed);
   await workspaceTab(page, '내 성적').click();
   const summary = page.getByRole('region', { name: '저장한 내 성적', exact: true });
   await expect(summary.locator('table')).toBeHidden(); await summary.getByText('성적 상세', { exact: true }).click();
-  await expect(summary.locator('table')).toContainText('언어와매체'); await expect(summary.locator('table')).toContainText('80');
+  await expect(summary.locator('table')).toContainText('언어와매체'); await expect(summary.locator('table')).toContainText('130');
   await summary.getByText('성적 상세', { exact: true }).click(); await expect(summary.locator('table')).toBeHidden();
   expect((await summary.boundingBox()).height).toBeLessThan(320);
-  await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('userId'))).toBeNull();
-  const other = await page.context().newPage(); await other.goto(path); await workspaceTab(other, '내 성적').click(); await expect(other.getByRole('region', { name: '저장한 내 성적', exact: true })).toContainText('원점수 80'); await other.close();
+  const other = await page.context().newPage(); await other.goto(path); await workspaceTab(other, '내 성적').click(); await expect(other.getByRole('region', { name: '저장한 내 성적', exact: true })).toContainText('표점 130'); await other.close();
   await page.reload(); await workspaceTab(page, '내 성적').click(); await expect(page.getByRole('region', { name: '저장한 내 성적', exact: true })).toBeVisible();
   expect(state.calls.filter(row => row.type === 'student_save_calculator_profile')).toHaveLength(1);
   for (const width of [320, 375, 390, 430, 768, 1440]) { await page.setViewportSize({ width, height: 900 }); expect(await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth)).toBeLessThanOrEqual(1); }
@@ -416,15 +417,15 @@ test('성적 수정 취소는 저장값을 보존하고 저장은 후보·조합
   const state = await setup(page); await saveScores(page); await addTarget(page); await page.getByRole('button', { name: '변경사항 저장', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '지원 조합을 저장했습니다.' })).toBeVisible(); const planId = state.record.lastSavedPlanId;
   await workspaceTab(page, '내 성적').click();
-  await page.getByRole('button', { name: '성적 수정', exact: true }).click(); await page.getByRole('textbox', { name: '국어 공통 원점수', exact: true }).fill('59');
+  await page.getByRole('button', { name: '성적 수정', exact: true }).click(); await page.getByRole('textbox', { name: '국어 표준점수', exact: true }).fill('129');
   await workspaceTab(page, '지원 조합').click();
-  expect(state.record.profile.scores.exam.kor.common).toBe(60);
+  expect(state.record.profile.scores.exam.kor.std).toBe(130);
   await workspaceTab(page, '내 성적').click();
-  await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toHaveValue('59');
-  await page.getByRole('button', { name: '성적 수정 취소', exact: true }).click(); expect(state.record.profile.scores.exam.kor.common).toBe(60);
-  await page.getByRole('button', { name: '성적 수정', exact: true }).click(); await page.getByRole('textbox', { name: '국어 공통 원점수', exact: true }).fill('59');
+  await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toHaveValue('129');
+  await page.getByRole('button', { name: '성적 수정 취소', exact: true }).click(); expect(state.record.profile.scores.exam.kor.std).toBe(130);
+  await page.getByRole('button', { name: '성적 수정', exact: true }).click(); await page.getByRole('textbox', { name: '국어 표준점수', exact: true }).fill('129');
   await page.getByRole('button', { name: '성적 수정 저장', exact: true }).click();
-  await expect(page.getByRole('region', { name: '저장한 내 성적', exact: true })).toContainText('원점수 79');
+  await expect(page.getByRole('region', { name: '저장한 내 성적', exact: true })).toContainText('표점 129');
   expect(state.record.lastSavedPlanId).toBe(planId); expect(state.record.plans[0].targets).toHaveLength(1);
   await workspaceTab(page, '지원 조합').click();
   await expect(page.getByRole('region', { name: '자료 기준별 참고 비교', exact: true })).toContainText('709.25');
@@ -703,7 +704,8 @@ test('저장한 지원 후보를 포트폴리오로 보고 돌아와도 성적·
 });
 
 test('가채점의 승인된 두 컷과 지원 단계를 계산기와 포트폴리오에 표시한다', async ({ page }) => {
-  await setup(page, { grouped: true, approvedRawCutoff: true }); await saveScores(page);
+  await setup(page, { grouped: true, approvedRawCutoff: true, record: { ...empty(), status: 'saved', revision: 1, updatedAt: at, consentAccepted: true, canDelete: true,
+    profile: { revision: 1, updatedAt: at, scores: raw } } });
   await addGroupTarget(page, '가군'); await addGroupTarget(page, '나군');
   await page.getByRole('navigation', { name: '모집군 선택' }).getByRole('button', { name: /가군/ }).click();
   const gaCandidate = page.getByRole('region', { name: '가군 지원 후보', exact: true });
@@ -889,9 +891,9 @@ test('비교 보류인 군도 보존하며 성적 수정 후 이전 계산으로
   await expect(na).toContainText('판단 대기'); await expect(na.locator('[aria-current="true"]')).toHaveCount(0); await expect(na).not.toContainText('710.25');
   await portfolio.getByRole('button', { name: '지원 조합으로 돌아가기', exact: true }).click();
   await workspaceTab(page, '내 성적').click();
-  await page.getByRole('button', { name: '성적 수정', exact: true }).click(); await page.getByRole('textbox', { name: '국어 공통 원점수', exact: true }).fill('59');
+  await page.getByRole('button', { name: '성적 수정', exact: true }).click(); await page.getByRole('textbox', { name: '국어 표준점수', exact: true }).fill('129');
   state.deferConversion = true; await page.getByRole('button', { name: '성적 수정 저장', exact: true }).click();
-  await expect(page.getByRole('region', { name: '저장한 내 성적', exact: true })).toContainText('원점수 79');
+  await expect(page.getByRole('region', { name: '저장한 내 성적', exact: true })).toContainText('표점 129');
   await workspaceTab(page, '포트폴리오').click();
   await expect(page.getByText('대표 후보의 계산을 기다리고 있습니다.', { exact: true })).toBeVisible();
   await expect(portfolio).toHaveCount(0);

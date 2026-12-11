@@ -62,7 +62,12 @@
         // Consulting is the default panel; only anchors inside the calculator panel open it.
         const inConsulting = target && document.getElementById('consultingPanel')?.contains(target);
         const panel = target && !inConsulting && document.getElementById('calculator')?.contains(target) ? 'calculator' : 'consultingPanel';
+        const container = document.getElementById(panel);
+        const revealAnchor = container?.hidden && target && target !== container && container.contains(target);
         selectService(serviceTabs.findIndex(tab => tab.getAttribute('aria-controls') === panel));
+        if (revealAnchor) window.requestAnimationFrame(() => {
+            if (!container.hidden && location.hash === '#' + target.id) target.scrollIntoView({ block: 'start' });
+        });
     }
     if (serviceTabs.length) {
         selectHashService();

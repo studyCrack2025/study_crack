@@ -9,7 +9,7 @@ import CalculatorPlanBoard from './CalculatorPlanBoard.jsx';
 import { createCalculatorComparisonPortfolio, createCalculatorPortfolio } from './calculator-portfolio-model.js';
 import { addCalculatorPlanCandidate, calculatorPlanDraft, planTargetKey, removeCalculatorPlanCandidate, setPlanTarget } from './calculator-plan-model.js';
 import { requestCalculatorConversion } from './calculator-api.js';
-import { candidateKey, editableScores, emptyScores, SUBJECTS, prepareCalculatorScores, scoresChanged } from './calculator-model.js';
+import { candidateKey, editableScores, emptyScores, officialScoreDraft, SUBJECTS, prepareCalculatorScores, scoresChanged } from './calculator-model.js';
 import { CALCULATOR_STORAGE_CONSENT } from './calculator-storage-api.js';
 import { parseRecommendationPreferences } from './calculator-recommendation-preferences.js';
 import useCalculatorScoreConversion from './useCalculatorScoreConversion.js';
@@ -39,11 +39,10 @@ function ScoreSummary({ profile, estimates, onEdit, disabled, officialScoreboard
 function WorkspaceEditor({ store, enabled, service, denyAccess, grouped, recommendations }) {
   const data = store.resource.data, binding = React.useMemo(() => getMobileApiBinding('analysis', 'analysisApiUrl'), []);
   const { calculationEnabled, calculationMode, officialScoreboardAvailable } = service;
-  const defaultScoreBasis = officialScoreboardAvailable ? 'official' : 'raw';
   const multiCandidate = grouped && data.planSelectionVersion === 2;
   const initialPlan = data.plans.find(plan => plan.planId === data.lastSavedPlanId)
     || (multiCandidate ? data.plans.reduce((latest, plan) => !latest || latest.updatedAt < plan.updatedAt ? plan : latest, null) : null);
-  const [scores, setScores] = React.useState(() => data.profile ? editableScores(data.profile.scores) : emptyScores(defaultScoreBasis)), [editing, setEditing] = React.useState(!data.profile);
+  const [draftScores, setScores] = React.useState(() => data.profile ? editableScores(data.profile.scores) : emptyScores()), [editing, setEditing] = React.useState(!data.profile);
   const [preferenceDraft, setPreferenceDraft] = React.useState(() => parseRecommendationPreferences(data.profile?.recommendationPreferences));
   const [genderDraft, setGenderDraft] = React.useState(data.profile?.applicantGender ?? '');
   const [baseline, setBaseline] = React.useState(initialPlan), [name, setName] = React.useState(initialPlan?.name || '기본 조합');
@@ -62,13 +61,14 @@ function WorkspaceEditor({ store, enabled, service, denyAccess, grouped, recomme
   const [conversion, setConversion] = React.useState({ key: '', status: 'idle', data: null, error: '' }), [queryAttempt, setQueryAttempt] = React.useState(0);
   const boardLocked = !enabled || store.resource.status !== 'ready' || !data.canSave;
   const locked = boardLocked || store.busy;
+  const estimates = useCalculatorScoreConversion(draftScores, enabled && (editing || draftScores.basis === 'raw'), denyAccess);
+  const scores = estimates.scores;
   const profile = data.profile, changed = scoresChanged(scores, profile?.scores);
   const preferences = parseRecommendationPreferences(profile?.recommendationPreferences);
   const showRecommendations = grouped && recommendations && data.recommendationPreferencesVersion === 1;
   const eligibilityEnabled = showRecommendations && data.recommendationEligibilityVersion === 1;
   const genderChanged = eligibilityEnabled && Boolean(genderDraft) && genderDraft !== profile?.applicantGender;
   const preferencesChanged = showRecommendations && (genderChanged || JSON.stringify(preferenceDraft) !== JSON.stringify(preferences));
-  const estimates = useCalculatorScoreConversion(scores, enabled && scores.basis === 'raw', denyAccess);
   const storedDraft = calculatorPlanDraft(baseline, grouped, multiCandidate);
   const baselineTargets = storedDraft.targets;
   const overflow = (baseline?.targets || []).filter(target => !baselineTargets.includes(target));
@@ -87,13 +87,13 @@ function WorkspaceEditor({ store, enabled, service, denyAccess, grouped, recomme
       input: { scores: profile.scores, targets, profileRevision: profile.revision } }));
   const openPlan = React.useCallback(plan => { setBaseline(plan); setName(plan?.name || '기본 조합'); setNameEdit(null); setDraft(calculatorPlanDraft(plan, grouped, multiCandidate)); setMessage(''); }, [grouped, multiCandidate]);
   React.useEffect(() => {
-    if (!data.profile) { setScores(emptyScores(defaultScoreBasis)); setPreferenceDraft(parseRecommendationPreferences()); setGenderDraft(''); setEditing(true); setView('score'); setConsented(false); setErrors({}); setPlanFailure(null); openPlan(null); }
+    if (!data.profile) { setScores(emptyScores()); setPreferenceDraft(parseRecommendationPreferences()); setGenderDraft(''); setEditing(true); setView('score'); setConsented(false); setErrors({}); setPlanFailure(null); openPlan(null); }
     if (!editing && data.profile) setScores(editableScores(data.profile.scores));
     if (!planDirty && !planFailure && !nameEdit && (baseline || multiCandidate)) {
       const next = data.plans.find(plan => plan.planId === baseline?.planId) || initialPlan;
       if (next?.planId !== baseline?.planId || next?.revision !== baseline?.revision) openPlan(next);
     }
-  }, [data.revision, data.profile?.revision, defaultScoreBasis, openPlan]);
+  }, [data.revision, data.profile?.revision, openPlan]);
   const comparisonInput = plan => ({ planId: plan?.planId || null, expectedPlanRevision: plan?.revision || 0,
     name: plan?.name || name, targets, representatives, planSelectionVersion: 2 });
   const saveComparison = async input => {
@@ -159,7 +159,7 @@ function WorkspaceEditor({ store, enabled, service, denyAccess, grouped, recomme
     return () => { active = false; clearTimeout(timer); controller.abort(); };
   }, [grouped, enabled, calculationEnabled, editingScore, queryKey, queryAttempt, binding]);
   const confirmProfile = async () => {
-    if (locked || eligibilityEnabled && !profile && !genderDraft || scores.basis === 'raw' && (!profile || changed) && !estimates.ready) return;
+    if (locked || eligibilityEnabled && !profile && !genderDraft || !estimates.ready) return;
     const prepared = prepareCalculatorScores(scores); setErrors(prepared.errors);
     if (!prepared.ok || !consented && !data.consentAccepted) return;
     const result = await store.mutate('student_save_calculator_profile', { scores: prepared.data, consented, consentRevision: CALCULATOR_STORAGE_CONSENT,
@@ -180,7 +180,7 @@ function WorkspaceEditor({ store, enabled, service, denyAccess, grouped, recomme
   const editScoreProfile = () => {
     if (planDirty && !globalThis.confirm('저장하지 않은 조합 변경을 취소하고 성적을 수정할까요?')) return false;
     if (planDirty) openPlan(baseline);
-    setScores(editableScores(profile.scores));
+    setScores(officialScoreDraft(profile.scores));
     setPreferenceDraft(preferences);
     setGenderDraft(profile.applicantGender ?? '');
     setEditing(true);
@@ -228,7 +228,7 @@ function WorkspaceEditor({ store, enabled, service, denyAccess, grouped, recomme
     {store.resource.error && <div className="jcalc-state" role="alert"><p>{store.resource.error}</p>{store.resource.status === 'error' && <CalculatorButton onClick={store.load}>최신 저장 상태 확인</CalculatorButton>}</div>}
     {(!multiCandidate || view !== 'plan') && <CalculatorNote role="status">{store.busy ? '저장하고 있습니다…' : message || (dirty ? '수정한 내용이 아직 저장되지 않았습니다.' : profile ? '저장한 성적과 조합을 불러왔습니다.' : '')}</CalculatorNote>}
     <div {...tabPanel('score')}>
-    {editing ? <fieldset className="jcalc-workspace-fields" disabled={locked}><CalculatorScoreForm scores={scores} errors={errors} changed={changed} confirmed={profile?.scores} conversion={estimates} officialScoreboardAvailable={officialScoreboardAvailable}
+    {editing ? <fieldset className="jcalc-workspace-fields" disabled={locked}><CalculatorScoreForm scores={scores} errors={errors} changed={changed} confirmed={profile?.scores} conversion={estimates}
       onChange={value => { setScores(value); setErrors({}); setMessage(''); }} onConfirm={confirmProfile} confirmLabel={profile ? preferencesChanged && !changed ? '추천 조건 저장' : '성적 수정 저장' : '이 성적으로 시작하기'} confirmDisabled={!consented && !data.consentAccepted || eligibilityEnabled && !profile && !genderDraft || Boolean(profile) && !changed && !preferencesChanged}
       onCancel={profile ? () => { setScores(editableScores(profile.scores)); setErrors({}); setEditing(false); } : undefined}>
       {showRecommendations && <React.Suspense fallback={null}><CalculatorRecommendationPreferences value={preferenceDraft} onChange={setPreferenceDraft} gender={genderDraft} onGenderChange={eligibilityEnabled ? setGenderDraft : undefined} /></React.Suspense>}

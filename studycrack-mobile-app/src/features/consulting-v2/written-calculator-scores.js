@@ -37,7 +37,7 @@ export function writtenCalculatorScores(preparation) {
   const reviewed = scoreSource(savedExam(preparation?.verifiedScores), 'official', '검수한 성적표');
   const raw = scoreSource(submitted, 'raw', '기초조사서 가채점');
   const official = scoreSource(submitted, 'official', '기초조사서 성적표');
-  for (const source of [reviewed, raw, official]) {
+  for (const source of [reviewed, official, raw]) {
     if (!source) continue;
     const result = prepareCalculatorScores(source.scores);
     if (result.ok) return { ...source, profile: { scores: result.data, revision: 0 } };
@@ -46,7 +46,6 @@ export function writtenCalculatorScores(preparation) {
   if (reviewed) return { ...reviewed, profile: null };
   if (!submitted) return { scores: emptyScores(), profile: null, label: '' };
 
-  const hasRaw = Object.values(submitted).some(row => row.common || row.elective || row.raw);
   const hasOfficial = SUBJECTS.some(([key]) => submitted[key].std || submitted[key].pct || submitted[key].grd);
-  return { ...(!hasRaw && hasOfficial ? official : raw), profile: null };
+  return { ...(hasOfficial ? official : raw), profile: null };
 }
