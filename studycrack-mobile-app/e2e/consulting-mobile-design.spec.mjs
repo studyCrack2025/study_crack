@@ -155,17 +155,9 @@ async function prepare(page, { loggedIn = true } = {}) {
         if(f.failScoreOnce){f.failScoreOnce=false;return new Response(JSON.stringify({success:false,code:'SCORE_CONVERSION_UNAVAILABLE'}),{status:503});}
         data={results:input.records.map(row=>{
           if(f.scoreboardUnavailable) return {status:'board_unavailable'};
-          if(row.standardScore != null) return row.standardScore === 138 ? {status:'score_unavailable'}
-            : {status:'converted',metrics:{standardScore:row.standardScore,percentile:100,grade:1},conversionAdmissionYear:2027};
-          if(f.estimateScores){
-            const metrics=row.commonRawScore===0 && row.electiveRawScore===0
-              ? {standardScore:45,percentile:0,grade:9} : {standardScore:64,percentile:3,grade:9};
-            return {status:'converted',metrics,conversionAdmissionYear:2027,conversionExamType:'csat_estimate'};
-          }
-          let metrics={standardScore:138,percentile:100,grade:1};
-          if(row.area==='korean' && row.electiveRawScore===4 && [32,33].includes(row.commonRawScore)) metrics={standardScore:row.commonRawScore===32?81:82,percentile:row.commonRawScore===32?21:22,grade:7};
-          if(row.area==='math' && row.commonRawScore===74 && row.electiveRawScore===0) metrics={standardScore:117,percentile:75,grade:4};
-          return {status:'converted',metrics,conversionAdmissionYear:2027,conversionExamType:'september_mock'};
+          if(row.standardScore === 138) return {status:'score_unavailable'};
+          const [percentile,grade] = ({45:[0,9],64:[4,8],81:[20,7],82:[22,7],117:[74,4]})[row.standardScore] || [100,1];
+          return {status:'converted',metrics:{standardScore:row.standardScore,percentile,grade},conversionAdmissionYear:2027,...(f.estimateScores?{conversionExamType:'csat_estimate'}:{})};
         })};
       }
       else if(type==='consulting_create_score_upload') {
@@ -935,7 +927,7 @@ test('구형 상담 답변은 숨기고 새 비교 기준과 다른 탭의 상�
   await fits(page);
 });
 
-test('국어·수학 공통과 선택 원점수를 유지하고 표준점수·자동 조회 수치를 확인한다', async ({ page }, testInfo) => {
+test('이전 원점수 초안의 등급을 유지하고 성적표 입력만 제공한다', async ({ page }, testInfo) => {
   const fixture = await prepare(page);
   const snapshot = createEmptySurvey();
   snapshot.formVersion = 2;
@@ -953,14 +945,12 @@ test('국어·수학 공통과 선택 원점수를 유지하고 표준점수·�
   await expect(page.getByRole('combobox', { name: '응시 연도', exact: true })).toHaveCount(0);
   const korean = page.getByRole('group', { name: '국어', exact: true });
   const math = page.getByRole('group', { name: '수학', exact: true });
-  for (const [group, common, elective] of [[korean, '76', '24'], [math, '74', '26']]) {
-    await expect(group.getByRole('spinbutton', { name: '공통 원점수' })).toHaveAttribute('max', common);
-    await expect(group.getByRole('spinbutton', { name: '선택 원점수' })).toHaveAttribute('max', elective);
-    await expect(group.getByRole('spinbutton', { name: '원점수', exact: true })).toHaveCount(0);
-  }
-  await expect(korean).toContainText('이전에 저장한 총점은 91점');
-  await expect(page.getByRole('spinbutton', { name: /표준점수|백분위|등급/ })).toHaveCount(0);
-  await expect(page.locator('.consulting-score-results input[readonly]')).toHaveCount(12);
+  for (const group of [korean, math]) await expect(group.getByRole('spinbutton', { name: '표준점수' })).toHaveAttribute('max', '200');
+  await expect(page.getByRole('spinbutton', { name: /원점수/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /가채점/ })).toHaveCount(0);
+  await expect(page.getByRole('spinbutton', { name: '표준점수' })).toHaveCount(4);
+  await expect(page.locator('.consulting-score-results input[readonly]')).toHaveCount(8);
+  await expect(korean.getByRole('spinbutton', { name: '표준점수' })).toHaveValue('');
   await expect(page.getByRole('spinbutton', { name: /백분위|등급/ })).toHaveCount(0);
   for (const [area, grade] of [['영어', '2'], ['한국사', '9']]) {
     const group = page.getByRole('group', { name: area, exact: true });
@@ -972,21 +962,16 @@ test('국어·수학 공통과 선택 원점수를 유지하고 표준점수·�
   await foreign.getByRole('combobox', { name: '응시 과목 (선택)' }).selectOption('한문Ⅰ');
   await foreign.getByRole('combobox', { name: '등급' }).selectOption('4');
   await korean.getByRole('combobox', { name: '선택과목', exact: true }).selectOption('화법과작문');
-  await korean.getByRole('spinbutton', { name: '공통 원점수', exact: true }).fill('76');
-  await korean.getByRole('spinbutton', { name: '선택 원점수', exact: true }).fill('22');
-  await expect(korean.locator('.consulting-score-total')).toHaveText('원점수 합계 98점');
-  await expect.poll(() => page.evaluate(() => window.__design.conversions.some(call => call.records.some(row => row.area === 'korean' && row.rawScore === 98)))).toBe(true);
-  await expect(korean.getByRole('textbox', { name: '표준점수', exact: true })).toHaveValue('138');
+  await korean.getByRole('spinbutton', { name: '표준점수', exact: true }).fill('139');
   await expect(korean.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('100');
-  await expect(korean.getByRole('status')).toHaveText('2026년 9월 평가원 참고');
-  expect(await page.evaluate(() => window.__design.survey.draft?.snapshot.scores.records[0].convertedFromRaw)).toBeUndefined();
+  await expect(korean.getByRole('textbox', { name: '등급', exact: true })).toHaveValue('1');
+  await expect(korean.getByRole('status')).toHaveText('2027학년도 수능 기준');
   await expect(korean.getByRole('checkbox')).toHaveCount(0);
   await page.evaluate(() => { window.__design.scoreboardUnavailable = true; });
   await math.getByRole('combobox', { name: '선택과목', exact: true }).selectOption('미적분');
-  await math.getByRole('spinbutton', { name: '공통 원점수' }).fill('74');
-  await math.getByRole('spinbutton', { name: '선택 원점수' }).fill('0');
-  await expect(math.locator('.consulting-score-total')).toHaveText('원점수 합계 74점');
-  await expect.poll(() => page.evaluate(() => window.__design.conversions.some(call => call.records.some(row => row.area === 'math' && row.electiveRawScore === 0)))).toBe(true);
+  await math.getByRole('spinbutton', { name: '표준점수' }).fill('117');
+  await expect(page.getByText(/입력한 표준점수는 유지됩니다/)).toBeVisible();
+  await expect(math.getByRole('textbox', { name: '등급' })).toHaveValue('—');
   await fits(page);
   await page.screenshot({ path: testInfo.outputPath('consulting-scores-320.png'), fullPage: true });
   await next.click();
@@ -994,14 +979,14 @@ test('국어·수학 공통과 선택 원점수를 유지하고 표준점수·�
   const persisted = await page.evaluate(() => window.__design.survey.draft.snapshot);
   expect(persisted.formVersion).toBe(4);
   expect(persisted.scores).toMatchObject({ examYear: 2026, examType: 'csat' });
-  expect(persisted.scores.records[0]).toMatchObject({ rawScore: 98, commonRawScore: 76, electiveRawScore: 22, standardScore: 138, convertedFromRaw: true });
-  expect(persisted.scores.records[1]).toMatchObject({ rawScore: 74, commonRawScore: 74, electiveRawScore: 0, standardScore: null });
+  expect(persisted.scores.records[0]).toMatchObject({ rawScore: null, standardScore: 139, percentile: 100, grade: 1, conversionExamType: 'csat' });
+  expect(persisted.scores.records[1]).toMatchObject({ standardScore: 117, percentile: null });
   expect(persisted.scores.records[3].subject).toBe('탐구 1');
   expect(persisted.scores.records[2]).toMatchObject({ area: 'english', grade: 2 });
   expect(persisted.scores.records[2]).not.toHaveProperty('rawScore');
   expect(persisted.scores.records[6]).toMatchObject({ area: 'foreign_language', subject: '한문Ⅰ', grade: 4 });
   await page.getByRole('button', { name: '이전', exact: true }).click();
-  await expect(math.getByRole('spinbutton', { name: '선택 원점수' })).toHaveValue('0');
+  await expect(math.getByRole('spinbutton', { name: '표준점수' })).toHaveValue('117');
   await foreign.getByRole('combobox', { name: '응시 과목 (선택)' }).selectOption('');
   await next.click();
   await expect(page.getByRole('heading', { name: '지원 조건', exact: true })).toBeVisible();
@@ -1031,99 +1016,91 @@ test('성적표 표준점수로 백분위와 등급을 조회하고 기준 연�
   expect(saved.convertedFromRaw).toBeUndefined();
 });
 
-test('원점수만 입력하면 세 결과가 자동 표시되고 늦은 응답과 재시도에도 입력을 보존한다', async ({ page }, testInfo) => {
+test('표준점수 조회 시 늦은 응답과 재시도에도 입력을 보존한다', async ({ page }, testInfo) => {
   await prepare(page);
   await page.setViewportSize({ width: 320, height: 900 });
   await page.goto('/2027-jungsi-consulting/survey');
   const next = page.getByRole('button', { name: '저장하고 다음' });
   await next.click();
-  await page.getByRole('button', { name: '가채점 원점수로 입력', exact: true }).click();
   const korean = page.getByRole('group', { name: '국어', exact: true });
-  const standard = korean.getByRole('textbox', { name: '표준점수', exact: true });
-  const common = korean.getByRole('spinbutton', { name: '공통 원점수', exact: true });
-  await expect(standard).toHaveAttribute('readonly', '');
-  await expect(korean.getByRole('spinbutton', { name: /표준점수/ })).toHaveCount(0);
+  const standard = korean.getByRole('spinbutton', { name: '표준점수', exact: true });
+  await expect(korean.getByRole('textbox', { name: '백분위' })).toHaveAttribute('readonly', '');
+  await expect(korean.getByRole('spinbutton', { name: /원점수/ })).toHaveCount(0);
   await korean.getByRole('combobox', { name: '선택과목', exact: true }).selectOption('화법과작문');
   await page.evaluate(() => { window.__design.deferScore = true; });
-  await common.fill('32');
-  await korean.getByRole('spinbutton', { name: '선택 원점수', exact: true }).fill('4');
+  await standard.fill('81');
   await expect.poll(() => page.evaluate(() => typeof window.__design.releaseScore)).toBe('function');
-  await common.fill('33');
+  await standard.fill('82');
   await page.evaluate(() => { window.__design.releaseScore(); });
   await expect(standard).toHaveValue('82');
   await expect(korean.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('22');
   await expect(korean.getByRole('textbox', { name: '등급', exact: true })).toHaveValue('7');
-  await expect(common).toHaveValue('33');
-  await common.fill('32');
+  await standard.fill('81');
   await expect(standard).toHaveValue('81');
-  await expect(korean.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('21');
-  await expect(korean.getByRole('status')).toHaveText('2026년 9월 평가원 참고');
+  await expect(korean.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('20');
+  await expect(korean.getByRole('status')).toHaveText('2027학년도 수능 기준');
   const math = page.getByRole('group', { name: '수학', exact: true });
   await page.evaluate(() => { window.__design.failScoreOnce = true; });
   await math.getByRole('combobox', { name: '선택과목', exact: true }).selectOption('미적분');
-  await math.getByRole('spinbutton', { name: '공통 원점수', exact: true }).fill('74');
-  await math.getByRole('spinbutton', { name: '선택 원점수', exact: true }).fill('0');
-  await expect(page.getByText('성적 환산을 완료하지 못했어요. 입력한 원점수는 유지됩니다.')).toBeVisible();
-  await expect(math.getByRole('spinbutton', { name: '공통 원점수', exact: true })).toHaveValue('74');
+  await math.getByRole('spinbutton', { name: '표준점수' }).fill('117');
+  await expect(page.getByText('성적표 점수를 확인하지 못했어요. 입력한 표준점수는 유지됩니다.')).toBeVisible();
+  await expect(math.getByRole('spinbutton', { name: '표준점수' })).toHaveValue('117');
   await page.getByRole('button', { name: '다시 확인', exact: true }).click();
-  await expect(math.getByRole('textbox', { name: '표준점수', exact: true })).toHaveValue('117');
-  await expect(math.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('75');
+  await expect(math.getByRole('spinbutton', { name: '표준점수' })).toHaveValue('117');
+  await expect(math.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('74');
   await expect(math.getByRole('textbox', { name: '등급', exact: true })).toHaveValue('4');
-  expect(await page.evaluate(() => window.__design.conversions.every(call => call.records.every(row => row.standardScore === undefined)))).toBe(true);
+  expect(await page.evaluate(() => window.__design.conversions.every(call => call.records.every(row => Number.isInteger(row.standardScore) && row.rawScore == null)))).toBe(true);
   await fits(page);
-  await page.screenshot({ path: testInfo.outputPath('consulting-raw-conversion-320.png'), fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('consulting-official-conversion-320.png'), fullPage: true });
   await next.click();
   await expect(page.getByRole('heading', { name: '지원 조건', exact: true })).toBeVisible();
   const saved = await page.evaluate(() => window.__design.survey.draft.snapshot.scores);
   expect(saved).toMatchObject({ examYear: 2026, examType: 'csat' });
-  expect(saved.records[0]).toMatchObject({ commonRawScore: 32, electiveRawScore: 4, rawScore: 36, standardScore: 81, percentile: 21, grade: 7, conversionAdmissionYear: 2027, conversionExamType: 'september_mock', convertedFromRaw: true, confirmed: false });
+  expect(saved.records[0]).toMatchObject({ standardScore: 81, percentile: 20, grade: 7, conversionAdmissionYear: 2027, conversionExamType: 'csat' });
   await page.getByRole('button', { name: '이전', exact: true }).click();
   await expect(standard).toHaveValue('81');
-  await expect(korean.getByRole('status')).toHaveText('2026년 9월 평가원 참고');
-  await common.fill('');
-  await expect(standard).toHaveValue('—');
+  await expect(korean.getByRole('status')).toHaveText('2027학년도 수능 기준');
+  await standard.fill('');
+  await expect(standard).toHaveValue('');
   await expect(korean.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('—');
-  await expect(korean.getByRole('status')).not.toContainText('2026년 9월 평가원 참고');
-  await expect(math.getByRole('textbox', { name: '표준점수', exact: true })).toHaveValue('117');
+  await expect(korean.getByRole('status')).not.toContainText('2027학년도 수능 기준');
+  await expect(math.getByRole('spinbutton', { name: '표준점수', exact: true })).toHaveValue('117');
 });
 
-test('수능 추정치는 0백분위도 표시하고 저장 후 재진입에도 추정 구분을 유지한다', async ({ page }) => {
+test('성적표 조회가 추정치를 거부하고 백분위 0도 저장·복원한다', async ({ page }) => {
   const fixture = await prepare(page);
   await page.setViewportSize({ width: 320, height: 900 });
   await page.goto('/2027-jungsi-consulting/survey');
   await page.evaluate(() => { window.__design.estimateScores = true; });
   const next = page.getByRole('button', { name: '저장하고 다음' });
   await next.click();
-  await page.getByRole('button', { name: '가채점 원점수로 입력', exact: true }).click();
   const korean = page.getByRole('group', { name: '국어', exact: true });
   await korean.getByRole('combobox', { name: '선택과목', exact: true }).selectOption('화법과작문');
-  await korean.getByRole('spinbutton', { name: '공통 원점수' }).fill('0');
-  await korean.getByRole('spinbutton', { name: '선택 원점수' }).fill('0');
-  await expect(korean.getByRole('textbox', { name: '표준점수', exact: true })).toHaveValue('45');
+  const standard = korean.getByRole('spinbutton', { name: '표준점수' });
+  await standard.fill('45');
+  await expect(page.getByText(/입력한 표준점수는 유지됩니다/)).toBeVisible();
+  await expect(korean.getByRole('textbox', { name: '백분위' })).toHaveValue('—');
+  await page.evaluate(() => { window.__design.estimateScores = false; });
+  await page.getByRole('button', { name: '다시 확인' }).click();
   await expect(korean.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('0');
   await expect(korean.getByRole('textbox', { name: '등급', exact: true })).toHaveValue('9');
-  await expect(korean.getByRole('status')).toHaveText('2027학년도 수능 추정치');
-  await expect(korean).toContainText('임시 추정치로, 실제 성적표와 다를 수 있어요.');
+  await expect(korean.getByRole('status')).toHaveText('2027학년도 수능 기준');
   await fits(page);
   await next.click();
   await expect(page.getByRole('heading', { name: '지원 조건', exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.__design.survey.draft.snapshot.scores.records[0])).toMatchObject({
-    rawScore: 0, commonRawScore: 0, electiveRawScore: 0, standardScore: 45, percentile: 0, grade: 9,
-    conversionAdmissionYear: 2027, conversionExamType: 'csat_estimate', convertedFromRaw: true, confirmed: false
+    standardScore: 45, percentile: 0, grade: 9, conversionAdmissionYear: 2027, conversionExamType: 'csat', confirmed: false
   });
   fixture.survey = await page.evaluate(() => window.__design.survey);
   await page.reload();
   await expect(page.getByRole('heading', { name: '학생 상태', exact: true })).toBeVisible();
-  await page.evaluate(() => { window.__design.estimateScores = true; });
   await next.click();
-  await expect(korean.getByRole('status')).toHaveText('2027학년도 수능 추정치');
+  await expect(korean.getByRole('status')).toHaveText('2027학년도 수능 기준');
   await expect(korean.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('0');
   expect(await page.evaluate(() => window.__design.conversions.length)).toBe(0);
-  await korean.getByRole('spinbutton', { name: '공통 원점수' }).fill('6');
-  await korean.getByRole('spinbutton', { name: '선택 원점수' }).fill('18');
-  await expect(korean.getByRole('textbox', { name: '표준점수', exact: true })).toHaveValue('64');
-  await expect(korean.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('3');
-  await expect(korean.getByRole('status')).toHaveText('2027학년도 수능 추정치');
+  await standard.fill('64');
+  await expect(korean.getByRole('textbox', { name: '백분위', exact: true })).toHaveValue('4');
+  await expect(korean.getByRole('status')).toHaveText('2027학년도 수능 기준');
 });
 
 test('성적은 직접 입력하고 최종 확인에서 기존 첨부와 새 파일의 상태를 표시한다', async ({ page }, testInfo) => {

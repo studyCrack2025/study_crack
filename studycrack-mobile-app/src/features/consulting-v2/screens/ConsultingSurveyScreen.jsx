@@ -1,6 +1,6 @@
 import React from 'react';
 import { CONSULTING_ROUTES, navigateConsulting } from '../route-model.js';
-import { clientSurveyError, COMMUTE_OPTIONS, CONSULTATION_TOPIC_LABELS, createEmptySurvey, currentConsultationAnswers, DECISION_OPTIONS_MAX, hasPreviousExamScores,
+import { clientSurveyError, COMMUTE_OPTIONS, CONSULTATION_TOPIC_LABELS, createEmptySurvey, currentConsultationAnswers, DECISION_OPTIONS_MAX, hasPreviousExamScores, isConsultingSurveyExam,
   MAX_CONSULTATION_QUESTIONS, MAX_CONSULTATION_TOPICS, normalizeSurveyDraft, PRIORITY_LABELS, QUALIFICATION_YEAR_RANGE, surveySaveSnapshot, SURVEY_FORM_VERSION, SURVEY_STEPS } from '../survey-model.js';
 import { confirmV2ScoreUpload, deleteV2ScoreFile, getV2SurveyDraft, getV2SurveySchema, saveV2SurveyDraft, saveV2SurveyRevision, submitV2Survey, uploadV2ScoreFile } from '../survey-api.js';
 import { useSurveyFileScan } from '../use-survey-file-scan.js';
@@ -73,13 +73,12 @@ function ConditionsStep({ snapshot, update, legacy }) {
   </div>;
 }
 
-function LegacyScoresStep({ value, update, raw }) {
+function LegacyScoresStep({ value, update }) {
   const change = (index, key, fieldValue) => update({ records: value.records.map((row, rowIndex) => index === rowIndex ? { ...row, [key]: fieldValue } : row) });
   let inquiry = 0;
   return <div className="consulting-score-list">{value.records.map((row, index) => {
     const field = `scores.${row.area === 'inquiry' ? `inquiry${++inquiry}` : row.area}`;
-    const fields = raw && ['korean', 'math'].includes(row.area) ? [['commonRawScore', '공통 원점수'], ['electiveRawScore', '선택 원점수']]
-      : raw ? [['rawScore', '원점수'], ['grade', '등급']] : [['standardScore', '표준점수'], ['percentile', '백분위'], ['grade', '등급']];
+    const fields = [['standardScore', '표준점수'], ['percentile', '백분위'], ['grade', '등급']];
     return <SurveyFieldScope field={field} key={index}><fieldset className="consulting-score-card" data-survey-field={field}>
       <legend>{row.subject}</legend>
       <Field label="과목명"><input maxLength="40" value={row.subject} onChange={event => change(index, 'subject', event.target.value)} /></Field>
@@ -474,7 +473,7 @@ export function ConsultingSurveyScreen({ binding, leaveGuard }) {
       if (section === 'strategy') return <StrategyStep snapshot={snapshot} update={update} />;
       if (section === 'qualitative') return <QualitativeStep snapshot={snapshot} update={update} />;
       if (section === 'consent') return <ConsentStep snapshot={snapshot} update={update} fileActions={fileActions} />;
-      if (section === 'scores') return legacy ? <LegacyScoresStep value={snapshot.scores} update={updateScores} raw={snapshot.formVersion === 3} />
+      if (section === 'scores') return legacy && !isConsultingSurveyExam(snapshot.scores) ? <LegacyScoresStep value={snapshot.scores} update={updateScores} />
         : <ConsultingSurveyScores value={snapshot.scores} update={updateScores} binding={binding} actionBusy={actionBusy} />;
       return null;
     };
@@ -508,9 +507,9 @@ export function ConsultingSurveyScreen({ binding, leaveGuard }) {
         {key === 'consent' && <SurveyScoreFiles files={submittedFiles} readOnly />}
       </> : <fieldset className="consulting-survey-fields" ref={fields} disabled={actionBusy || held} aria-labelledby="survey-title">
         {key === 'studentStatus' && <StudentStatusStep snapshot={snapshot} update={update} genderEnabled={session.genderEnabled} />}
-        {key === 'scores' && (legacy ? <LegacyScoresStep value={snapshot.scores} update={updateScores} raw={snapshot.formVersion === 3} />
+        {key === 'scores' && (legacy && !isConsultingSurveyExam(snapshot.scores) ? <LegacyScoresStep value={snapshot.scores} update={updateScores} />
           : <ConsultingSurveyScores value={snapshot.scores} update={updateScores} binding={binding} actionBusy={actionBusy}
-            autoConvertRaw={!revisionEditing} previousExamScores={!revisionEditing && session.previousExamScores} />)}
+            autoConvert={!revisionEditing} previousExamScores={!revisionEditing && session.previousExamScores} />)}
         {key === 'conditions' && <ConditionsStep snapshot={snapshot} update={update} legacy={legacy && !snapshot.formVersion} />}
         {key === 'preferences' && (legacy && !snapshot.formVersion ? <LegacyPreferencesStep value={snapshot.preferences} update={update} /> : <ConsultingSurveyPreferences value={snapshot.preferences} update={update} />)}
         {key === 'strategy' && <StrategyStep snapshot={snapshot} update={update} />}

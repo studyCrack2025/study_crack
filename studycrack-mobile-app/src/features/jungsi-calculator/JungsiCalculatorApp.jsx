@@ -13,7 +13,7 @@ import CalculatorWorkspace from './CalculatorWorkspace.jsx';
 import useCalculatorAccess from './useCalculatorAccess.js';
 import useCalculatorScoreConversion from './useCalculatorScoreConversion.js';
 import { requestCalculatorConversion } from './calculator-api.js';
-import { CALCULATOR_PATH, candidateKey, clearCalculatorDrafts, editableScores, emptyScores, prepareCalculatorScores, readCalculatorDraft, scoresChanged, uniqueCandidates, writeCalculatorDraft } from './calculator-model.js';
+import { CALCULATOR_PATH, candidateKey, clearCalculatorDrafts, officialScoreDraft, prepareCalculatorScores, readCalculatorDraft, scoresChanged, uniqueCandidates, writeCalculatorDraft } from './calculator-model.js';
 import './calculator.css';
 
 function storage() { try { return globalThis.sessionStorage; } catch (_) { return null; } }
@@ -29,8 +29,7 @@ function Header({ active }) {
 
 function Workspace({ owner, access, denyAccess, entitlement }) {
   const [restored] = React.useState(() => readCalculatorDraft(storage(), owner));
-  const officialScoreboardAvailable = access.data?.service.officialScoreboardAvailable;
-  const [scores, setScores] = React.useState(() => restored.confirmed ? editableScores(restored.confirmed) : emptyScores(officialScoreboardAvailable ? 'official' : 'raw'));
+  const [draftScores, setScores] = React.useState(() => officialScoreDraft(restored.confirmed));
   const [confirmed, setConfirmed] = React.useState(restored.confirmed);
   const [candidates, setCandidates] = React.useState(restored.candidates);
   const [errors, setErrors] = React.useState({});
@@ -41,11 +40,12 @@ function Workspace({ owner, access, denyAccess, entitlement }) {
   const [conversion, setConversion] = React.useState({ status: 'idle', data: null, error: '' });
   const pending = React.useRef(null);
   const sequence = React.useRef(0);
-  const changed = scoresChanged(scores, confirmed);
   const allowed = access.status === 'ready' && access.data.access.allowed;
   const queriesOpen = allowed && access.data.service.calculationEnabled;
   const resultReady = queriesOpen && conversion.status === 'ready';
-  const scoreConversion = useCalculatorScoreConversion(scores, allowed && scores.basis === 'raw', denyAccess);
+  const scoreConversion = useCalculatorScoreConversion(draftScores, allowed, denyAccess);
+  const scores = scoreConversion.scores;
+  const changed = scoresChanged(scores, confirmed);
 
   const invalidate = () => {
     sequence.current += 1;
@@ -84,7 +84,7 @@ function Workspace({ owner, access, denyAccess, entitlement }) {
 
   const persist = (nextConfirmed, nextCandidates) => setSaved(writeCalculatorDraft(storage(), owner, { confirmed: nextConfirmed, candidates: nextCandidates }));
   const confirm = () => {
-    if (scores.basis === 'raw' && !scoreConversion.ready) return;
+    if (!scoreConversion.ready) return;
     const result = prepareCalculatorScores(scores);
     setErrors(result.errors);
     if (!result.ok) {
@@ -97,7 +97,7 @@ function Workspace({ owner, access, denyAccess, entitlement }) {
   };
   const changeCandidates = next => { invalidate(); setCandidates(next); persist(confirmed, next); };
   return <div hidden={!allowed}><div className="jcalc-layout" data-score-first={!confirmed || undefined}>
-    <div className="jcalc-inputs"><CalculatorScoreForm scores={scores} confirmed={confirmed} changed={changed} errors={errors} conversion={scoreConversion} officialScoreboardAvailable={officialScoreboardAvailable} onConfirm={confirm} onChange={value => { invalidate(); setScores(value); setErrors({}); }} />
+    <div className="jcalc-inputs"><CalculatorScoreForm scores={scores} confirmed={confirmed} changed={changed} errors={errors} conversion={scoreConversion} onConfirm={confirm} onChange={value => { invalidate(); setScores(value); setErrors({}); }} />
       {confirmed && <CalculatorCatalog resource={resource} candidates={candidates} onRetry={() => setAttempt(value => value + 1)} onAdd={candidate => changeCandidates(uniqueCandidates([...candidates, candidate]))} />}</div>
     <aside hidden={!confirmed} className="jcalc-panel jcalc-summary" aria-labelledby="jcalc-summary-title"><p className="jcalc-eyebrow">나의 비교 후보</p><h2 id="jcalc-summary-title">지원 후보 {candidates.length}개</h2>
       <CalculatorNote role="status">{confirmed ? changed ? '성적 수정 중 · 입력 성적을 다시 확인해주세요.' : `${confirmed.basis === 'official' ? '성적표' : '가채점 원점수'} 기준 · 성적 입력 확인 완료` : '성적을 확인하고 비교할 후보를 담아보세요.'}</CalculatorNote>
@@ -114,7 +114,7 @@ function Workspace({ owner, access, denyAccess, entitlement }) {
         <CalculatorButton text aria-label={`${item.university} ${item.major} 후보 삭제`} onClick={() => changeCandidates(candidates.filter(candidate => candidateKey(candidate) !== candidateKey(item)))}>후보 삭제</CalculatorButton></li>)}</ul> : <p className="jcalc-state">선택한 후보가 없습니다.<br />대학과 학과를 검색해 담아주세요.</p>}
       <CalculatorNote>{!owner || !saved ? '이 브라우저에서 초안을 보관할 수 없습니다. 현재 화면을 벗어나면 입력이 초기화될 수 있습니다.' : '현재 입력은 같은 계정·현재 탭의 초안입니다. 다른 기기에서 이어보려면 아래 서버 저장을 이용해주세요. 다른 화면의 저장 성적은 변경하지 않습니다.'}</CalculatorNote>
     </aside>
-  </div>{entitlement && <CalculatorSavedInputs entitlement={entitlement} input={{ scores: confirmed, targets: candidates.map(item => ({ ...item, ...(unitSelections[candidateKey(item)] ? { admissionUnitId: unitSelections[candidateKey(item)] } : {}) })) }} changed={changed} onRestore={input => { invalidate(); setConfirmed(input.scores); setScores(editableScores(input.scores)); setCandidates(input.targets.map(({ university, major }) => ({ university, major }))); setUnitSelections(Object.fromEntries(input.targets.filter(item => item.admissionUnitId).map(item => [candidateKey(item), item.admissionUnitId]))); setErrors({}); persist(input.scores, input.targets); }} />}</div>;
+  </div>{entitlement && <CalculatorSavedInputs entitlement={entitlement} input={{ scores: confirmed, targets: candidates.map(item => ({ ...item, ...(unitSelections[candidateKey(item)] ? { admissionUnitId: unitSelections[candidateKey(item)] } : {}) })) }} changed={changed} onRestore={input => { invalidate(); setConfirmed(input.scores); setScores(officialScoreDraft(input.scores)); setCandidates(input.targets.map(({ university, major }) => ({ university, major }))); setUnitSelections(Object.fromEntries(input.targets.filter(item => item.admissionUnitId).map(item => [candidateKey(item), item.admissionUnitId]))); setErrors({}); persist(input.scores, input.targets); }} />}</div>;
 }
 
 

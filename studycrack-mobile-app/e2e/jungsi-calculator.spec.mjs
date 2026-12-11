@@ -1,5 +1,6 @@
 import { calculatorAccessFixture, calculatorEmptyStorage, calculatorLegacyDraft, calculatorRawPreviewFixture, calculatorScoreFixture } from './support/calculator-fixture.mjs';
 import { expect, test } from '@playwright/test';
+import { expectCalculatorScoreEntry } from './support/calculator-score-entry.mjs';
 
 const path = '/2027-jungsi-consulting/calculator';
 async function refreshAccess(page) {
@@ -150,25 +151,12 @@ async function fits(page) {
   expect(await page.evaluate(() => document.body.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 }
 
-async function fillScores(page, basis = 'official') {
+async function fillScores(page) {
   await expect(page.getByRole('combobox', { name: '국어 선택과목', exact: true })).toBeVisible();
-  if (basis === 'raw') {
-    const switchToRaw = page.getByRole('button', { name: '가채점 성적으로 새로 입력', exact: true });
-    if (await switchToRaw.count()) { page.once('dialog', dialog => dialog.accept()); await switchToRaw.click(); }
-    await expect(page.getByRole('heading', { name: '2027학년도 수능 가채점 성적', exact: true })).toBeVisible();
-  }
+  await expect(page.getByRole('textbox', { name: /원점수/ })).toHaveCount(0);
   for (const [title, subject] of [['국어', '언어와매체'], ['수학', '미적분'], ['탐구 1', '사회·문화'], ['탐구 2', '생활과 윤리']]) {
     await page.getByRole('combobox', { name: `${title} 선택과목`, exact: true }).selectOption(subject);
-    if (basis === 'official') {
-      await page.getByRole('textbox', { name: `${title} 표준점수`, exact: true }).fill(title.startsWith('탐구') ? '65' : '130');
-      await page.getByRole('textbox', { name: `${title} 백분위`, exact: true }).fill('95');
-      await page.getByRole('combobox', { name: `${title} 등급`, exact: true }).selectOption('2');
-    } else if (title.startsWith('탐구')) {
-      await page.getByRole('textbox', { name: `${title} 원점수`, exact: true }).fill('40');
-    } else {
-      await page.getByRole('textbox', { name: `${title} 공통 원점수`, exact: true }).fill('60');
-      await page.getByRole('textbox', { name: `${title} 선택 원점수`, exact: true }).fill('20');
-    }
+    await page.getByRole('textbox', { name: `${title} 표준점수`, exact: true }).fill(title.startsWith('탐구') ? '65' : '130');
   }
   await page.getByRole('combobox', { name: '영어 등급', exact: true }).selectOption('2');
   await page.getByRole('combobox', { name: '한국사 등급', exact: true }).selectOption('1');
@@ -201,7 +189,7 @@ test('공식 성적 확인·후보 검색·수정 상태·새로고침은 기존
   await context.addCookies([{ name: 'synthetic-cookie-session', value: 'active', url: baseURL, httpOnly: true }]);
   await page.goto(path);
   await page.getByRole('combobox', { name: '국어 선택과목', exact: true }).selectOption('');
-  await page.getByRole('button', { name: '입력 성적 확인', exact: true }).click();
+  await expect(page.getByRole('button', { name: '입력 성적 확인', exact: true })).toBeDisabled();
   await expect(page.getByRole('combobox', { name: '국어 선택과목', exact: true })).toHaveAttribute('aria-invalid', 'true');
   await fillScores(page);
   await page.getByRole('combobox', { name: '제2외국어·한문 응시 과목' }).selectOption('일본어Ⅰ');
@@ -220,42 +208,41 @@ test('공식 성적 확인·후보 검색·수정 상태·새로고침은 기존
   await expect(page.getByRole('heading', { name: '지원 후보 1개' })).toBeVisible();
   await expect(page.getByText('검수 완료 자료에 한해 환산합니다.', { exact: true })).toHaveCount(0);
   await expect(page.getByText('DEV 테스트', { exact: true })).toBeVisible();
-  expect(control.calls.every(call => ['get_univ_list_only', 'get_calculator_access'].includes(call.type))).toBe(true);
+  expect(control.calls.every(call => ['get_univ_list_only', 'get_calculator_access', 'get_calculator_score_conversion'].includes(call.type))).toBe(true);
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => /calculator|quantitative/i.test(key)))).toEqual([]);
 });
 
-test('가채점은 원점수에서 예상 성적을 표시하고 원래 입력만 초안에 보관한다', async ({ page }) => {
+test('표준점수 범위를 검증하고 공식 조회 결과와 입력만 초안에 보관한다', async ({ page }) => {
   await setup(page); await page.goto(path);
-  await fillScores(page, 'raw');
-  await page.getByRole('textbox', { name: '국어 공통 원점수', exact: true }).fill('77');
+  await fillScores(page);
+  await page.getByRole('textbox', { name: '국어 표준점수', exact: true }).fill('201');
   await expect(page.getByRole('button', { name: '입력 성적 확인', exact: true })).toBeDisabled();
-  await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toHaveAttribute('aria-invalid', 'true');
-  await page.getByRole('textbox', { name: '국어 공통 원점수', exact: true }).fill('60');
+  await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toHaveAttribute('aria-invalid', 'true');
+  await page.getByRole('textbox', { name: '국어 표준점수', exact: true }).fill('130');
   await page.getByRole('button', { name: '입력 성적 확인', exact: true }).click();
-  await expect(page.getByText('가채점 원점수 기준 · 성적 입력 확인 완료', { exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: /표준점수|백분위/ })).toHaveCount(0);
+  await expect(page.getByText('성적표 기준 · 성적 입력 확인 완료', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /백분위/ })).toHaveCount(4);
   const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('sc_jungsi_calculator_v1:calculator-student-A')));
-  expect(saved.confirmed.exam.kor).toEqual({ opt: '언어와매체', common: 60, elective: 20, raw: 80 });
+  expect(saved.confirmed.exam.kor).toEqual({ opt: '언어와매체', std: 130, pct: 96, grd: 1 });
   await page.reload();
-  await expect(page.getByRole('heading', { name: '2027학년도 수능 가채점 성적', exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toHaveValue('60');
+  await expectCalculatorScoreEntry(page);
+  await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toHaveValue('130');
 });
 
-test('공식 점수 공개 후 새 입력은 성적표로 시작하고 가채점으로도 전환할 수 있다', async ({ page }) => {
+test('새 입력은 성적표로 시작하고 가채점 전환 없이 표준점수만 조회한다', async ({ page }) => {
   const control = await setup(page, { fresh: true });
   control.officialScoreboardAvailable = true;
   await page.goto(path);
-  await expect(page.getByRole('heading', { name: '2027학년도 수능 성적표', exact: true })).toBeVisible();
+  await expectCalculatorScoreEntry(page);
   await fillScores(page);
   await page.getByRole('button', { name: '이 성적으로 시작하기', exact: true }).click();
   await expect(page.getByText('성적표 기준 · 성적 입력 확인 완료', { exact: true })).toBeVisible();
-  expect(control.calls.some(call => call.type === 'get_calculator_score_conversion')).toBe(false);
-  page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: '가채점 성적으로 새로 입력', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toBeVisible();
-  page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: '성적표 성적으로 입력', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toBeVisible();
+  const lookups = control.calls.filter(call => call.type === 'get_calculator_score_conversion');
+  expect(lookups.length).toBeGreaterThan(0);
+  expect(lookups.every(call => call.data.records.every(row => Number.isInteger(row.std) && !('raw' in row)))).toBe(true);
+  await expect(page.getByRole('button', { name: /가채점/ })).toHaveCount(0);
+  await expect(page.getByLabel('국어 백분위')).toHaveAttribute('readonly', '');
+  await expect(page.getByLabel('국어 등급')).toHaveAttribute('readonly', '');
 });
 
 test('검색 결과에서 후보를 6개 넘게 추가하고 다시 불러온 뒤 삭제할 수 있다', async ({ page }) => {
@@ -314,7 +301,7 @@ test('로그아웃·다른 계정·늦은 목록 응답은 이전 학생 성적�
     localStorage.setItem('userId', 'calculator-student-B');
     dispatchEvent(new StorageEvent('storage', { key: 'userId' }));
   });
-  await expect(page.getByRole('textbox', { name: '국어 공통 원점수', exact: true })).toHaveValue('');
+  await expect(page.getByRole('textbox', { name: '국어 표준점수', exact: true })).toHaveValue('');
   await expect(page.getByRole('heading', { name: '지원 후보 0개' })).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('sc_jungsi_calculator_v1:calculator-student-A'))).toBeNull();
   control.mode = 'defer'; await page.reload();
@@ -380,22 +367,17 @@ test('인증 완료 계정은 이용 기한과 계산기를 바로 보고 신청
   await page.screenshot({ path: testInfo.outputPath('calculator-active-workspace.png'), fullPage: true });
 });
 
-test('DEV 원점수는 추정 변환 기준과 실제 반환 점수를 표시하고 수정 후 재계산한다', async ({ page }) => {
+test('DEV 성적표 점수는 자동 조회 결과를 사용하고 수정 후 재계산한다', async ({ page }) => {
   const control = await setup(page); control.conversionMode = 'raw-preview'; await page.goto(path);
-  await fillScores(page, 'raw');
-  for (const [title, common, elective] of [['국어', '60', '20'], ['수학', '60', '14']]) {
-    await page.getByRole('textbox', { name: `${title} 공통 원점수`, exact: true }).fill(common);
-    await page.getByRole('textbox', { name: `${title} 선택 원점수`, exact: true }).fill(elective);
-  }
-  for (const title of ['탐구 1', '탐구 2']) await page.getByRole('textbox', { name: `${title} 원점수`, exact: true }).fill('44');
+  await fillScores(page);
   await page.getByRole('button', { name: '입력 성적 확인', exact: true }).click(); await selectGlobal(page);
   await page.getByRole('searchbox', { name: '학과명 검색', exact: true }).fill('컴퓨터'); await page.getByRole('button', { name: '컴퓨터공학부 후보에 추가', exact: true }).click();
   await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();
-  await expect(page.getByText('가채점 결과는 확정 성적과 다를 수 있습니다.', { exact: false })).toBeVisible();
+  await expect(page.getByText('가채점 결과는 확정 성적과 다를 수 있습니다.', { exact: false })).toHaveCount(0);
   await expect(page.getByRole('region', { name: '자료 기준별 참고 비교' })).toContainText('710.25점');
   const first = control.calls.find(call => call.type === 'get_calculator_conversion');
-  expect(first.data.scores.basis).toBe('raw'); expect(first.data.scores.exam.kor).toEqual({ opt: '언어와매체', common: 60, elective: 20, raw: 80 });
-  await page.getByRole('textbox', { name: '국어 공통 원점수', exact: true }).fill('59');
+  expect(first.data.scores.basis).toBe('official'); expect(first.data.scores.exam.kor).toEqual({ opt: '언어와매체', std: 130, pct: 96, grd: 1 });
+  await page.getByRole('textbox', { name: '국어 표준점수', exact: true }).fill('129');
   await expect(page.locator('.jcalc-forecast-badge')).toHaveCount(0);
   await page.getByRole('button', { name: '입력 성적 확인', exact: true }).click(); await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();
   await expect(page.getByRole('region', { name: '자료 기준별 참고 비교' })).toContainText('709.25점');
@@ -468,7 +450,7 @@ test('수능 성분과 미공표 소수점 정책은 최종 총점과 구분해 
   await expect(page.getByText('환산 결과를 확인하지 못했습니다. 다시 조회해주세요.', { exact: true })).toBeVisible();
 });
 
-test('승인 대기·변환표 누락·가채점·권한 부족은 가짜 숫자 없이 이유를 안내한다', async ({ page }) => {
+test('승인 대기·변환표 누락·미등록 표준점수·권한 부족은 가짜 숫자 없이 이유를 안내한다', async ({ page }) => {
   const control = await setup(page); await page.goto(path); await prepareConversion(page);
   for (const [mode, message] of [['pending', '환산 결과는 정식 공개 후 조회'], ['missing-table', '입력한 성적으로는 아직 환산점수를 제공할 수 없습니다'], ['denied', '나의 계산기 신청']]) {
     control.conversionMode = mode;
@@ -479,10 +461,11 @@ test('승인 대기·변환표 누락·가채점·권한 부족은 가짜 숫자
   control.conversionMode = 'ready';
   await refreshAccess(page);
   await expect(page.getByRole('region', { name: '계산기 이용 상태' })).toContainText('이용 가능');
-  await fillScores(page, 'raw'); await page.getByRole('button', { name: '입력 성적 확인', exact: true }).click();
-  await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();
-  await expect(page.getByText(/가채점 변환 자료가 아직 없습니다/)).toBeVisible();
-  expect(control.calls.at(-1).data.scores.exam.kor.std).toBeUndefined();
+  await fillScores(page);
+  await page.getByLabel('국어 표준점수').fill('138');
+  await expect(page.getByText('성적표의 선택과목과 표준점수를 확인해 주세요.')).toBeVisible();
+  await expect(page.getByRole('button', { name: '환산점수·가능성 조회', exact: true })).toBeDisabled();
+  await expect(page.getByLabel('국어 백분위')).toHaveValue('');
 });
 
 test('서버 실패·잘못된 연도 응답은 입력을 보존하고 재조회할 수 있다', async ({ page }) => {
@@ -614,7 +597,7 @@ test.describe('합격 계산기 공개 일정', () => {
     await prepareConversion(page);
     await expect(notice).toHaveCount(0);
     await expect(page.getByRole('button', { name: '환산점수·가능성 조회', exact: true })).toBeEnabled();
-    expect(control.calls.every(call => ['get_univ_list_only', 'get_calculator_access'].includes(call.type))).toBe(true);
+    expect(control.calls.every(call => ['get_univ_list_only', 'get_calculator_access', 'get_calculator_score_conversion'].includes(call.type))).toBe(true);
   });
   test('페이지를 연 상태에서도 오후 8시에 서버 이용 상태를 다시 확인해 조회를 연다', async ({ page }) => {
     const openingAt = '2026-12-09T20:00:00+09:00';
@@ -665,7 +648,7 @@ test('이용권 없음·조회 실패·손상 응답은 입력 화면을 열지 
   }
   control.accessMode = 'ready'; control.accessAllowed = true; await refreshAccess(page);
   await prepareConversion(page); await expect(page.getByRole('button', { name: '환산점수·가능성 조회', exact: true })).toBeEnabled();
-  expect(control.calls.every(call => ['get_univ_list_only', 'get_calculator_access'].includes(call.type))).toBe(true);
+  expect(control.calls.every(call => ['get_univ_list_only', 'get_calculator_access', 'get_calculator_score_conversion'].includes(call.type))).toBe(true);
 });
 
 test('권한 재확인·실제 조회 중 권한 변경은 이전 수치를 숨기고 자동 재시도하지 않는다', async ({ page }) => {

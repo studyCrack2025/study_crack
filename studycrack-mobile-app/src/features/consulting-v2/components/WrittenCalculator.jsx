@@ -4,7 +4,7 @@ import CalculatorScoreForm from '../../jungsi-calculator/CalculatorScoreForm.jsx
 import CalculatorPlanBoard from '../../jungsi-calculator/CalculatorPlanBoard.jsx';
 import CalculatorRecommendationPreferences from '../../jungsi-calculator/CalculatorRecommendationPreferences.jsx';
 import { CalculatorButton, CalculatorNote } from '../../jungsi-calculator/CalculatorUi.jsx';
-import { editableScores, prepareCalculatorScores, scoresChanged } from '../../jungsi-calculator/calculator-model.js';
+import { officialScoreDraft, prepareCalculatorScores, scoresChanged } from '../../jungsi-calculator/calculator-model.js';
 import { addCalculatorPlanCandidate, emptyRepresentatives, removeCalculatorPlanCandidate } from '../../jungsi-calculator/calculator-plan-model.js';
 import { parseRecommendationPreferences, RECOMMENDATION_STRATEGIES } from '../../jungsi-calculator/calculator-recommendation-preferences.js';
 import useCalculatorAccess from '../../jungsi-calculator/useCalculatorAccess.js';
@@ -25,13 +25,13 @@ export default function WrittenCalculator({ open, preparation }) {
   const preferenceDetails = React.useRef(null);
   const saved = React.useMemo(() => writtenCalculatorScores(preparation.data), [preparation.data]);
   const profile = override ?? saved.profile;
-  const scores = draft ?? saved.scores;
   const editing = draft !== null || !profile;
   const loadingScores = preparation.status === 'loading' && !draft && !override;
-  const changed = editing && scoresChanged(scores, profile?.scores);
   const authorized = access.status === 'ready' && access.data.access.source === 'manager' && access.data.service.calculationEnabled;
   const ready = authorized && open && !editing && Boolean(profile);
-  const estimates = useCalculatorScoreConversion(scores, authorized && open && editing && !loadingScores && scores.basis === 'raw', deny);
+  const estimates = useCalculatorScoreConversion(draft ?? officialScoreDraft(saved.scores), authorized && open && editing && !loadingScores, deny);
+  const scores = estimates.scores;
+  const changed = editing && scoresChanged(scores, profile?.scores);
   const conversion = useCalculatorGroupConversion({ active: ready, mode: access.data?.service.calculationMode,
     profile, targets: plan.targets, binding, denyAccess: deny, applicantGender });
   const recommendation = profile && { ...profile, preferences, manualApplicantGender: applicantGender,
@@ -46,7 +46,7 @@ export default function WrittenCalculator({ open, preparation }) {
   function confirmScores() {
     const prepared = prepareCalculatorScores(scores);
     setErrors(prepared.errors);
-    if (!authorized || !prepared.ok) return;
+    if (!authorized || !estimates.ready || !prepared.ok) return;
     if (changed) setOverride(previous => ({ scores: prepared.data, revision: (previous?.revision ?? 0) + 1 }));
     setDraft(null);
   }
@@ -64,18 +64,13 @@ export default function WrittenCalculator({ open, preparation }) {
     {!loadingScores && (editing ? <>
       {saved.label && !profile && <CalculatorNote>{saved.label}에서 성적을 불러왔어요. 계산에 필요한 빈 항목을 채워주세요.</CalculatorNote>}
       {profile && <CalculatorNote>수정한 성적은 이 계산기에만 적용됩니다.</CalculatorNote>}
-      <label className="jcalc-field"><span>성적 입력 기준</span>
-        <select value={scores.basis} onChange={event => { setDraft({ ...scores, basis: event.currentTarget.value }); setErrors({}); }}>
-          <option value="raw">가채점 원점수</option><option value="official">성적표 (표준점수·백분위·등급)</option>
-        </select>
-      </label>
       <CalculatorScoreForm compact scores={scores} errors={errors} changed={changed}
         confirmed={profile?.scores} conversion={estimates} confirmLabel="이 성적으로 조회"
         onChange={setDraft} onConfirm={confirmScores}
         onCancel={profile ? () => { setDraft(null); setErrors({}); } : undefined} />
     </> : <div className="consulting-calculator-score-head">
-      <strong>{override ? (profile.scores.basis === 'raw' ? '입력한 가채점' : '입력한 성적표') : saved.label}</strong>
-      <CalculatorButton text onClick={() => setDraft(override ? editableScores(profile.scores) : saved.scores)}>성적 수정</CalculatorButton>
+      <strong>{override ? '입력한 성적표' : saved.label}</strong>
+      <CalculatorButton text onClick={() => setDraft(officialScoreDraft(profile.scores))}>성적 수정</CalculatorButton>
       {override && saved.label && <CalculatorButton text onClick={() => setOverride(null)}>저장된 성적 사용</CalculatorButton>}
     </div>)}
     {profile && <div hidden={editing}>

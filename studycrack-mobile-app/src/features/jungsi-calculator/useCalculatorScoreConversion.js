@@ -1,6 +1,6 @@
 import React from 'react';
 import { getMobileApiBinding } from '../../shared/browser/mobile-runtime.js';
-import { calculatorScoreBatch, requestCalculatorScoreConversion, scoreRecordKey } from './calculator-score-conversion.js';
+import { calculatorScoreBatch, requestCalculatorScoreConversion, resolvedCalculatorScores, scoreRecordKey } from './calculator-score-conversion.js';
 
 export default function useCalculatorScoreConversion(scores, enabled, onAccessRequired) {
   const binding = React.useMemo(() => getMobileApiBinding('analysis', 'analysisApiUrl'), []);
@@ -28,5 +28,5 @@ export default function useCalculatorScoreConversion(scores, enabled, onAccessRe
     return () => { active = false; clearTimeout(timer); controller.abort(); };
   }, [batchKey, enabled, retry, binding]);
   const results = Object.fromEntries(records.map(row => [row.key, enabled && cache[row.key]?.inputKey === scoreRecordKey(row) ? cache[row.key] : { status: enabled ? 'loading' : 'idle' }]));
-  return { results, ready: enabled && records.length === 4 && records.every(row => results[row.key]?.status === 'converted'), retry: () => setRetry(value => value + 1) };
+  return { scores: enabled ? resolvedCalculatorScores(scores, results) : scores, results, ready: enabled && records.length === 4 && records.every(row => results[row.key]?.status === 'converted'), retry: () => setRetry(value => value + 1) };
 }

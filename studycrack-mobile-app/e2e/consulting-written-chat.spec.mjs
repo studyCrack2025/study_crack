@@ -195,7 +195,11 @@ test('상담 계산기는 저장 성적으로 즉시 추천하고 대학 검색�
   await expect(panel.getByText('기초조사서 가채점', { exact: true })).toBeVisible();
   await expect(panel.getByLabel('성적 입력 기준')).toHaveCount(0);
   await panel.getByRole('button', { name: '성적 수정' }).click();
-  await expect(panel.getByLabel('국어 공통 원점수')).toHaveValue('60');
+  await expect(panel.getByLabel(/원점수/)).toHaveCount(0);
+  await expect(panel.getByLabel('국어 표준점수')).toHaveValue('');
+  await panel.getByLabel('국어 표준점수').fill('130');
+  await expect(panel.getByLabel('국어 백분위')).toHaveValue('96');
+  await expect(panel.getByLabel('국어 등급')).toHaveValue('1');
   await panel.getByRole('button', { name: '성적 수정 취소' }).click();
   expect(s.calls.filter(call => call.type === 'counselor_get_written_preparation')).toHaveLength(1);
   await panel.getByRole('tab', { name: '다군' }).click();

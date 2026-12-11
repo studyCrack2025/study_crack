@@ -19,19 +19,25 @@ export function scoreConversionLabel(row) {
     : `${row.conversionAdmissionYear}학년도 수능${row.conversionAdmissionYear < 2027 ? ' 참고' : ' 기준'}`;
 }
 
-export function scoreConversionBatch(value, fields, allowRaw = true, editedFields = [], basis = 'raw') {
+export function isPreliminaryScore(row) {
+  return row.convertedFromRaw === true || (row.conversionExamType && row.conversionExamType !== 'csat') || row.conversionAdmissionYear === 2026
+    || [row.rawScore, row.commonRawScore, row.electiveRawScore].some(Number.isInteger);
+}
+
+export function scoreConversionBatch(value, fields, autoConvert = true, editedFields = [], basis = 'raw') {
   if (!isConsultingSurveyExam(value)) return null;
   let inquiryNumber = 0;
   const entries = value.records.flatMap((row, index) => {
     const field = `scores.${row.area === 'inquiry' ? `inquiry${++inquiryNumber}` : row.area}`;
-    if (isGradeOnlyArea(row.area) || row.convertedFromRaw || fields && !fields.includes(field) || !allowRaw && !editedFields.includes(field)) return [];
+    if (isGradeOnlyArea(row.area) || row.convertedFromRaw || fields && !fields.includes(field) || !autoConvert && !editedFields.includes(field)) return [];
     const { area, subject, selection, commonRawScore, electiveRawScore } = row;
     const split = Object.hasOwn(SPLIT_SCORE_LIMITS, area);
     const rawScore = split ? splitRawTotal(commonRawScore, electiveRawScore) : row.rawScore;
     if ((split && !selection?.trim()) || (area === 'inquiry' && !inquirySubject(row))) return [];
     if (basis === 'official') {
       const { standardScore } = row;
-      return Number.isInteger(standardScore) && row.percentile == null
+      return !isPreliminaryScore(row)
+        && Number.isInteger(standardScore) && (row.percentile == null || row.grade == null)
         ? [{ index, input: { area, subject, selection, standardScore } }] : [];
     }
     if (!Number.isInteger(rawScore)) return [];
