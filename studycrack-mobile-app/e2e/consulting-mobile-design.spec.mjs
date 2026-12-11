@@ -64,6 +64,54 @@ test('보완은 요청한 답변만 편집하고 임시 저장과 재제출을 �
   expect(await page.evaluate(() => window.__design.submissions[0].fileIds)).toEqual(['FILE_previous']);
 });
 
+test('성적표 전체 보완은 원점수 없이 임시 저장하고 공식 성적을 모두 확인한 후 한 건으로 재제출한다', async ({ page }, testInfo) => {
+  const fixture = await prepare(page);
+  pendingSupplement(fixture, [{ field: 'scores', label: '성적표 전체', note: '새 수능 성적을 입력해 주세요.' }]);
+  const rows = fixture.survey.draft.snapshot.scores.records;
+  Object.assign(rows[0], { selection: '화법과작문', commonRawScore: 60, electiveRawScore: 20, rawScore: 80, standardScore: 117,
+    percentile: 74, grade: 4, conversionExamType: 'csat_estimate', convertedFromRaw: true });
+  rows[1].selection = '미적분';
+  rows[3].subject = '세계사';
+  rows[4].subject = '생활과 윤리';
+  rows.pop();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.goto('/2027-jungsi-consulting/survey');
+  const sheet = page.getByRole('region', { name: '성적표 전체', exact: true });
+  const subject = name => sheet.getByRole('group', { name, exact: true });
+  const score = name => subject(name).getByRole('spinbutton', { name: '표준점수' });
+  const submit = page.getByRole('button', { name: '보완 답변 재제출' });
+  await expect(sheet.getByRole('spinbutton')).toHaveCount(4);
+  await expect(sheet.getByText('요청 전 답변 보기')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '수능 성적표 첨부' })).toHaveCount(0);
+  await expect(subject('제2외국어·한문')).toBeVisible();
+  await expect(score('국어')).toHaveValue('');
+  await expect(submit).toBeDisabled();
+  await score('국어').fill('139');
+  await expect(subject('국어').getByRole('textbox', { name: '백분위' })).toHaveValue('100');
+  await page.getByRole('button', { name: '임시 저장', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: '운영팀에는 아직 재제출되지 않았어요.' })).toBeVisible();
+  await expect(submit).toBeDisabled();
+  for (const [name, value] of [['수학', '117'], ['탐구 1', '65'], ['탐구 2', '66']]) await score(name).fill(value);
+  await subject('영어').getByRole('combobox').selectOption('2');
+  await subject('한국사').getByRole('combobox').selectOption('1');
+  await expect(subject('수학').getByRole('textbox', { name: '백분위' })).toHaveValue('74');
+  await expect(submit).toBeEnabled();
+  await fits(page);
+  await page.screenshot({ path: testInfo.outputPath('whole-score-supplement.png'), fullPage: true });
+  page.once('dialog', dialog => dialog.accept());
+  await submit.click();
+  await expect(page.getByRole('region', { name: '보완 재제출 접수 내역' })).toContainText('성적표 전체');
+  const { saves, submissions } = await page.evaluate(() => window.__design);
+  expect(submissions).toHaveLength(1);
+  expect(submissions[0]).toMatchObject({ fileIds: ['FILE_previous'], supplementRequestId: 'TASK_synthetic' });
+  expect(saves.at(-1).snapshot.studentStatus.schoolName).toBe('기존 학교');
+  expect(saves.at(-1).snapshot.scores.records).toHaveLength(6);
+  for (const save of saves) for (const row of save.snapshot.scores.records) {
+    expect([row.rawScore, row.commonRawScore, row.electiveRawScore].every(value => value == null)).toBe(true);
+    expect(row.conversionExamType).not.toBe('csat_estimate');
+  }
+});
+
 test('성적·지원 조건·희망 계열 보완은 같은 항목의 다른 입력까지 열지 않는다', async ({ page }) => {
   const fixture = await prepare(page);
   pendingSupplement(fixture, [

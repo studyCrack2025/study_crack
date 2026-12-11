@@ -11,6 +11,7 @@ import { legacyPreferences, SurveyAnswerView } from './SurveyAnswerView.jsx';
 import { SurveySupplementNotes } from './SurveySupplementNotes.jsx';
 import { SurveyFieldContext, SurveyFieldScope, useSurveyFieldAllowed } from './SurveyFieldScope.jsx';
 import { SurveySupplementEditor } from './SurveySupplementEditor.jsx';
+import { replacementSheet, replacementSheetError } from '../survey-supplement-model.js';
 
 const toOptionalNumber = value => value === '' ? null : Number(value);
 const idempotencyKey = prefix => `${prefix}:${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
@@ -231,6 +232,7 @@ export function ConsultingSurveyScreen({ binding, leaveGuard }) {
     focusField.current = supplement?.fields?.some(({ field }) => field === target) ? target : null;
     const current = revisionEditing ? submission : saved;
     const initial = loadSnapshot(current?.snapshot, Boolean(supplement) || revisionEditing && legacySubmission(submission));
+    if (supplement?.fields?.some(({ field }) => field === 'scores')) initial.scores = replacementSheet(initial.scores);
     Object.assign(session, {
       caseId: result.data.caseId,
       genderEnabled: schema.data.schema?.studentStatus?.applicantGenderVersion === 1,
@@ -376,6 +378,11 @@ export function ConsultingSurveyScreen({ binding, leaveGuard }) {
   });
   const submit = () => runAction(async session => {
     const supplement = session.workflowState === 'SUPPLEMENT_REQUIRED';
+    const replaceScores = supplement && session.supplement?.fields?.some(({ field }) => field === 'scores');
+    if (replaceScores) {
+      const error = replacementSheetError(session.snapshot.scores);
+      if (error) return showNotice(error, true);
+    }
     const keepFiles = supplement && session.supplement?.fields?.length && !session.supplement.fields.some(({ field }) => field === 'files');
     const readyFiles = keepFiles ? files.filter(file => session.submission?.fileIds?.includes(file.fileId)) : files.filter(file => file.status === 'ready' || (supplement && file.status === 'linked'
       && session.submission?.fileIds?.includes(file.fileId) && !excludedFileIds.includes(file.fileId)));
@@ -386,7 +393,8 @@ export function ConsultingSurveyScreen({ binding, leaveGuard }) {
       setStep(SURVEY_STEPS.findIndex(item => item.key === validation.section));
       return showNotice(validation.message, true);
     }
-    if (!globalThis.confirm?.(supplement ? '보완한 답변을 운영팀에 다시 제출할까요?' : '기초조사서를 최종 제출할까요?')) return;
+    if (!globalThis.confirm?.(replaceScores ? '새 성적표를 제출하면 기초조사서의 이전 원점수와 추정 성적이 삭제됩니다. 재제출할까요?'
+      : supplement ? '보완한 답변을 운영팀에 다시 제출할까요?' : '기초조사서를 최종 제출할까요?')) return;
     if (!(await save(session))) return;
     const fileIds = readyFiles.map(file => file.fileId);
     const submission = [session.revision, ...fileIds].join('|');
@@ -474,7 +482,7 @@ export function ConsultingSurveyScreen({ binding, leaveGuard }) {
       if (section === 'qualitative') return <QualitativeStep snapshot={snapshot} update={update} />;
       if (section === 'consent') return <ConsentStep snapshot={snapshot} update={update} fileActions={fileActions} />;
       if (section === 'scores') return legacy && !isConsultingSurveyExam(snapshot.scores) ? <LegacyScoresStep value={snapshot.scores} update={updateScores} />
-        : <ConsultingSurveyScores value={snapshot.scores} update={updateScores} binding={binding} actionBusy={actionBusy} />;
+        : <ConsultingSurveyScores value={snapshot.scores} update={updateScores} binding={binding} actionBusy={actionBusy} wholeSheet={field === 'scores'} />;
       return null;
     };
     return <SurveySupplementEditor supplement={supplement} snapshot={snapshot} submission={submission} selectedFileIds={selectedFileIds}

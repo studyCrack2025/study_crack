@@ -26,8 +26,9 @@ function consultingScoreRows(records) {
 
 function renderConsultingScoreTable(scores, decorate) {
     const content = document.createElement('div');
+    decorate?.(content, 'scores', '성적표 전체');
     if (!Array.isArray(scores?.records) || !scores.records.length) {
-        content.textContent = '기록된 성적이 없습니다.';
+        content.append('기록된 성적이 없습니다.');
         return content;
     }
     const exams = { csat: '수능', june_mock: '6월 모의평가', september_mock: '9월 모의평가', other: '기타 시험' };
@@ -263,6 +264,13 @@ function refreshConsultingSurveyComments() {
     const requested = current ? data.supplement?.fields || [] : [];
     const responses = current ? data.supplementReview?.fields || [] : [];
     const drafts = current ? [...data.supplementDraft] : [];
+    const hasSubjectNote = drafts.some(([field]) => field.startsWith('scores.'));
+    for (const editor of document.querySelectorAll('#consultingMaterialSurvey [data-supplement-field]')) {
+        const field = editor.dataset.supplementField;
+        if (consultingSurveyNoteSection(field) !== 'scores') continue;
+        const conflict = field === 'scores' ? hasSubjectNote : data.supplementDraft.has('scores');
+        editor.hidden = conflict;
+    }
     for (const item of consultingSurveyReviewItems) {
         const badge = document.getElementById(`consultingSurveyBadge-${item.key}`);
         if (!badge) continue;
@@ -394,11 +402,12 @@ function appendConsultingSupplementEditor(target, field, label, data) {
     const note = document.createElement('textarea');
     note.maxLength = 500;
     note.setAttribute('aria-label', `${label} 보완 메모`);
-    note.placeholder = '학생이 어느 부분을 어떻게 보완하면 좋을지 적어주세요.';
+    note.placeholder = field === 'scores' ? '실제 수능 성적표를 보고 모든 과목의 성적을 다시 입력해 주세요.' : '학생이 어느 부분을 어떻게 보완하면 좋을지 적어주세요.';
     note.value = data.supplementDraft.get(field)?.note || '';
     details.open = Boolean(note.value);
     const refreshLabel = () => {
-        summary.textContent = note.value.trim() ? '보완 코멘트 수정' : '보완 코멘트 추가';
+        summary.textContent = field === 'scores' ? (note.value.trim() ? '성적표 전체 보완 메모 수정' : '성적표 전체 보완 요청')
+            : note.value.trim() ? '보완 코멘트 수정' : '보완 코멘트 추가';
         summary.setAttribute('aria-label', `${label} 보완 메모 ${note.value.trim() ? '수정' : '추가'}`);
         details.dataset.filled = String(Boolean(note.value.trim()));
     };
@@ -412,7 +421,25 @@ function appendConsultingSupplementEditor(target, field, label, data) {
         const message = `보완 코멘트 ${data.supplementDraft.size}개 작성 중 · 미리보기에서 확인 후 전송하세요.`;
         if (status.textContent !== message) status.textContent = message;
     });
-    details.append(summary, note);
+    details.appendChild(summary);
+    if (field === 'scores') {
+        const guide = document.createElement('p');
+        guide.textContent = '모든 과목을 한 번에 요청합니다. 재제출하면 이전 원점수와 추정 성적이 삭제됩니다. 첨부 파일 교체는 최종 확인에서 따로 요청하세요.';
+        const template = document.createElement('button');
+        template.type = 'button';
+        template.className = 'consulting-btn consulting-btn-secondary';
+        template.textContent = '성적표 안내 문구 넣기';
+        template.disabled = Boolean(note.value.trim());
+        note.addEventListener('input', () => { template.disabled = Boolean(note.value.trim()); });
+        template.addEventListener('click', () => {
+            if (note.value.trim()) return;
+            note.value = '2027학년도 수능 성적표를 보고 국어·수학·탐구 두 과목의 선택과목과 표준점수, 영어·한국사 등급을 입력해 주세요. 제2외국어·한문에 응시했다면 과목과 등급도 입력해 주세요.';
+            note.dispatchEvent(new Event('input', { bubbles: true }));
+            note.focus();
+        });
+        details.append(guide, template);
+    }
+    details.appendChild(note);
     target.appendChild(details);
 }
 
@@ -433,6 +460,13 @@ function appendConsultingSupplementComparison(target, field, data) {
     title.textContent = response.changed ? '보완 답변 · 수정됨' : '보완 답변 · 변경 없음';
     details.appendChild(title);
     if (response.note) { const note = document.createElement('p'); note.textContent = `보완 요청: ${response.note}`; details.appendChild(note); }
+    if (field === 'scores') {
+        const notice = document.createElement('p');
+        notice.textContent = '성적표 전체를 다시 제출했습니다. 아래 표에서 새 성적을 확인하세요.';
+        details.appendChild(notice);
+        target.appendChild(details);
+        return;
+    }
     details.appendChild(createConsultingFacts([
         [data.supplementReview.comparisonBasis === 'initial' ? '최초 답변' : '요청 전 답변', formatConsultingSupplementValue(response.before, field, data)],
         ['재제출 답변', formatConsultingSupplementValue(response.after, field, data)]
@@ -818,6 +852,7 @@ function previewConsultingSupplement() {
     const content = document.getElementById('consultingSupplementPreviewContent');
     content.replaceChildren(createConsultingFacts([
         ...(reasonText ? [['공통 안내', reasonText]] : []),
+        ...(data.supplementDraft.has('scores') ? [['성적 교체', '학생이 재제출하면 기초조사서의 이전 원점수와 추정 성적이 삭제됩니다.']] : []),
         ...notes.map(({ label, note }) => [label, note])
     ]));
     document.getElementById('consultingSupplementPreview').showModal();
