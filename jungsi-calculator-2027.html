@@ -9,9 +9,15 @@
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="stylesheet" href="/css/jungsi-calculator-app-shell.css">
   <link rel="stylesheet" href="/studycrack-mobile-app/dist/studycrack-mobile.css">
+  <link rel="stylesheet" href="/css/jungsi-policy.css">
 </head>
 <body data-app-surface="jungsi-calculator-2027">
   <div id="root"><main class="jcalc-boot"><p role="status">합격 계산기 화면을 준비하고 있습니다.</p></main></div>
+  <dialog id="jungsi-policy-dialog" class="jungsi-policy-dialog" aria-labelledby="jungsiPolicyTitle">
+  <header class="jungsi-policy-head"><h2 id="jungsiPolicyTitle">이용 안내</h2><button type="button" class="jungsi-policy-close" aria-label="규정 닫기" autofocus>×</button></header>
+  <div class="jungsi-policy-body" tabindex="0" aria-label="규정 본문"><p id="jungsiPolicyStatus" role="status"></p><div id="jungsiPolicyContent"></div><button type="button" class="jungsi-policy-retry" hidden>다시 불러오기</button></div>
+  </dialog>
+  <script src="/js/jungsi-policy.js"></script>
   <script src="/js/config.js"></script>
   <script src="/js/shared/api.js"></script>
   <script type="module" src="/studycrack-mobile-app/dist/jungsi-calculator.bundle.js"></script>

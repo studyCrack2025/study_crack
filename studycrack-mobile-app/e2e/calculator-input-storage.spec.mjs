@@ -58,6 +58,13 @@ const writes = state => state.calls.filter(x => ['student_save_calculator_input'
 
 test('동의와 명시 저장으로만 서버에 쓰고 재접속·새 탭에서 최신본을 직접 복원한다', async ({ page }, testInfo) => {
   const state = await setup(page); await scores(page); await candidate(page);
+  const privacy = panel(page).getByRole('link', { name: '개인정보처리방침', exact: true });
+  await privacy.click();
+  const dialog = page.getByRole('dialog', { name: '개인정보처리방침', exact: true });
+  await expect(dialog.locator('section p')).not.toBeEmpty();
+  await dialog.getByRole('button', { name: '규정 닫기' }).click();
+  await expect(privacy).toBeFocused();
+  await expect(panel(page).getByRole('checkbox')).not.toBeChecked();
   await expect(save(page)).toBeDisabled(); expect(writes(state)).toHaveLength(0);
   await panel(page).getByRole('checkbox').check(); await save(page).click();
   await expect(panel(page)).toContainText('서버 저장을 완료했습니다'); expect(writes(state)).toHaveLength(1); expect(state.saved.input.targets).toEqual([{ university: '가상대학교', major: '예시학과' }]);
