@@ -108,7 +108,7 @@ function selectConsultingPhase(phase) {
 }
 function selectConsultingStudentTab(tab) {
     if (!consultingWorkspaceReference || !ADMIN_CONSULTING_TABS.includes(tab)) return;
-    consultingWorkspaceNavigate({ ...consultingWorkspaceReference, tab });
+    return consultingWorkspaceNavigate({ ...consultingWorkspaceReference, tab });
 }
 function closeConsultingStudent() { consultingWorkspaceNavigate({}); }
 function openConsultingStudent(item) {
