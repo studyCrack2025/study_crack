@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { installApiMock, installAuthenticatedSession, expectNoHorizontalOverflow } from './support/mock-api.mjs';
+import { openStudyWeek } from './support/study-week.mjs';
 
 test.use({ deviceScaleFactor: 1 });
 
@@ -76,14 +77,22 @@ test('기록 날짜 불일치·조회 실패·재시도를 구분한다', async 
   await expect(card.locator('details')).toHaveCount(0);
   await expect(card.locator('.sc-study-metrics')).toHaveCount(0);
   failures.push('get_study_summary');
-  await page.locator('.home-week-flow').getByRole('button', { name: /이번 주 공부 흐름/ }).click();
-  await page.locator('.home-week-flow').getByRole('button', { name: '기록 새로고침' }).click();
+  const week = page.locator('.home-week-flow');
+  const details = await openStudyWeek(week);
+  await Promise.all([
+    page.waitForResponse(response => response.status() === 500
+      && new URL(response.url()).pathname.endsWith('/api/user')
+      && response.request().method() === 'POST'
+      && response.request().postDataJSON()?.type === 'get_study_summary'),
+    details.getByRole('button', { name: '기록 새로고침' }).click()
+  ]);
+  await expect(card).toContainText('마지막 확인 기록');
   await page.locator('.tabbar [data-tab="analysis"]').click();
   await page.locator('.tabbar [data-tab="timer"]').click();
   await expect(card.getByRole('button', { name: '다시 확인' })).toBeVisible();
   await expect(card).toContainText('마지막 확인 기록');
   await expect(card.locator('.sc-study-headline b')).toHaveText('00:30:00');
-  await expect(page.locator('.home-week-flow')).toContainText('마지막 확인 기록');
+  await expect(week).toContainText('마지막 확인 기록');
   failures.length = 0;
   api.state.studySummaryOverride = summary();
   await card.getByRole('button', { name: '다시 확인' }).click();
@@ -102,16 +111,8 @@ for (const motion of ['no-preference', 'reduce']) test(`미확정 타이머를 �
   await expect(card.locator('.sc-study-headline b')).toHaveText('00:30:00');
   const week = page.locator('.home-week-flow');
   await page.addStyleTag({ content: '.home-week-flow .sc-disclosure-region { transition-delay: 150ms; }' });
-  const openRecords = async () => {
-    if (await week.getByRole('button', { name: /이번 주 공부 흐름/ }).getAttribute('aria-expanded') === 'false') await week.getByRole('button', { name: /이번 주 공부 흐름/ }).click();
-    const details = week.locator('.sc-disclosure-region');
-    await expect(details).toHaveAttribute('data-open', 'true');
-    await expect(details).toHaveCSS('visibility', 'visible');
-    await expect(details).toHaveCSS('opacity', '1');
-    await expect.poll(() => details.evaluate(el => el.getAnimations().length)).toBe(0);
-    await expect(details.locator('.timer-day-subjects')).toBeVisible();
-  };
-  await openRecords();
+  const details = await openStudyWeek(week);
+  await expect(details.locator('.timer-day-subjects')).toBeVisible();
   await expect(week).toContainText('이번 주 공부 흐름');
   const before = await week.textContent();
   await page.keyboard.press('Escape');
@@ -125,7 +126,8 @@ for (const motion of ['no-preference', 'reduce']) test(`미확정 타이머를 �
   await expect(card.locator('[data-study-base-seconds]')).not.toHaveText('00:00:00');
   await expect(card.locator('.sc-study-headline > small').last()).toHaveText('오늘 확정 00:30:00');
   expect(api.state.studySeconds).toBe(1800);
-  await openRecords();
+  await openStudyWeek(week);
+  await expect(details.locator('.timer-day-subjects')).toBeVisible();
   await expect(week).toHaveText(before);
 });
 
