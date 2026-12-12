@@ -7,6 +7,13 @@ async function openReportDetails(page, id = 'consultingReportSummaryEditor') {
     await expect(details).toHaveAttribute('open', '');
 }
 
+async function fillReportConclusion(page, value) {
+    await openReportDetails(page);
+    const conclusion = page.locator('#consultingReportSummaryForm').getByLabel('상담 결론', { exact: true });
+    await expect(conclusion).toBeVisible();
+    await conclusion.fill(value);
+}
+
 async function prepare(page, options = {}) {
     const source = async path => { const response = await page.request.get('/' + path); expect(response.ok(), path).toBe(true); return response.text(); };
     await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' }));
@@ -258,8 +265,7 @@ test('자료 로딩 중 편집을 잠그고 입력은 자동 저장하지 않으
     await expect(page.locator('#consultingReportSaveSummary')).toBeDisabled();
     await page.evaluate(() => window.__reportSource.resolveGet());
     await expect(page.getByLabel('상담 결론', { exact: true })).toBeEnabled();
-    await openReportDetails(page);
-    await page.clock.install(); await page.getByLabel('상담 결론', { exact: true }).fill('수도권 통학을 우선합니다.'); await page.clock.fastForward(10000);
+    await page.clock.install(); await fillReportConclusion(page, '수도권 통학을 우선합니다.'); await page.clock.fastForward(10000);
     expect(await page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_save_report_consultation_summary'))).toHaveLength(0);
     await expect(page.locator('#consultingReportFreezeSource')).toBeDisabled();
     await page.locator('#consultingReportSaveSummary').click();
@@ -304,8 +310,7 @@ test('조사서 원답변을 보존하고 적용값·근거를 명시한 뒤 기
 
 test('저장 충돌과 저장 후 조회 실패는 입력을 보존하고 자동 재전송하지 않는다', async ({ page }) => {
     await prepare(page);
-    await openReportDetails(page);
-    await page.getByLabel('상담 결론', { exact: true }).fill('충돌해도 보존할 정리');
+    await fillReportConclusion(page, '충돌해도 보존할 정리');
     await page.evaluate(() => { window.__reportSource.failSave = true; });
     await page.locator('#consultingReportSaveSummary').click();
     await expect(page.locator('#consultingReportSourceStatus')).toContainText('입력은 보존');
@@ -320,15 +325,14 @@ test('저장 충돌과 저장 후 조회 실패는 입력을 보존하고 자동
 
 test('원자료 변경과 과거 상담 버전을 표시하고 저장하지 않은 입력은 확인 없이 버리지 않는다', async ({ page }) => {
     await prepare(page);
-    await openReportDetails(page);
-    await page.getByLabel('상담 결론', { exact: true }).fill('새 상담 결론'); await page.locator('#consultingReportSaveSummary').click();
+    await fillReportConclusion(page, '새 상담 결론'); await page.locator('#consultingReportSaveSummary').click();
     await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 2');
     await openReportDetails(page, 'consultingReportSourceDetails');
     await page.locator('#consultingReportSummaryVersion').selectOption('1');
     await expect(page.getByLabel('상담 결론', { exact: true })).toHaveValue('통학을 유지하며 한 군의 안정 지원을 확보합니다.');
     await expect(page.locator('#consultingReportSaveSummary')).toBeDisabled();
     await page.locator('#consultingReportSummaryVersion').selectOption('');
-    await page.getByLabel('상담 결론', { exact: true }).fill('아직 저장하지 않은 결론');
+    await fillReportConclusion(page, '아직 저장하지 않은 결론');
     page.once('dialog', dialog => dialog.dismiss()); await page.getByRole('button', { name: '작성 자료 새로고침' }).click();
     await expect(page.getByLabel('상담 결론', { exact: true })).toHaveValue('아직 저장하지 않은 결론');
     await page.evaluate(() => { const s = window.__reportSource.ws; s.sourceStatus = { status: 'stale', reasons: ['조사서', '입시자료·예측 모델'] }; s.differences = [{ field: ['preferences', 'additionalPreference'], before: '이전 답변', after: '<svg onload=alert(1)>' }]; });
@@ -354,8 +358,8 @@ test('외부 상담의 실제 완료 시각을 한국시간으로 변환하고 �
 });
 
 test('세션 종료 이후 도착한 저장 응답은 학생 정보나 정리 입력을 복원하지 않는다', async ({ page }) => {
-    await prepare(page); await openReportDetails(page);
-    await page.getByLabel('상담 결론', { exact: true }).fill('나중에 돌아오면 안 되는 내용');
+    await prepare(page);
+    await fillReportConclusion(page, '나중에 돌아오면 안 되는 내용');
     await page.evaluate(() => { window.__reportSource.deferSave = true; }); await page.locator('#consultingReportSaveSummary').click();
     await expect(page.locator('#consultingReportSaveSummary')).toBeDisabled();
     await page.evaluate(() => { window.dispatchEvent(new Event('studycrack:session-ended')); window.__reportSource.resolveSave(); });
@@ -364,8 +368,8 @@ test('세션 종료 이후 도착한 저장 응답은 학생 정보나 정리 �
 });
 
 test('긴 상담 내용과 입력 폼은 모바일·데스크톱에서 넘치지 않고 주요 버튼에 접근한다', async ({ page }, testInfo) => {
-    await prepare(page); await openReportDetails(page);
-    await page.getByLabel('상담 결론', { exact: true }).fill('지원 방향과 통학 조건을 함께 확인합니다. '.repeat(60));
+    await prepare(page);
+    await fillReportConclusion(page, '지원 방향과 통학 조건을 함께 확인합니다. '.repeat(60));
     for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         expect(await page.locator('#consultingWorkspaceReport').evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
@@ -442,8 +446,8 @@ test('계산 중 입력·재실행을 잠그고 세션 종료 뒤 늦게 도착�
 test('읽기 전용·오래된 기준·저장 전 수정은 계산을 막고 실패는 자동 재전송하지 않는다', async ({ page }) => {
     await prepare(page, { facts: true, readOnly: true }); await expect(page.locator('#consultingReportCalculateFacts')).toBeDisabled();
     await prepare(page, { facts: true, withFactsResult: true, staleFacts: true }); await expect(page.locator('#consultingReportFactsStatus')).toContainText('이전 기준'); await expect(page.locator('#consultingReportCalculateFacts')).toBeDisabled();
-    await prepare(page, { facts: true }); await openReportDetails(page);
-    await page.getByLabel('상담 결론', { exact: true }).fill('저장 전 변경'); await expect(page.locator('#consultingReportCalculateFacts')).toBeDisabled();
+    await prepare(page, { facts: true });
+    await fillReportConclusion(page, '저장 전 변경'); await expect(page.locator('#consultingReportCalculateFacts')).toBeDisabled();
     await page.evaluate(() => { window.__reportSource.failFacts = true; }); await page.locator('#consultingReportSaveSummary').click();
     await expect(page.locator('#consultingReportCalculateFacts')).toBeEnabled(); await page.locator('#consultingReportCalculateFacts').click();
     await expect(page.locator('#consultingReportFactsStatus')).toContainText('원자료가 변경');
@@ -503,8 +507,7 @@ test('완성 본문은 여섯 페이지와 계산 후보·근거를 표시하고
 });
 test('저장하지 않은 상담 변경은 새 생성을 잠그며 본문 상태 조회로 입력을 덮어쓰지 않는다', async ({ page }) => {
     await prepare(page, { facts: true, withContent: true });
-    await openReportDetails(page);
-    await page.getByLabel('상담 결론', { exact: true }).fill('아직 저장하지 않은 상담 결론');
+    await fillReportConclusion(page, '아직 저장하지 않은 상담 결론');
     await expect(page.locator('#consultingReportGenerateContent')).toBeDisabled();
     await page.getByRole('button', { name: '생성 상태 확인', exact: true }).click();
     await expect(page.getByLabel('상담 결론', { exact: true })).toHaveValue('아직 저장하지 않은 상담 결론');
@@ -631,8 +634,8 @@ test('승인 철회는 사유와 최종 확인을 요구하고 모든 역할의 
 });
 test('원자료나 미전송 수정 요청을 편집하는 동안 승인할 수 없고 미해결 요청도 표시한다', async ({ page }) => {
     await prepare(page, { facts: true, withContent: true, contentStatus: 'completed', withRevisions: true, withApprovals: true });
-    await page.locator('#consultingReportApprovalConfirmed').check(); await openReportDetails(page);
-    await page.getByLabel('상담 결론', { exact: true }).fill('아직 저장하지 않은 내용'); await expect(page.locator('#consultingReportApproveContent')).toBeDisabled();
+    await page.locator('#consultingReportApprovalConfirmed').check();
+    await fillReportConclusion(page, '아직 저장하지 않은 내용'); await expect(page.locator('#consultingReportApproveContent')).toBeDisabled();
     await prepare(page, { facts: true, withContent: true, contentStatus: 'completed', withRevisions: true, withApprovals: true, approvedRoles: ['CTO'] });
     await page.locator('#consultingReportRevisionComposer').evaluate(e => { e.open = true; }); await page.getByLabel('발견한 문제', { exact: true }).fill('상담 내용 반영 오류'); await expect(page.locator('#consultingReportApproveContent')).toBeDisabled();
     await page.getByLabel('원하는 수정 방향', { exact: true }).fill('조사서와 상담 결론에 맞춰 설명해주세요.'); await page.getByLabel('상담 정리 · 상담 결론', { exact: true }).check(); await page.locator('#consultingReportRevisionSubmit').click();
@@ -744,7 +747,9 @@ test('PDF 승인 철회는 새 승인 세대를 만들며 파일 교체·저장 
     await page.locator('#consultingReportPdfWithdrawReason').fill('최종 PDF의 주의 문구를 다시 확인합니다.'); page.once('dialog', dialog => dialog.accept()); await page.locator('#consultingReportPdfWithdraw').click();
     await expect(page.locator('#consultingReportPdfApprovalMeta')).toContainText('0/3 승인'); await expect(page.locator('#consultingReportPdfPublish')).toBeDisabled(); await expect(page.locator('#consultingReportPdfConfirmed')).toBeDisabled();
     await page.evaluate(() => { const s = window.__reportSource; s.pdfApprovedRoles = ['CEO', 'CTO', 'CMO']; s.syncPdfApproval(); }); await page.locator('#consultingReportPdfRefresh').click();
-    await page.locator('#consultingReportSummaryForm [name="conclusion"]').fill('새 상담 내용은 저장한 뒤 재검수합니다.'); await expect(page.locator('#consultingReportPdfPublish')).toBeDisabled();
+    await expect(page.locator('#consultingReportPdfPublish')).toBeEnabled();
+    await fillReportConclusion(page, '새 상담 내용은 저장한 뒤 재검수합니다.');
+    await expect(page.locator('#consultingReportPdfPublish')).toBeDisabled();
 });
 test('PDF 전송 실패와 로그아웃 뒤 늦은 응답은 자동 재전송이나 학생 상세 복원으로 이어지지 않는다', async ({ page }) => {
     await page.clock.install();
