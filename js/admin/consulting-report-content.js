@@ -77,6 +77,9 @@ async function changeConsultingReportReviewLock(action = consultingReportReviewS
         state.expiresAt = Date.parse(result.lock?.expiresAt) || 0;
         if (consultingReportContent) consultingReportContent.reviewLock = result.lock;
         clearTimeout(state.timer);
+        if (!quiet && action === 'start' && !state.owned) {
+            reportContentMessage('다른 관리자나 다른 탭에서 검수 중입니다. 검수 종료 후 다시 시도해주세요.', 'error');
+        }
         if (state.owned) state.timer = setTimeout(() => {
             if (state === consultingReportReview) { state.owned = false; renderConsultingReportReviewControls(consultingReportContent); updateConsultingReportSourceButtons(); refreshConsultingReportPageItems(); }
         }, Math.max(0, state.expiresAt - Date.now()));
@@ -201,11 +204,12 @@ async function queueConsultingReportContent() {
     const current = consultingReportContent, source = consultingReportSource;
     const review = current?.reviewWorkflow === true;
     if ((typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || consultingReportPortfolioBusy || consultingReportContentBusy || consultingReportSourceBusy || consultingReportSourceDirty || consultingReportFactsBusy || !(review ? current.canGenerateReview : current?.canGenerate) || !source) return;
-    const generation = consultingReportContentGeneration; consultingReportContentBusy = true; updateConsultingReportSourceButtons(); reportContentNode('consultingReportContentPanel').setAttribute('aria-busy', 'true'); reportContentMessage('본문 생성을 요청하고 있습니다.');
+    const generation = consultingReportContentGeneration; consultingReportContentBusy = true; updateConsultingReportSourceButtons(); reportContentNode('consultingReportContentPanel').setAttribute('aria-busy', 'true');
     try {
         const planC = review ? [...reportContentNode('consultingReportReviewPlanCChoices').querySelectorAll('input:checked')].map(input => input.value) : [];
         if (review && !consultingReportReviewSession() && !await changeConsultingReportReviewLock('start')) return;
         if (generation !== consultingReportContentGeneration || consultingReportSource?.caseId !== source.caseId) return;
+        reportContentMessage('본문 생성을 요청하고 있습니다.');
         await requestConsultingAdmin('admin_queue_report_content', { caseId: source.caseId, expectedCaseRevision: source.caseRevision, sourceDigest: current.sourceDigest, factsDigest: current.factsDigest, retry: ['failed', 'stale'].includes(current.status), ...(review ? { planC, reviewSession: consultingReportReviewSession() } : {}) });
         if (generation !== consultingReportContentGeneration) return;
         if (review) selectConsultingReportStage('review', true);
