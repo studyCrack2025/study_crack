@@ -478,9 +478,11 @@ async function showConsultingStudentTab(requested) {
         report: canWork && data.permissions?.report === true, final: canWork && data.permissions?.finalCall === true, service: canWork };
     const submitted = Boolean(data.case?.workflowState && !['ONBOARDING', 'SURVEY_DRAFT'].includes(data.case.workflowState));
     const tab = requested ? (allowed[requested] === true ? requested : 'overview') : (submitted && allowed.materials ? 'materials' : 'overview');
+    for (const id of ['consultingStudentProgress', 'consultingStudentNextAction']) document.getElementById(id).hidden = tab === 'report';
     document.getElementById('consultingMaterialAccess').hidden = !canWork || allowed.materials;
     document.querySelectorAll('[data-student-tab]').forEach(button => { button.disabled = !allowed[button.dataset.studentTab]; button.setAttribute('aria-current', button.dataset.studentTab === tab ? 'page' : 'false'); });
     document.querySelectorAll('[data-workspace-pane]').forEach(pane => { pane.hidden = pane.dataset.workspacePane !== tab; });
+    if (tab !== 'report' && typeof closeConsultingReportScoreReview === 'function') closeConsultingReportScoreReview();
     if (tab === 'written') {
         if (data.case.hasWrittenSession || data.case.hasWrittenHistory || ['AVAILABILITY_REQUIRED', 'SCHEDULING', 'WRITTEN_SESSION_BOOKED', 'WRITTEN_SESSION_COMPLETED'].includes(data.case.workflowState)) {
             await loadConsultingScheduleCandidates();

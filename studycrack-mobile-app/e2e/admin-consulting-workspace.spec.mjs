@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openNativeDisclosure } from './support/disclosure.mjs';
 
 test('연결 확인이 필요한 신청도 접수번호와 사유를 보여주고 승인·내보내기를 제공하지 않는다', async ({ page }, testInfo) => {
     const state = await prepare(page);
@@ -736,11 +737,26 @@ test('단계별 최소 목록에서 학생 상세로 이동하고 선택한 보�
     await page.getByRole('button', { name: '신청·입금', exact: true }).click(); await page.reload();
     await expect(page.locator('#consultingApplicationDetail')).toBeVisible();
     state.students[1].case.workflowState = 'REPORT_REVIEW';
-    await page.getByRole('button', { name: '분석·보고서', exact: true }).click(); await page.reload();
-    await expect(page.locator('#consultingWorkspaceReport')).toBeVisible(); await expect(page.locator('#consultingStudentTitle')).toContainText('둘째 합성 학생');
+    const reportTab = page.getByRole('button', { name: '분석·보고서', exact: true });
+    await reportTab.click();
+    await expect(reportTab).toHaveAttribute('aria-current', 'page');
+    await page.reload();
+    const reportPane = page.locator('#consultingWorkspaceReport');
+    await expect(reportPane).toBeVisible();
+    await expect(reportTab).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#consultingStudentTitle')).toContainText('둘째 합성 학생');
+    const legacy = reportPane.locator('#consultingReportLegacyTools');
+    await expect(legacy).toHaveJSProperty('open', false);
+    await openNativeDisclosure(legacy);
+    const openLegacy = legacy.getByRole('button', { name: '기존 분석·보고서 작업 화면 열기', exact: true });
+    await expect(openLegacy).toBeVisible();
     await page.route('**/2027-jungsi-consulting/report?*', route => route.fulfill({ body: '<html><body>합성 작업 화면</body></html>' }));
-    await page.getByRole('button', { name: '분석·보고서 작업 화면 열기' }).click(); await expect(page).toHaveURL(new RegExp(`/report\\?caseId=${caseId}`));
-    await page.goBack(); await expect(page.locator('#consultingWorkspaceReport')).toBeVisible(); await expect(page.locator('#consultingStudentTitle')).toContainText('둘째 합성 학생');
+    await openLegacy.click();
+    await expect(page).toHaveURL(new RegExp(`/report\\?caseId=${caseId}$`));
+    await page.goBack();
+    await expect(reportPane).toBeVisible();
+    await expect(reportTab).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#consultingStudentTitle')).toContainText('둘째 합성 학생');
 });
 test('학생 상세의 뒤로·앞으로 이동과 직접 URL 진입은 단계·학생을 유지한다', async ({ page }) => {
     await prepare(page, '#consulting?phase=report'); await expect(page.locator('#consultingDirectoryBody')).toContainText('둘*생'); await openStudent(page);
