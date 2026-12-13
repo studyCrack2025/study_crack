@@ -90,6 +90,10 @@ function currentReportStep(source) {
     if (facts?.status === 'running' || typeof consultingReportFactsBusy !== 'undefined' && consultingReportFactsBusy) {
         return { title: '지원 플랜 계산 중', text: '검수 성적과 지원 조건으로 가·나·다군 조합을 계산하고 있습니다.' };
     }
+    if (facts?.clearedUniversitySlots?.length && facts.canCalculate && !content?.record) {
+        return { title: '대학이 겹쳤던 자리를 확인해주세요', text: '같은 대학이 들어간 자리를 비웠습니다. 각 자리에서 후보를 고르거나 한 번에 다시 계산하세요.',
+            action: 'calculate', label: '빈 자리 다시 계산' };
+    }
     if (facts?.universityPolicyUpdateNeeded && facts.canCalculate && !content?.record) {
         return { title: '새 대학별 한도로 다시 계산해주세요', text: '같은 대학에 지원이 몰리지 않도록 가·나·다군 조합을 다시 확인합니다.', action: 'calculate', label: '이 자료로 지원 플랜 다시 계산' };
     }
@@ -187,7 +191,8 @@ function renderConsultingReportStages(source, content) {
             for (const slot of result[`plan${plan}`]?.slots || []) {
                 const fact = units.get(slot.factId);
                 const row = reportSourceElement('p');
-                row.append(reportSourceElement('strong', reportFactGroups[slot.group]), document.createTextNode(fact ? ` ${fact.universityName} · ${fact.admissionUnitName}` : ' 선택 대기'));
+                const pending = result[`plan${plan}`].missingGroupReasons?.[slot.group] === 'SAVED_UNIVERSITY_OVERLAP' ? ' 중복 조정 · 선택 대기' : ' 선택 대기';
+                row.append(reportSourceElement('strong', reportFactGroups[slot.group]), document.createTextNode(fact ? ` ${fact.universityName} · ${fact.admissionUnitName}` : pending));
                 group.append(row);
             }
             return group;
