@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { installApiMock, installAuthenticatedSession, expectNoHorizontalOverflow } from './support/mock-api.mjs';
+import { openStudyWeek } from './support/study-week.mjs';
 
 async function start(page, activity = '기록 분리 확인') {
   await page.locator('[data-action="openStudySubjectSheet"]').first().click();
@@ -151,9 +152,9 @@ test('집계 제공 불가는 실제 0과 구분하고 재조회 실패는 마�
   phase = 'ready';
   await card.getByRole('button', { name: '다시 확인' }).click();
   await expect(card.locator('.sc-study-headline b')).toHaveText('00:30:00');
-  await page.locator('.home-week-flow').getByRole('button', { name: /이번 주 공부 흐름/ }).click();
+  const details = await openStudyWeek(page.locator('.home-week-flow'));
   phase = 'unavailable';
-  await page.locator('.home-week-flow').getByRole('button', { name: '기록 새로고침' }).click();
+  await details.getByRole('button', { name: '기록 새로고침' }).click();
   await expect(card).toContainText('마지막 확인 기록');
   await expect(card.locator('.sc-study-headline b')).toHaveText('00:30:00');
   phase = 'error';
