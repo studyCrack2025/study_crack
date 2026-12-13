@@ -184,11 +184,14 @@ function renderConsultingReportPdf(view, append = false) {
     const labels = { content_approval_required: 'CEO·CTO·CMO가 같은 최신 본문을 모두 승인하면 PDF 제작이 시작됩니다.', not_queued: '본문 승인 상태를 먼저 확인해주세요.', awaiting_renderer: '기존에 승인한 본문입니다. 아래에서 PDF 제작을 한 번 요청해주세요.', pending: 'PDF 제작 대기 중입니다. 상태를 자동으로 확인하고 있습니다.', processing: '승인한 본문을 6페이지 PDF로 만들고 있습니다.', ready: '승인된 본문으로 6페이지 PDF를 만들었습니다. 아래에서 실제 파일을 확인해주세요.', failed: 'PDF 제작을 완료하지 못했습니다.', stale: '자료 또는 승인이 변경되어 이 제작 작업을 중지했습니다. 최신 본문을 다시 확인해주세요.', cancelled: '이전 본문의 제작이 취소됐습니다.' };
     const shared = consultingReportContent?.shared === true;
     const sharedLabels = { pending:'검수용 PDF 제작을 기다리고 있습니다.', processing:'검수용 PDF를 만들고 있습니다.', ready:'검수용 PDF가 준비됐습니다.', failed:'검수용 PDF 생성에 실패했습니다.', stale:'작성 기준이 바뀌어 작업을 중지했습니다.' };
+    const contentFailed = shared && !consultingReportContent.record && consultingReportContent.status === 'failed' && view.status === 'failed';
+    const errorCode = contentFailed ? consultingReportContent.job?.lastErrorCode : view.job?.lastErrorCode;
     let message = (shared && sharedLabels[view.status]) || labels[view.status] || 'PDF 제작 상태를 확인해주세요.';
     reportPdfNode('consultingReportPdfTitle').textContent = shared ? '공통 검수 PDF' : '승인 본문 · 6페이지 PDF';
     reportPdfNode('consultingReportPdfSummary').hidden = shared;
-    if (view.job?.lastErrorCode === 'PDF_LAYOUT_OVERFLOW') message += ` ${view.job.errorPages.join(', ')}페이지의 내용이 서식 범위를 넘었습니다. ${shared ? '해당 페이지의 본문을 다듬은 뒤 새 PDF를 생성해주세요.' : '본문 길이를 정리하고 세 명의 승인을 다시 받아주세요.'}`;
-    else if (view.job?.lastErrorCode) message += ` 확인 코드: ${view.job.lastErrorCode}`;
+    if (contentFailed) message = `본문 생성에 실패했습니다. ${reportContentErrors[errorCode] || '생성 상태를 확인해주세요.'}`;
+    if (errorCode === 'PDF_LAYOUT_OVERFLOW' && !contentFailed) message += ` ${view.job.errorPages.join(', ')}페이지의 내용이 서식 범위를 넘었습니다. ${shared ? '해당 페이지의 본문을 다듬은 뒤 새 PDF를 생성해주세요.' : '본문 길이를 정리하고 세 명의 승인을 다시 받아주세요.'}`;
+    else if (errorCode) message += ` 확인 코드 ${errorCode}`;
     reportPdfMessage(message, ['failed', 'stale'].includes(view.status) ? 'error' : view.status === 'ready' ? 'success' : '');
     const root = reportPdfNode('consultingReportPdfCurrent'); root.replaceChildren();
     if (view.current) root.append(reportPdfArtifactCard(view.current));
