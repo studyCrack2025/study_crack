@@ -635,6 +635,7 @@ async function openConsultingMaterial(caseId, held) {
             const verifiedScores = review?.verifiedInput && (data.correctionScoreDigest || !data.surveyReview?.scoreChanged) ? review.verifiedInput : null;
             renderConsultingVerifiedScores(verifiedScores || snapshot.scores, rawEntry, snapshot.formVersion === 4 && !data.correctionScoreDigest);
             document.getElementById('consultingMaterialReviewTitle').textContent = data.correctionScoreDigest ? '보고서 정정을 위한 성적 재검수' : '공식 성적 확인·정정';
+            document.getElementById('consultingMaterialScoreGuide').textContent = '성적표와 대조할 때만 펼쳐 입력하세요. 없는 점수는 조사서 승인에 필요하지 않습니다.';
             document.getElementById('consultingMaterialVerifyBtn').textContent = data.correctionScoreDigest ? '정정 성적 저장' : '공식 성적 확인·저장';
         }
         selectConsultingSurveySection(currentConsultingMaterial.surveySection || 'studentStatus');
@@ -690,7 +691,11 @@ async function openConsultingMaterialFile(caseId, fileId) {
         const opened = window.open(url, '_blank', 'noopener,noreferrer');
         if (opened) opened.opener = null;
     } catch (error) {
-        if (requestId === consultingMaterialRequest) setConsultingMaterialStatus(error.message || '파일을 열지 못했습니다.', 'error');
+        if (requestId === consultingMaterialRequest) {
+            const inline = document.getElementById('consultingMaterialAttachments').closest('#consultingReportScoreReviewHost');
+            if (inline) setConsultingReportScoreStatus(error.message || '파일을 열지 못했습니다.', 'error');
+            else setConsultingMaterialStatus(error.message || '파일을 열지 못했습니다.', 'error');
+        }
     }
 }
 
@@ -794,6 +799,7 @@ async function verifyConsultingMaterials() {
     if (!data?.canScoreReview || data.mutating || data.surveyVersion !== 'current') return;
     const scores = readConsultingVerifiedScores(), reason = document.getElementById('consultingMaterialReason').value.trim();
     const status = document.getElementById('consultingScoreReviewStatus');
+    const inline = Boolean(status.closest('#consultingReportScoreReviewHost'));
     const error = validateConsultingScoreReview(scores);
     if (error) { status.textContent = error; status.dataset.state = 'error'; return; }
     const differences = consultingScoreDifferences(scores);
@@ -809,6 +815,12 @@ async function verifyConsultingMaterials() {
         });
         if (requestId !== consultingMaterialRequest) return;
         closeConsultingMaterialDetail();
+        if (inline && !document.getElementById('consultingWorkspaceReport').hidden) {
+            closeConsultingReportScoreReview();
+            consultingWorkspaceLoadedTabs.delete('materials');
+            await loadConsultingReportSource(data.case.caseId, undefined, '공식 성적을 저장했습니다.', true);
+            return;
+        }
         if (await refreshConsultingWorkspaceStudent()) setConsultingMaterialStatus(result.unchanged ? '저장된 성적과 같습니다.' : '성적을 확인했습니다. 조사서 승인과 상담 일정은 그대로 유지됩니다.', 'success');
     } catch (error) {
         if (requestId !== consultingMaterialRequest) return;
