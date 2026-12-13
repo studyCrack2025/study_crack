@@ -364,7 +364,9 @@ function updateConsultingReportPortfolioButtons() {
     const next = reportFactsNode('consultingReportCandidateMore');
     next.disabled = !reportPortfolioWritable();
     const generate = reportFactsNode('consultingReportGenerateFromPortfolio');
-    generate.hidden = consultingReportContent?.canGenerate !== true;
+    const sharedReview = consultingReportContent?.reviewWorkflow === true;
+    generate.hidden = !(sharedReview ? consultingReportContent.canGenerateReview : consultingReportContent?.canGenerate);
+    generate.textContent = sharedReview ? '검수용 PDF 준비' : '이 포트폴리오로 보고서 생성';
     generate.disabled = consultingReportPortfolioBusy || reportFactsNode('consultingReportGenerateContent').disabled;
 }
 
@@ -603,7 +605,9 @@ async function editConsultingReportPortfolio(action, unitId, excludePrevious = f
 }
 
 async function generateConsultingReportFromPortfolio() {
-    if (reportFactsNode('consultingReportGenerateFromPortfolio').disabled || consultingReportContent?.canGenerate !== true) return;
+    const sharedReview = consultingReportContent?.reviewWorkflow === true;
+    if (reportFactsNode('consultingReportGenerateFromPortfolio').disabled || !(sharedReview ? consultingReportContent.canGenerateReview : consultingReportContent?.canGenerate)) return;
+    if (sharedReview) return selectConsultingReportStage(consultingReportContent.shared ? 'review' : 'preview',true);
     selectConsultingReportStage('preview', true);
     await queueConsultingReportContent();
 }

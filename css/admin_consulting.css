@@ -427,6 +427,13 @@
 #consultingReportApprovalHistory p { margin:8px 0 0; white-space:pre-wrap; }
 
 .consulting-report-pdf-panel { min-width:0; margin:24px 0 0; padding:clamp(14px,3vw,24px); border:1px solid var(--admin-border,#dce2eb); border-radius:14px; background:var(--admin-surface,#f8faff); }
+.consulting-report-page-nav { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin:12px 0; }
+.consulting-report-page-layout { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr)); align-items:start; gap:clamp(12px,2vw,24px); }
+#consultingReportPageFrame { width:100%; aspect-ratio:210/297; border:1px solid var(--admin-border,#dce2eb); border-radius:10px; background:var(--admin-card-bg,#fff); }
+.consulting-report-page-item { min-width:0; margin:0 0 10px; padding:12px; border:1px solid var(--admin-border,#dce2eb); border-radius:10px; background:var(--admin-card-bg,#fff); overflow-wrap:anywhere; }
+.consulting-report-page-item > p { margin:8px 0; white-space:pre-wrap; }
+#consultingReportReviewPlanCChoices { display:grid; gap:8px; }
+#consultingReportReviewPlanCChoices label { display:flex; gap:8px; align-items:baseline; }
 .consulting-report-pdf-file { min-width:0; padding:18px; margin:16px 0; border:1px solid var(--admin-border,#dce2eb); border-radius:12px; background:var(--admin-card-bg,#fff); }
 .consulting-report-pdf-file h5 { margin:0 0 12px; font-size:1rem; color:var(--admin-text,#1e293b); }
 .consulting-report-pdf-digest { margin:10px 0 18px; font-size:.75rem; color:var(--admin-muted,#516078); overflow-wrap:anywhere; }

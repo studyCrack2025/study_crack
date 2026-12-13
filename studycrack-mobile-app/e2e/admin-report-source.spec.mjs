@@ -116,6 +116,7 @@ async function prepare(page, options = {}) {
                     baseContentRevision: input.baseContentRevision || content.record.revision, baseContentDigest: input.baseContentDigest || content.record.contentDigest,
                     input: { target: input.target || 'planA', paragraphIndex: input.paragraphIndex ?? null, category: input.category || 'consultation_reflection', scope: input.scope || 'section', issue: input.issue || '상담 내용 반영이 부족합니다.', instruction: input.instruction || '상담 근거로 설명을 보완해주세요.', sourceRefs: input.sourceRefs || ['S001'] },
                     jobId: 'REPORT_CONTENT_' + n.toString(16).padStart(40, '0'), idempotencyKey: input.idempotencyKey, supersedes: input.supersedes || null };
+                if (options.sharedReview) { row.reviewFileId = input.artifactId; row.reviewLocation = { page: 4, label: 'A안 나군 카드' }; }
                 state.revisions.unshift(row); state.openCount++; return row;
             };
             if (options.revisionStatus) state.addRevision({}, options.revisionStatus);
@@ -148,7 +149,7 @@ async function prepare(page, options = {}) {
             if (options.pdfApproval) {
                 state.pdfApprovedRoles = options.pdfApprovedRoles || [];
                 state.pdfOwnRole = options.pdfOwnRole === undefined ? 'CMO' : options.pdfOwnRole;
-                state.pdfApprovalView = () => ({ target: { id: state.pdfApprovalTarget || 'sha256:' + '8'.repeat(64), artifactId: file.artifactId, pdfSha256: file.pdfSha256, contentRevision: 1 },
+                state.pdfApprovalView = () => ({ target: { id: state.pdfApprovalTarget || 'sha256:' + '8'.repeat(64), artifactId: file.artifactId, pdfSha256: file.pdfSha256, contentRevision: file.contentRevision },
                     status: state.pdfPublished ? 'published' : state.pdfBlocked ? 'blocked' : state.pdfApprovedRoles.length === 3 ? 'approved' : 'awaiting_approvals', count: state.pdfBlocked ? 0 : state.pdfApprovedRoles.length, ownRole: state.pdfOwnRole,
                     canApprove: !options.readOnly && Boolean(state.pdfOwnRole) && !state.pdfPublished && !state.pdfBlocked && !state.pdfApprovedRoles.includes(state.pdfOwnRole),
                     canWithdraw: !options.readOnly && !state.pdfPublished && state.pdfApprovedRoles.includes(state.pdfOwnRole), canPublish: !options.readOnly && Boolean(state.pdfOwnRole) && !state.pdfPublished && !state.pdfBlocked && state.pdfApprovedRoles.length === 3,
@@ -159,6 +160,13 @@ async function prepare(page, options = {}) {
             }
             if (options.pdfCorrection) { state.pdf.correction = { latest: { version: 1 }, active: null, canStart: true, changes: [] }; state.pdfPublished = true; state.syncPdfApproval(); }
             content.pdf = state.pdf;
+            if (options.sharedReview) {
+                Object.assign(content, { reviewWorkflow: true, shared: true, canGenerateReview: true, planC: [], reviewLock: null });
+                Object.assign(file, { templateVersion: 'jungsi-six-page-5.0.0', contentDigest: content.record.contentDigest });
+                for (const reportPage of content.record.content.pages) reportPage.candidates.forEach((fact, index) => { fact.reference = `F00${index + 1}`; });
+                const plan = content.record.content.pages[3];
+                plan.paragraphs = plan.candidates.map(fact => ({ text:'해당 전형의 기준선과 상담 조건을 연결한 카드입니다.', role:'rationale', sourceRefs:['S001'], factRefs:[fact.reference] }));
+            }
         }
         window.apiFetch = async (_url, request) => {
             const input = JSON.parse(request.body), state = window.__reportSource; state.calls.push(input);
@@ -188,6 +196,15 @@ async function prepare(page, options = {}) {
                 state.pdf.status = 'pending'; state.pdf.canQueue = false; data = { caseId, ...structuredClone(state.pdf) };
             } else if (input.type === 'admin_preview_report_pdf') {
                 data = { caseId, artifactId: input.data.artifactId, pdfSha256: state.pdfFile.pdfSha256, current: state.pdf.status === 'ready', expiresIn: 60, url: state.badPdfUrl || `https://synthetic.s3.ap-northeast-2.amazonaws.com/generated_reports/synthetic-student/DEV-${input.data.artifactId}.pdf?signed=1` };
+            } else if (input.type === 'admin_preview_report_pdf_page' && options.sharedReview) {
+                data = { caseId, artifactId: state.pdfFile.artifactId, pdfSha256: state.pdfFile.pdfSha256, page: input.data.page, pdf: btoa('%PDF-1.4\n% synthetic transport only\n%%EOF') };
+            } else if (input.type === 'admin_change_report_review_lock' && options.sharedReview) {
+                const owned = input.data.action === 'start';
+                state.ws.reportContent.reviewLock = owned ? { owner: '합성 관리자', expiresAt: new Date(Date.now() + 600000).toISOString() } : null;
+                data = { caseId, owned, lock: state.ws.reportContent.reviewLock };
+            } else if (input.type === 'admin_queue_report_revision_batch' && options.sharedReview) {
+                for (const row of state.revisions) if (input.data.requestKeys.includes(row.requestKey)) row.status = 'pending';
+                data = { jobId: 'REPORT_CONTENT_GROUPED', status: 'pending' };
             } else if (['admin_approve_report_pdf', 'admin_withdraw_report_pdf_approval', 'admin_publish_report_pdf'].includes(input.type)) {
                 if (state.deferPdfMutation) await new Promise(resolve => { state.resolvePdfMutation = resolve; });
                 if (state.failPdfMutation) throw new Error('승인 상태가 바뀌었습니다.');
@@ -238,12 +255,12 @@ async function prepare(page, options = {}) {
             } else if (input.type === 'admin_get_report_revision_workspace') {
                 if (state.deferRevisionList) await new Promise(resolve => { state.resolveRevisionList = resolve; });
                 if (state.failRevisionList) throw Object.assign(new Error('수정 요청을 조회하지 못했습니다.'), { status: 503 });
-                const items = input.data.cursor ? state.revisions.slice(1) : state.revisions.slice(0, 1);
+                const items = options.sharedReview ? state.revisions : input.data.cursor ? state.revisions.slice(1) : state.revisions.slice(0, 1);
                 data = { caseId, caseRevision: state.ws.caseRevision, currentContentRevision: state.ws.reportContent.record.revision, openCount: state.openCount, items: structuredClone(items), nextCursor: !input.data.cursor && state.revisions.length > 1 ? state.revisions[0].requestKey : null, hasPending: items.some(r => ['pending', 'processing'].includes(r.status)) };
             } else if (input.type === 'admin_request_report_revision') {
                 if (state.deferRevisionSubmit) await new Promise(resolve => { state.resolveRevisionSubmit = resolve; });
                 let row = state.revisions.find(r => r.idempotencyKey === input.data.idempotencyKey), unchanged = Boolean(row);
-                if (!row) { row = state.addRevision(input.data, ['score_or_cutoff', 'candidate_or_plan'].includes(input.data.category) ? 'requires_recalculation' : 'pending'); state.ws.caseRevision++; }
+                if (!row) { row = state.addRevision(input.data, options.sharedReview ? 'draft' : ['score_or_cutoff', 'candidate_or_plan'].includes(input.data.category) ? 'requires_recalculation' : 'pending'); state.ws.caseRevision++; }
                 if (options.withApprovals) { state.approvalBlocked = true; state.approvedRoles = []; state.approvalTarget = 'sha256:' + '2'.repeat(64); state.syncApprovals(); }
                 if (state.loseRevisionResponse) { state.loseRevisionResponse = false; throw Object.assign(new Error('응답을 확인하지 못했습니다. 같은 요청으로 다시 시도해주세요.'), { status: 503 }); }
                 data = { request: structuredClone(row), unchanged };
@@ -783,6 +800,97 @@ test('저장된 현재 PDF는 선택한 파일만 새 창으로 열고 다운로
     expect(calls.map(c => c.data.inline)).toEqual([true, false]); expect(calls[0].data.artifactId).toBe(calls[1].data.artifactId);
     expect(await page.evaluate(() => window.__pdfOpened.length)).toBe(2);
 });
+test('공통 PDF에서 나군 카드의 메모를 저장한 뒤 선택한 메모로만 재생성한다', async ({ page }) => {
+    await prepare(page, { facts:true,withFactsResult:true,withContent:true,contentStatus:'completed',withRevisions:true,withPdf:true,pdfStatus:'ready',pdfApproval:true,sharedReview:true });
+    const review = page.getByRole('region', { name:'보고서 페이지 검수' });
+    const frame = review.locator('iframe');
+    await expect(frame).toHaveAttribute('title', '1페이지 · 전략 요약');
+    await review.getByRole('combobox', { name:'페이지' }).selectOption('4');
+    await expect(frame).toHaveAttribute('title', '4페이지 · A안·B안 지원 조합');
+    const edit=review.getByRole('button', { name:/^A안 나군 .*수정 요청$/ });
+    await expect(edit).toBeDisabled();
+    await page.getByRole('button', { name:'검수 시작', exact:true }).click();
+    await expect(edit).toBeEnabled();
+    await edit.click();
+    const composer=review.locator('#consultingReportRevisionComposer');
+    await expect(composer).toHaveAttribute('open','');
+    await expect(composer.getByLabel('대상 문단')).toHaveValue('1');
+    await composer.getByLabel('발견한 문제').fill('나군 후보를 선택한 근거가 읽기 어렵습니다.');
+    await composer.getByLabel('원하는 수정 방향').fill('확정된 전공 조건과 나군의 역할을 한 문장으로 표현해주세요.');
+    await composer.getByRole('button',{name:'수정 메모 저장'}).click();
+    await expect(review.getByRole('list', { name:'보고서 수정 요청 이력' })).toContainText('4페이지 · A안 나군 카드 · 저장한 메모');
+    const generate=review.getByRole('button',{name:'선택한 메모로 PDF 재생성'});
+    await expect(generate).toBeEnabled();
+    await generate.click();
+    const calls=await page.evaluate(()=>window.__reportSource.calls);
+    expect(calls.filter(c=>c.type==='admin_preview_report_pdf_page').map(c=>c.data.page)).toEqual([1,4]);
+    expect(calls.find(c=>c.type==='admin_request_report_revision').data).toMatchObject({target:'planA',paragraphIndex:1,category:'wording',scope:'section'});
+    expect(calls.filter(c=>c.type==='admin_queue_report_revision_batch')).toHaveLength(1);
+    expect(calls.some(c=>c.type==='admin_publish_report_pdf')).toBe(false);
+});
+
+test('다른 관리자가 새 PDF를 만드는 동안 기존 판을 읽고 완료되면 새 본문과 잠금 상태를 함께 확인한다', async ({ page }) => {
+    await page.clock.install();
+    await prepare(page, { facts:true, withFactsResult:true, withContent:true, contentStatus:'completed', withRevisions:true, withPdf:true, pdfStatus:'ready', pdfApproval:true, pdfApprovedRoles:['CEO'], sharedReview:true });
+    const review = page.getByRole('region', { name:'보고서 페이지 검수' });
+    const frame = review.locator('iframe');
+    const status = review.getByRole('status').first();
+    await expect(frame).toHaveAttribute('title', '1페이지 · 전략 요약');
+    const firstFile = await frame.getAttribute('src');
+    await expect(status).toContainText('현재 검수판 · 본문 1');
+
+    await page.evaluate(() => {
+        const state = window.__reportSource;
+        state.ws.reportContent.reviewLock = { owner:'다른 합성 관리자', expiresAt:new Date(Date.now() + 600000).toISOString() };
+        state.pdf.lastArtifact = { ...state.pdfFile, current:false };
+        state.pdf.current = null;
+        state.pdf.status = state.pdf.job.status = 'processing';
+        state.pdf.approval = { ...state.pdf.approval, status:'blocked', target:null, canApprove:false, count:0 };
+    });
+    await page.clock.runFor(21000);
+    await expect(frame).toHaveAttribute('src', firstFile);
+    await expect(status).toContainText('이전 생성본 · 본문 1');
+    await expect(page.locator('#consultingReportReviewHolder')).toContainText('다른 합성 관리자님이 검수 중');
+
+    await page.evaluate(() => {
+        const state = window.__reportSource, record = state.ws.reportContent.record;
+        record.revision = 2;
+        record.contentDigest = 'sha256:' + 'd'.repeat(64);
+        record.content.pages[3].paragraphs[1].text = '새 판에 반영한 나군 지원 근거입니다.';
+        Object.assign(state.pdfFile, { contentRevision:2, contentDigest:record.contentDigest, artifactId:'ARTIFACT_123e4567-e89b-12d3-a456-426614174002', pdfSha256:'sha256:' + 'b'.repeat(64) });
+        state.pdf.current = state.pdfFile;
+        state.pdf.status = state.pdf.job.status = 'ready';
+        state.pdfApprovedRoles = [];
+        state.pdfApprovalTarget = 'sha256:' + '9'.repeat(64);
+        state.syncPdfApproval();
+    });
+    await page.clock.runFor(11000);
+    await expect(status).toContainText('현재 검수판 · 본문 2');
+    await expect(frame).not.toHaveAttribute('src', firstFile);
+    await review.getByRole('combobox', { name:'페이지' }).selectOption('4');
+    await expect(review.getByText('새 판에 반영한 나군 지원 근거입니다.')).toBeVisible();
+    await expect(review.getByRole('button', { name:/^A안 나군 .*수정 요청$/ })).toBeDisabled();
+    await expect(page.locator('#consultingReportPdfApprovalMeta')).toContainText('0/3 승인');
+
+    const getContentCallCount = () => page.evaluate(() => window.__reportSource.calls.filter(call => call.type === 'admin_get_report_content').length);
+    const beforeFailure = await getContentCallCount();
+    await page.evaluate(() => { window.__reportSource.failContentGet = true; });
+    await page.clock.fastForward(21000);
+    await expect(page.locator('#consultingReportContentStatus')).toContainText('확인할 수 없습니다');
+    expect(await getContentCallCount()).toBe(beforeFailure + 1);
+
+    await page.clock.fastForward(60000);
+    expect(await getContentCallCount()).toBe(beforeFailure + 1);
+
+    await page.evaluate(() => { window.__reportSource.failContentGet = false; });
+    await page.getByRole('button', { name: 'PDF 상태 확인', exact: true }).click();
+    await expect(page.locator('#consultingReportContentStatus')).toContainText('본문 2');
+    expect(await getContentCallCount()).toBe(beforeFailure + 2);
+
+    await page.clock.fastForward(21000);
+    await expect.poll(getContentCallCount).toBe(beforeFailure + 3);
+});
+
 test('페이지 넘침은 해당 페이지와 수정 방향을 안내하고 무한 제작을 막는다', async ({ page }) => {
     await prepare(page, { ...pdfOptions, pdfStatus: 'failed' });
     await expect(page.locator('#consultingReportPdfStatus')).toContainText('4페이지'); await expect(page.locator('#consultingReportPdfStatus')).toContainText('승인을 다시');
