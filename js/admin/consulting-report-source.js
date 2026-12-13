@@ -98,13 +98,14 @@ function currentReportStep(source) {
         return { title: '새 대학별 한도로 다시 계산해주세요', text: '같은 대학에 지원이 몰리지 않도록 가·나·다군 조합을 다시 확인합니다.', action: 'calculate', label: '이 자료로 지원 플랜 다시 계산' };
     }
     if (source.sourceStatus.status === 'current' && facts?.status === 'current') {
+        if (content?.shared) return { title: '검수용 보고서 상태', text: 'PDF를 열어 페이지별로 확인하고 수정 요청과 역할별 승인을 남깁니다.', action: 'review', label: 'PDF 검수 보기' };
         if (consultingReportStage === 'preview' && content?.status === 'completed') {
             return { title: '보고서 초안이 준비됐어요', text: '아래에서 초안을 확인한 뒤 관리자 검수로 이동하세요.', action: 'review', label: '관리자 검수 보기' };
         }
         if (content?.record || ['pending', 'processing', 'failed'].includes(content?.status)) {
             return { title: '보고서 본문 상태를 확인해주세요', text: '보고서 본문과 검수 진행 상태를 볼 수 있습니다.', action: 'content', label: '보고서 본문 보기' };
         }
-        if (content?.canGenerate) return { title: '보고서를 생성할 수 있어요',
+        if (content?.canGenerate || content?.canGenerateReview) return { title: '보고서를 생성할 수 있어요',
             text: '플랜 A·B를 검토한 뒤 검수용 보고서를 생성하세요.', action: 'generate', label: '보고서 생성' };
         return { title: '지원 플랜을 확인해주세요', text: '가·나·다군 조합과 수치 검수 항목을 확인해주세요.', action: 'plans', label: '계산 결과 보기' };
     }
@@ -152,7 +153,7 @@ function renderConsultingReportStages(source, content) {
     const currentFacts = facts?.status === 'current';
     const reportReady = content?.status === 'completed';
     if (!consultingReportStage) consultingReportStage = !strategyReady ? 'strategy' : !scoresReady ? 'scores'
-        : reportReady ? 'preview' : 'portfolio';
+        : content?.shared ? 'review' : reportReady ? 'preview' : 'portfolio';
     const stages = {
         strategy: strategyReady ? '확인 완료' : '확인 필요',
         scores: scoresReady ? '검수 완료' : '검수 필요',
@@ -171,16 +172,23 @@ function renderConsultingReportStages(source, content) {
     }
     for (const button of nav.children) {
         const stage = button.dataset.stage;
+        button.hidden = content?.shared && stage === 'preview';
         button.lastElementChild.textContent = stages[stage];
         button.setAttribute('aria-current', stage === consultingReportStage ? 'step' : 'false');
         button.disabled = stage === 'preview' ? !facts?.record && !content?.record && !content?.job && !content?.canGenerate
-            : stage === 'review' && !content?.record && !pdf?.current;
+            : stage === 'review' && !content?.shared && !content?.record && !pdf?.current;
     }
     const reviewing = consultingReportStage === 'review';
     consultingReportNode('consultingReportContentPanel').dataset.review = String(reviewing);
     for (const pane of consultingReportNode('consultingReportSourceBody').querySelectorAll('[data-report-stage]')) {
         pane.hidden = pane.dataset.reportStage !== consultingReportStage && !(reviewing && pane.dataset.reportStage === 'preview');
     }
+    if (reviewing && content?.shared && consultingReportPages.artifact && !consultingReportPages.urls.has(consultingReportPages.page)
+        && !consultingReportPages.attempted) {
+        consultingReportPages.attempted = true;
+        void selectConsultingReportPdfPage(consultingReportPages.page);
+    }
+    if (reviewing && content?.shared) scheduleConsultingReportContentPoll();
     const summary = consultingReportNode('consultingReportPortfolioSummary');
     const result = facts?.record?.result;
     if (result) {
@@ -199,7 +207,7 @@ function renderConsultingReportStages(source, content) {
         }));
         if (!currentFacts) summary.prepend(reportSourceElement('p', '이전 계산 결과', 'consulting-caption'));
     } else summary.replaceChildren(reportSourceElement('p', stages.portfolio, 'consulting-caption'));
-    consultingReportNode('consultingReportReviewProgress').textContent = `본문 ${approval?.count || 0}/3 · PDF ${pdf?.approval?.count || 0}/3`;
+    consultingReportNode('consultingReportReviewProgress').textContent = content?.shared ? `PDF ${pdf?.approval?.count || 0}/3 승인` : `본문 ${approval?.count || 0}/3 · PDF ${pdf?.approval?.count || 0}/3`;
 }
 
 function selectConsultingReportStage(stage, focus = false) {
