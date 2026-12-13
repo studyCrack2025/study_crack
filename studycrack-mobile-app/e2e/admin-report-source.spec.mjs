@@ -199,8 +199,8 @@ async function prepare(page, options = {}) {
             } else if (input.type === 'admin_preview_report_pdf_page' && options.sharedReview) {
                 data = { caseId, artifactId: state.pdfFile.artifactId, pdfSha256: state.pdfFile.pdfSha256, page: input.data.page, pdf: btoa('%PDF-1.4\n% synthetic transport only\n%%EOF') };
             } else if (input.type === 'admin_change_report_review_lock' && options.sharedReview) {
-                const owned = input.data.action === 'start';
-                state.ws.reportContent.reviewLock = owned ? { owner: '합성 관리자', expiresAt: new Date(Date.now() + 600000).toISOString() } : null;
+                const owned = input.data.action === 'start' && !state.reviewLockedElsewhere;
+                if (!state.reviewLockedElsewhere) state.ws.reportContent.reviewLock = owned ? { owner: '합성 관리자', expiresAt: new Date(Date.now() + 600000).toISOString() } : null;
                 data = { caseId, owned, lock: state.ws.reportContent.reviewLock };
             } else if (input.type === 'admin_queue_report_revision_batch' && options.sharedReview) {
                 for (const row of state.revisions) if (input.data.requestKeys.includes(row.requestKey)) row.status = 'pending';
@@ -235,6 +235,7 @@ async function prepare(page, options = {}) {
             } else if (input.type === 'admin_queue_report_content') {
                 if (state.deferContent) await new Promise(resolve => { state.resolveContent = resolve; });
                 state.ws.caseRevision++; Object.assign(state.ws.reportContent, { canGenerate: false, status: 'pending', job: { jobId: 'REPORT_CONTENT_SYNTHETIC', status: 'pending', attempts: 0 } });
+                if (options.sharedReview) { state.ws.reportContent.canGenerateReview = false; state.pdf.status = 'pending'; }
                 data = { jobId: 'REPORT_CONTENT_SYNTHETIC', status: 'pending', unchanged: false };
             } else if (input.type === 'admin_get_report_content') {
                 if (state.failContentGet) throw Object.assign(new Error('생성 상태를 확인할 수 없습니다.'), { status: 503 });
@@ -829,6 +830,38 @@ test('공통 PDF에서 나군 카드의 메모를 저장한 뒤 선택한 메모
     expect(calls.some(c=>c.type==='admin_publish_report_pdf')).toBe(false);
 });
 
+test('검수용 본문 실패 원인을 표시하고 다른 탭의 검수가 끝난 뒤 다시 생성한다', async ({ page }) => {
+    await prepare(page, { facts:true, withFactsResult:true, withContent:true, contentStatus:'completed', withPdf:true, pdfStatus:'failed', sharedReview:true });
+    const pdfStatus = page.locator('#consultingReportPdfStatus');
+    await expect(pdfStatus).toContainText('4페이지의 내용이 서식 범위를 넘었습니다.');
+
+    await page.evaluate(() => {
+        const state = window.__reportSource;
+        state.reviewLockedElsewhere = true;
+        Object.assign(state.ws.reportContent, { status:'failed', record:null, reviewLock:{ owner:'다른 합성 관리자', expiresAt:new Date(Date.now() + 600000).toISOString() },
+            job:{ jobId:'REPORT_CONTENT_SYNTHETIC', status:'failed', attempts:1, lastErrorCode:'AI_CONTENT_UNSUPPORTED_CLAIM' } });
+        state.pdf.job = null;
+    });
+    await page.getByRole('button', { name:'PDF 상태 확인', exact:true }).click();
+    await expect(pdfStatus).toContainText('본문 생성에 실패했습니다. 수치·표현 검사를 통과하지 못했습니다.');
+    await expect(pdfStatus).toContainText('AI_CONTENT_UNSUPPORTED_CLAIM');
+
+    const generate = page.getByRole('button', { name:'검수용 PDF 생성', exact:true });
+    const contentStatus = page.locator('#consultingReportContentStatus');
+    await generate.click();
+    await expect(contentStatus).toContainText('다른 관리자나 다른 탭에서 검수 중입니다.');
+    await expect(page.locator('#consultingReportContentPanel')).toHaveAttribute('aria-busy','false');
+    const requests = () => page.evaluate(() => window.__reportSource.calls.filter(call => call.type === 'admin_queue_report_content'));
+    expect(await requests()).toHaveLength(0);
+
+    await page.evaluate(() => { window.__reportSource.reviewLockedElsewhere = false; });
+    await generate.click();
+    await expect(contentStatus).toContainText('생성 대기 중입니다.');
+    const queued = await requests();
+    expect(queued).toHaveLength(1);
+    expect(queued[0].data).toMatchObject({ retry:true, reviewSession:expect.any(String) });
+});
+
 test('다른 관리자가 새 PDF를 만드는 동안 기존 판을 읽고 완료되면 새 본문과 잠금 상태를 함께 확인한다', async ({ page }) => {
     await page.clock.install();
     await prepare(page, { facts:true, withFactsResult:true, withContent:true, contentStatus:'completed', withRevisions:true, withPdf:true, pdfStatus:'ready', pdfApproval:true, pdfApprovedRoles:['CEO'], sharedReview:true });
@@ -871,6 +904,24 @@ test('다른 관리자가 새 PDF를 만드는 동안 기존 판을 읽고 완�
     await expect(review.getByText('새 판에 반영한 나군 지원 근거입니다.')).toBeVisible();
     await expect(review.getByRole('button', { name:/^A안 나군 .*수정 요청$/ })).toBeDisabled();
     await expect(page.locator('#consultingReportPdfApprovalMeta')).toContainText('0/3 승인');
+
+    const getContentCallCount = () => page.evaluate(() => window.__reportSource.calls.filter(call => call.type === 'admin_get_report_content').length);
+    const beforeFailure = await getContentCallCount();
+    await page.evaluate(() => { window.__reportSource.failContentGet = true; });
+    await page.clock.fastForward(21000);
+    await expect(page.locator('#consultingReportContentStatus')).toContainText('확인할 수 없습니다');
+    expect(await getContentCallCount()).toBe(beforeFailure + 1);
+
+    await page.clock.fastForward(60000);
+    expect(await getContentCallCount()).toBe(beforeFailure + 1);
+
+    await page.evaluate(() => { window.__reportSource.failContentGet = false; });
+    await page.getByRole('button', { name: 'PDF 상태 확인', exact: true }).click();
+    await expect(page.locator('#consultingReportContentStatus')).toContainText('본문 2');
+    expect(await getContentCallCount()).toBe(beforeFailure + 2);
+
+    await page.clock.fastForward(21000);
+    await expect.poll(getContentCallCount).toBe(beforeFailure + 3);
 });
 
 test('페이지 넘침은 해당 페이지와 수정 방향을 안내하고 무한 제작을 막는다', async ({ page }) => {
