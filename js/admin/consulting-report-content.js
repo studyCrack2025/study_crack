@@ -3,12 +3,14 @@ let consultingReportContentBusy = false;
 let consultingReportContentGeneration = 0;
 let consultingReportContentPoll = null;
 let consultingReportContentPolls = 0;
+let consultingReportContentPollingPaused = false;
 let consultingReportReview = { caseId: null, session: null, owned: false, expiresAt: 0, renewing: false, lastTouch: 0 };
 const reportContentNode = id => document.getElementById(id);
 const reportContentMessage = (text, state = '') => consultingWorkspaceStatus('consultingReportContentStatus', text, state);
 const reportContentErrors = { AI_DISABLED: 'AI 생성이 중지돼 있습니다. 운영 설정을 확인해주세요.', AI_SECRET_UNAVAILABLE: 'AI 연결 설정을 확인하지 못했습니다.', AI_SECRET_INVALID: 'AI 연결 설정을 확인해주세요.', AI_PROVIDER_HTTP_401: 'AI 인증 설정을 확인해주세요.', AI_PROVIDER_HTTP_429: 'AI 사용 한도 또는 요청량을 확인해주세요.', AI_PROVIDER_TIMEOUT: 'AI 응답 시간이 초과됐습니다.', AI_PROVIDER_INCOMPLETE: '본문 생성을 마치지 못했습니다.', AI_PROVIDER_REFUSAL: '제공된 자료로 본문을 생성하지 못했습니다.', AI_CONTENT_SOURCE_CHANGED: '작성 기준이나 담당 권한이 변경되었습니다.', AI_CONTENT_UNSUPPORTED_CLAIM: '수치·표현 검사를 통과하지 못했습니다.', AI_CONTENT_REFERENCE_INVALID: '본문 근거 연결을 확인해야 합니다.', AI_CONTENT_SOURCE_NOT_REFLECTED: '상담에서 확인한 조건이나 답변을 관련 문단에서 찾지 못했습니다.', AI_CONTENT_ANALYSIS_REQUIRED: '과목별 분석이나 플랜 비교 근거를 확인하지 못했습니다.', AI_CONTENT_PII_DETECTED: '상담 정리에 포함된 개인정보를 확인해주세요.' };
 function resetConsultingReportContent(preserveRevisions = false) {
     consultingReportContentGeneration++; clearTimeout(consultingReportContentPoll); consultingReportContentPoll = null; consultingReportContentPolls = 0;
+    consultingReportContentPollingPaused = false;
     consultingReportContent = null; consultingReportContentBusy = false;
     const reviewPanel = reportContentNode('consultingReportRevisionPanel');
     if (reviewPanel) reportContentNode('consultingReportRevisionHome')?.after(reviewPanel);
@@ -153,7 +155,7 @@ function scheduleConsultingReportContentPoll() {
     const running = ['pending', 'processing'].includes(workspace?.status)
         || workspace?.shared && ['pending', 'processing'].includes(workspace.pdf?.status);
     const reviewing = workspace?.shared && consultingReportStage === 'review';
-    if (!(running || reviewing) || consultingReportContentPoll !== null || consultingReportContentPolls >= 30
+    if (!(running || reviewing) || consultingReportContentPollingPaused || consultingReportContentPoll !== null || consultingReportContentPolls >= 30
         || document.hidden || !reportContentNode('consultingWorkspaceReport')?.getClientRects().length) return;
     const generation = consultingReportContentGeneration;
     consultingReportContentPoll = setTimeout(async () => {
@@ -183,8 +185,16 @@ async function refreshConsultingReportContent(automatic = false) {
         if (result.caseId !== source.caseId) throw new Error('본문 연결을 확인해주세요.');
         if (currentPdfView && (consultingReportPdfBusy || currentPdfView !== consultingReportPdf.view)) return;
         if (consultingReportSource === source) source.caseRevision = Math.max(source.caseRevision || 0, result.caseRevision || 0);
+        consultingReportContentPollingPaused = false;
         if (!automatic || !result.shared || JSON.stringify(result) !== JSON.stringify(consultingReportContent)) renderConsultingReportContent(result);
-    } catch (error) { if (generation === consultingReportContentGeneration) { clearTimeout(consultingReportContentPoll); reportContentMessage(error.message || '생성 상태를 확인하지 못했습니다. 잠시 후 다시 확인해주세요.', 'error'); } }
+    } catch (error) {
+        if (generation === consultingReportContentGeneration) {
+            consultingReportContentPollingPaused = true;
+            clearTimeout(consultingReportContentPoll);
+            consultingReportContentPoll = null;
+            reportContentMessage(error.message || '생성 상태를 확인하지 못했습니다. 잠시 후 다시 확인해주세요.', 'error');
+        }
+    }
     finally { if (generation === consultingReportContentGeneration) { consultingReportContentBusy = false; updateConsultingReportSourceButtons(); } }
 }
 async function queueConsultingReportContent() {

@@ -871,6 +871,24 @@ test('다른 관리자가 새 PDF를 만드는 동안 기존 판을 읽고 완�
     await expect(review.getByText('새 판에 반영한 나군 지원 근거입니다.')).toBeVisible();
     await expect(review.getByRole('button', { name:/^A안 나군 .*수정 요청$/ })).toBeDisabled();
     await expect(page.locator('#consultingReportPdfApprovalMeta')).toContainText('0/3 승인');
+
+    const getContentCallCount = () => page.evaluate(() => window.__reportSource.calls.filter(call => call.type === 'admin_get_report_content').length);
+    const beforeFailure = await getContentCallCount();
+    await page.evaluate(() => { window.__reportSource.failContentGet = true; });
+    await page.clock.fastForward(21000);
+    await expect(page.locator('#consultingReportContentStatus')).toContainText('확인할 수 없습니다');
+    expect(await getContentCallCount()).toBe(beforeFailure + 1);
+
+    await page.clock.fastForward(60000);
+    expect(await getContentCallCount()).toBe(beforeFailure + 1);
+
+    await page.evaluate(() => { window.__reportSource.failContentGet = false; });
+    await page.getByRole('button', { name: 'PDF 상태 확인', exact: true }).click();
+    await expect(page.locator('#consultingReportContentStatus')).toContainText('본문 2');
+    expect(await getContentCallCount()).toBe(beforeFailure + 2);
+
+    await page.clock.fastForward(21000);
+    await expect.poll(getContentCallCount).toBe(beforeFailure + 3);
 });
 
 test('페이지 넘침은 해당 페이지와 수정 방향을 안내하고 무한 제작을 막는다', async ({ page }) => {
