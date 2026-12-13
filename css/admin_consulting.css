@@ -267,12 +267,14 @@
 .consulting-report-next-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 .consulting-report-next-actions:has(> :not([hidden])) { margin-top:12px; }
 .consulting-report-next-actions a { display:inline-flex; align-items:center; text-decoration:none; }
-.consulting-report-next-actions [hidden], .consulting-report-source-grid[hidden], .consulting-report-source-grid > label[hidden] { display:none; }
+.consulting-report-next-actions [hidden], .consulting-report-source-grid[hidden], .consulting-report-source-grid > label[hidden], .consulting-report-required button[hidden] { display:none; }
 .consulting-report-source-fields { min-width:0; margin:0; padding:0; border:0; }
 .consulting-report-source-section { min-width:0; margin-top:24px; padding-top:22px; border-top:1px solid #e2e8f0; }
 .consulting-report-source-section h3 { margin:0 0 12px; color:#1e293b; font-size:1.05rem; }
 .consulting-report-source-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:16px; margin-top:14px; }
-.consulting-report-source-grid > label { display:grid; align-content:start; min-width:0; gap:7px; color:#334155; font-weight:650; line-height:1.55; }
+.consulting-report-source-grid > label, .consulting-report-required label { display:grid; align-content:start; min-width:0; gap:7px; color:#334155; font-weight:650; line-height:1.55; }
+.consulting-report-required { min-width:0; }
+.consulting-report-required button { margin-top:8px; }
 .consulting-report-source-grid .consulting-contact-confirm { display:flex; align-items:flex-start; font-weight:500; }
 .consulting-report-source-wide { grid-column:1/-1; }
 .consulting-report-source-grid input:not([type="checkbox"]), .consulting-report-source-grid select, .consulting-report-source-grid textarea, .consulting-report-source-entry input, .consulting-report-source-entry select, .consulting-report-source-entry textarea { width:100%; min-width:0; min-height:44px; box-sizing:border-box; padding:10px 12px; border:1px solid #cbd5e1; border-radius:9px; background:#fff; color:#0f172a; font:inherit; }
@@ -281,6 +283,14 @@
 .consulting-report-source-entry { min-width:0; padding:16px; border:1px solid #e2e8f0; border-radius:12px; background:#f8fafc; }
 .consulting-report-source-entry > label { display:grid; gap:7px; min-width:0; margin:10px 0; color:#334155; font-weight:650; }
 .consulting-report-source-entry > p { margin:6px 0; overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.6; }
+.consulting-report-draft-items { display:grid; gap:14px; min-width:0; max-width:78ch; margin-top:16px; overflow-wrap:anywhere; }
+.consulting-report-draft-items h4 { margin:0 0 5px; color:#1e293b; font-size:1rem; }
+.consulting-report-draft-item { border-top:1px solid #e2e8f0; padding-top:10px; }
+.consulting-report-draft-item + .consulting-report-draft-item { margin-top:10px; }
+.consulting-report-draft-item p { margin:0; white-space:pre-wrap; line-height:1.65; }
+.consulting-report-draft-item .consulting-report-draft-label { color:#475569; font-size:.88rem; }
+.consulting-report-draft-question { font-weight:650; }
+.consulting-report-draft-issues { margin:0; padding-left:20px; line-height:1.65; }
 .consulting-report-source-readiness { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:10px; margin:20px 0; padding:0; list-style:none; }
 .consulting-report-source-readiness li { min-width:0; padding:14px; border:1px solid #cbd5e1; border-radius:12px; background:#f8fafc; color:#334155; line-height:1.6; }
 .consulting-report-source-readiness strong, .consulting-report-source-readiness span { display:block; }

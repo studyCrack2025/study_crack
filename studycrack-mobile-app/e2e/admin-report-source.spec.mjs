@@ -830,6 +830,27 @@ test('상담 정리가 끝나면 성적 검수로 연결하고 조사서 점수 
     await expect(page.getByRole('button', { name: '공식 성적 확인·저장', exact: true })).toBeVisible();
 });
 
+test('이전 정리에서 현재 정리로 돌아가 빠진 필수 조건을 보완할 수 있다', async ({ page }) => {
+    await prepare(page, { scoreReview: true });
+    await page.evaluate(() => {
+        const { ws } = window.__reportSource;
+        ws.summary.content.requiredConditions = '';
+        ws.readiness.items.push({ key: 'summary', ready: false });
+    });
+    await openReportDetails(page, 'consultingReportSourceDetails');
+    await page.locator('#consultingReportSummaryVersion').selectOption('1');
+    await expect(page.locator('#consultingReportSaveSummary')).toBeDisabled();
+    await page.getByRole('button', { name: '현재 상담 정리로 돌아가기' }).click();
+    await expect(page.locator('#consultingReportSummaryVersion')).toHaveValue('');
+    await expect(page.locator('#consultingReportNextMessage')).toContainText('필수 조건 없음');
+    await page.getByRole('button', { name: '상담 정리 보완' }).click();
+    await page.getByRole('button', { name: '필수 조건 없음', exact: true }).click();
+    await expect(page.getByLabel('반드시 지킬 조건')).toHaveValue('없음');
+    await expect(page.locator('#consultingReportDirty')).toContainText('저장하지 않은');
+    await expect(page.getByRole('button', { name: '보고서 생성', exact: true })).toBeHidden();
+    expect(await page.evaluate(() => window.__reportSource.calls.filter(call => /queue|save|freeze|calculate/.test(call.type)))).toHaveLength(0);
+});
+
 test('완료된 상담의 기존 초안을 먼저 열람하고 새 생성이나 저장은 하지 않는다', async ({ page }) => {
     await prepare(page, { draft: true, existingDraft: true });
     await expect(page.locator('#consultingReportSessionMeta')).toHaveText('사이트 서면상담 완료');
@@ -845,7 +866,11 @@ test('서면상담 초안을 검토·저장한 뒤 한 번에 기준을 고정�
     await expect(page.getByLabel('상담 결론', { exact: true })).toBeHidden();
     await page.getByRole('button', { name: '상담 기록에서 초안 만들기' }).click();
     await expect(page.locator('#consultingReportDraftPreview')).toContainText('통학을 우선합니다.');
-    await expect(page.locator('#consultingReportDraftPreview')).toContainText('상담 판단 근거 · 전공보다 통학 조건이 우선입니다.');
+    const preview = page.locator('#consultingReportDraftPreview');
+    await expect(preview.getByRole('heading', { name: '상담 결론' })).toBeVisible();
+    await expect(preview.getByText('전공보다 통학 조건이 우선입니다.')).toBeHidden();
+    await preview.getByText('지원 조건과 판단 근거', { exact: true }).click();
+    await expect(preview.getByText('전공보다 통학 조건이 우선입니다.')).toBeVisible();
     await openReportDetails(page);
     await expect(page.locator('#consultingReportExternalMeeting')).toBeHidden();
     await page.getByText('추가 지원 조건·성향', { exact: true }).click();
@@ -883,7 +908,10 @@ test('플랜 재추천은 본문을 생성하지 않고 확정 버튼만 최신 
     const calls = await page.evaluate(() => window.__reportSource.calls);
     expect(calls.find(call => call.type === 'admin_calculate_report_facts').data).toMatchObject({ regenerate: true, expectedFactsRevision: 1 });
     expect(calls.some(call => call.type === 'admin_queue_report_content')).toBe(false);
-    await page.getByRole('button', { name: '이 플랜으로 보고서 생성' }).click();
+    const next = page.locator('.consulting-report-next');
+    await next.getByRole('button', { name: '계산 결과 보기' }).click();
+    await expect(page.locator('#consultingReportFactsTitle')).toBeFocused();
+    await next.getByRole('button', { name: '보고서 생성', exact: true }).click();
     const generation = await page.evaluate(() => window.__reportSource.calls.find(call => call.type === 'admin_queue_report_content').data);
     expect(generation.factsDigest).toBe('sha256:' + 'e'.repeat(64));
 });

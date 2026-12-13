@@ -46,12 +46,14 @@ function reportSourceRemove(row) {
     button.addEventListener('click', () => { row.remove(); markConsultingReportSourceDirty(); }); row.append(button);
 }
 function currentReportStep(source) {
+    if (consultingReportNode('consultingReportSummaryVersion').value) return {
+        title: '이전 상담 정리', text: '이 버전은 열람용입니다. 보고서를 만들려면 현재 상담 정리로 돌아가세요.',
+        action: 'current', label: '현재 상담 정리로 돌아가기'
+    };
     const missing = key => source.readiness.items.find(item => item.key === key && !item.ready);
     const blocked = missing('held') || missing('published') || missing('survey');
     if (blocked) return { title: blocked.label, text: blocked.detail };
-    if (!source.canEdit) return consultingReportNode('consultingReportSummaryVersion').value
-        ? { title: '이전 상담 정리', text: '편집하려면 작성 자료에서 현재 정리를 선택해주세요.' }
-        : { title: '보고서 진행 상태', text: '저장된 자료와 보고서 진행 상태를 확인할 수 있습니다.' };
+    if (!source.canEdit) return { title: '보고서 진행 상태', text: '저장된 자료와 보고서 진행 상태를 확인할 수 있습니다.' };
     if (missing('consultation')) {
         const session = source.consultation;
         if (session?.status === 'completed' || source.workflowState === 'WRITTEN_SESSION_COMPLETED') {
@@ -63,9 +65,16 @@ function currentReportStep(source) {
             : { title: '서면상담이 끝난 뒤 시작할 수 있어요', text: '상담을 마치면 대화 화면에서 담당자가 ‘상담 완료 및 기록 고정’을 눌러주세요.', chat: true };
     }
     if (consultingReportSourceDirty) return { title: '상담 정리를 확인하고 저장해주세요', text: '저장한 상담 정리를 지원 플랜과 보고서에 반영합니다.', action: 'edit', label: '상담 정리 보기' };
-    if (!source.summary || missing('summary')) return source.canDraftConsultation
+    if (!source.summary) return source.canDraftConsultation
         ? { title: '서면상담 기록으로 상담 정리', text: '완료된 대화와 관리자 메모로 상담 결론, 지원 조건, 질문별 답변을 채울 수 있습니다.', draft: true }
         : { title: '상담 정리를 저장해주세요', text: '상담 결론과 필수 조건, 남은 질문을 확인해주세요.', action: 'edit', label: '상담 정리 작성' };
+    if (missing('summary')) return {
+        title: '상담 정리에 빠진 내용을 확인해주세요',
+        text: !source.summary.content.requiredConditions
+            ? '반드시 지킬 조건을 적거나 ‘필수 조건 없음’을 누른 뒤 상담 정리를 저장하세요.'
+            : missing('summary').detail,
+        action: 'edit', label: '상담 정리 보완', draft: source.canDraftConsultation
+    };
     if (missing('score')) return {
         title: '공식 성적을 확인해주세요',
         text: '조사서의 최신 점수를 성적표와 대조한 뒤 ‘공식 성적 확인·저장’을 눌러주세요.',
@@ -81,8 +90,9 @@ function currentReportStep(source) {
         if (content?.record || ['pending', 'processing', 'failed'].includes(content?.status)) {
             return { title: '보고서 본문 상태를 확인해주세요', text: '보고서 본문과 검수 진행 상태를 볼 수 있습니다.', action: 'content', label: '보고서 본문 보기' };
         }
-        const text = content?.canGenerate ? '가·나·다군 조합을 검토한 뒤 이 플랜으로 보고서를 생성할 수 있습니다.' : '가·나·다군 조합과 수치 검수 항목을 확인해주세요.';
-        return { title: '지원 플랜을 확인해주세요', text, action: 'plans', label: '계산 결과 보기' };
+        if (content?.canGenerate) return { title: '보고서를 생성할 수 있어요',
+            text: '플랜 A·B를 검토한 뒤 검수용 보고서를 생성하세요.', action: 'generate', label: '보고서 생성' };
+        return { title: '지원 플랜을 확인해주세요', text: '가·나·다군 조합과 수치 검수 항목을 확인해주세요.', action: 'plans', label: '계산 결과 보기' };
     }
     if (facts?.canCalculate || source.readiness.canFreeze && source.sourceStatus.status !== 'current') {
         const changed = source.sourceStatus.status === 'stale';
@@ -104,6 +114,7 @@ function renderConsultingReportNextStep(busy) {
     action.hidden = !step.action;
     action.disabled = busy || step.action === 'calculate' && consultingReportDraftBusy;
     action.textContent = step.label || '';
+    consultingReportNode('consultingReportNextPlans').hidden = step.action !== 'generate';
     link.hidden = !step.chat;
     if (step.chat) link.href = '/2027-jungsi-consulting/written-session?caseId=' + encodeURIComponent(source.caseId);
     else link.removeAttribute('href');
@@ -125,6 +136,14 @@ async function followConsultingReportNextStep() {
     if (!source || consultingReportNode('consultingReportNextAction').disabled) return;
     const { action } = currentReportStep(source);
     if (action === 'edit') return openConsultingReportSummaryEditor();
+    if (action === 'current') {
+        if (await loadConsultingReportSource(source.caseId) && !consultingReportNode('consultingWorkspaceReport').hidden) {
+            consultingReportNode('consultingReportSummaryEditor').open = false;
+            consultingReportNode('consultingReportSourceDetails').open = false;
+            consultingReportNode('consultingReportNextTitle').focus();
+        }
+        return;
+    }
     if (action === 'scores') {
         await selectConsultingStudentTab('materials');
         if (consultingReportSource !== source || consultingReportNode('consultingWorkspaceMaterials').hidden) return;
@@ -144,6 +163,10 @@ async function followConsultingReportNextStep() {
     }
     if (action === 'plans') consultingReportNode('consultingReportFactsTitle').focus();
     if (action === 'content') consultingReportNode('consultingReportContentTitle').focus();
+    if (action === 'generate') {
+        consultingReportNode('consultingReportContentTitle').focus();
+        return queueConsultingReportContent();
+    }
 }
 
 function updateConsultingReportSourceButtons() {
@@ -189,6 +212,8 @@ function resetConsultingReportSource() {
     consultingReportNode('consultingReportSessionMeta').textContent = '';
     consultingReportNode('consultingReportSurveyChanges').hidden = true;
     consultingReportNode('consultingReportSummaryVersion').replaceChildren(new Option('현재 정리', ''));
+    consultingReportNode('consultingReportLegacyTools').hidden = false;
+    consultingReportNode('consultingReportLegacyTools').open = false;
     consultingReportNode('consultingStudentReport').disabled = false;
     updateConsultingReportSourceButtons(); reportSourceMessage('');
 }
@@ -229,19 +254,39 @@ function renderConsultingReportDraft(draft) {
     const source = consultingReportSource;
     const labels = { answered: '답변 확인', open: '추가 확인 필요' };
     root.replaceChildren();
-    if (result.conclusion) root.append(reportSourceElement('p', '상담 결론 · ' + result.conclusion));
-    if (result.requiredConditions) root.append(reportSourceElement('p', '필수 조건 · ' + result.requiredConditions));
+    const appendDraftItem = (parent, label, text) => {
+        const item = reportSourceElement('div', undefined, 'consulting-report-draft-item');
+        item.append(reportSourceElement('h4', label), reportSourceElement('p', text));
+        parent.append(item);
+    };
+    if (result.conclusion) appendDraftItem(root, '상담 결론', result.conclusion);
+    if (result.requiredConditions) appendDraftItem(root, '필수 조건', result.requiredConditions);
+    const details = reportSourceElement('details', undefined, 'consulting-original');
+    details.append(reportSourceElement('summary', '지원 조건과 판단 근거'));
     for (const [field, label] of Object.entries(reportDraftDetailLabels)) {
         const text = result.decisionDetails?.[field]?.text;
-        if (text) root.append(reportSourceElement('p', `${label} · ${text}`));
+        if (text) appendDraftItem(details, label, text);
     }
+    if (details.childElementCount > 1) root.append(details);
+    const questions = reportSourceElement('section', undefined, 'consulting-report-draft-questions');
+    questions.append(reportSourceElement('h4', '질문과 답변'));
     for (const item of result.questions) {
         if (item.status === 'omitted') continue;
         const question = source.questions.find(row => row.id === item.id);
         if (!question) continue;
-        root.append(reportSourceElement('p', [labels[item.status], question.question, item.answer].filter(Boolean).join(' · ')));
+        const row = reportSourceElement('div', undefined, 'consulting-report-draft-item');
+        row.append(reportSourceElement('p', labels[item.status], 'consulting-report-draft-label'),
+            reportSourceElement('p', question.question, 'consulting-report-draft-question'), reportSourceElement('p', item.answer));
+        questions.append(row);
     }
-    for (const item of result.openIssues) root.append(reportSourceElement('p', '서면상담에서 추가 확인 필요 · ' + item.issue));
+    if (questions.childElementCount > 1) root.append(questions);
+    if (result.openIssues.length) {
+        const issues = reportSourceElement('ul', undefined, 'consulting-report-draft-issues');
+        for (const item of result.openIssues) issues.append(reportSourceElement('li', item.issue));
+        const section = reportSourceElement('section');
+        section.append(reportSourceElement('h4', '추가로 확인할 내용'), issues);
+        root.append(section);
+    }
     const refs = reportSourceElement('details', undefined, 'consulting-original');
     refs.append(reportSourceElement('summary', '참고한 내용'));
     for (const item of result.evidence) {
@@ -410,6 +455,16 @@ function updateConsultingReportSummaryFields() {
     const fields = consultingReportNode('consultingReportSummaryForm').elements;
     consultingReportNode('consultingReportExternalFields').hidden = fields.channel.value === 'site';
     consultingReportNode('consultingReportUnresolvedField').hidden = fields.unresolvedStatus.value !== 'open' && !fields.unresolvedDetail.value;
+    consultingReportNode('consultingReportNoRequiredConditions').hidden = Boolean(fields.requiredConditions.value.trim());
+}
+
+function setConsultingReportNoRequiredConditions() {
+    const field = consultingReportNode('consultingReportSummaryForm').elements.requiredConditions;
+    if (field.matches(':disabled') || field.value.trim()) return;
+    field.value = '없음';
+    updateConsultingReportSummaryFields();
+    markConsultingReportSourceDirty();
+    field.focus();
 }
 
 function renderConsultingReportSource(data, revision) {
@@ -431,7 +486,10 @@ function renderConsultingReportSource(data, revision) {
     updateConsultingReportSummaryFields();
     if (!form.dataset.reportSourceBound) {
         form.dataset.reportSourceBound = 'true';
-        form.addEventListener('input', markConsultingReportSourceDirty);
+        form.addEventListener('input', event => {
+            if (event.target.name === 'requiredConditions') updateConsultingReportSummaryFields();
+            markConsultingReportSourceDirty();
+        });
         form.addEventListener('change', event => {
             if (['channel', 'unresolvedStatus'].includes(event.target.name)) updateConsultingReportSummaryFields();
             markConsultingReportSourceDirty();
@@ -469,6 +527,7 @@ function renderConsultingReportSource(data, revision) {
     renderReportSourceValues(data, content);
     if (revision !== undefined) consultingReportNode('consultingReportSummaryEditor').open = true;
     consultingReportNode('consultingStudentReport').disabled = Boolean(data.pipelineVersion);
+    consultingReportNode('consultingReportLegacyTools').hidden = Boolean(data.pipelineVersion);
     consultingReportNode('consultingReportSourceBody').hidden = false;
     if (typeof renderConsultingReportFacts === 'function') renderConsultingReportFacts(data.reportFacts);
     if (typeof renderConsultingReportContent === 'function') { resetConsultingReportContent(true); renderConsultingReportContent(data.reportContent); }
