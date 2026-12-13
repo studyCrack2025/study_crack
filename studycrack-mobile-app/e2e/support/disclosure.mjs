@@ -1,5 +1,12 @@
 import { expect } from '@playwright/test';
 
+export async function openNativeDisclosure(details) {
+  const summary = details.locator(':scope > summary');
+  await expect(summary).toBeVisible();
+  if ((await details.getAttribute('open')) === null) await summary.click();
+  await expect(details).toHaveJSProperty('open', true);
+}
+
 // A stationary child can still move during the parent's expansion and auto-scroll.
 export async function setDisclosureOpen(details, open = true) {
   const summary = details.locator(':scope > summary');

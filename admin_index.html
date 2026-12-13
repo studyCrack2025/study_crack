@@ -871,6 +871,15 @@
                         <section data-report-stage="portfolio" id="consultingReportFactsPanel" hidden class="consulting-report-source-section" aria-labelledby="consultingReportFactsTitle" aria-busy="false">
                             <div class="consulting-heading-row"><h3 id="consultingReportFactsTitle" tabindex="-1">지원 포트폴리오</h3><div class="consulting-actions"><button id="consultingReportCalculateFacts" type="button" class="consulting-btn consulting-btn-primary" onclick="calculateConsultingReportFacts()" disabled>점수·지원 플랜 계산</button><button id="consultingReportRegeneratePlans" type="button" class="consulting-btn consulting-btn-secondary" onclick="calculateConsultingReportFacts(true)" hidden disabled>다른 플랜 A·B 추천</button></div></div>
                             <p id="consultingReportFactsStatus" class="consulting-status" role="status" aria-live="polite"></p>
+                            <p id="consultingReportUniversityRule" class="consulting-caption"></p>
+                            <details id="consultingReportUniversityPolicy" class="consulting-original" hidden>
+                                <summary>같은 대학에 두 장 지원</summary>
+                                <p class="consulting-caption">학생이 두 모집군 지원을 요청한 대학이 있으면 선택하세요.</p>
+                                <div class="consulting-actions">
+                                    <label>두 장 허용 대학 <select id="consultingReportDuplicateUniversity"></select></label>
+                                    <button id="consultingReportApplyUniversityPolicy" type="button" class="consulting-btn consulting-btn-secondary" onclick="calculateConsultingReportFacts(false, true)">예외 적용 후 다시 계산</button>
+                                </div>
+                            </details>
                             <section id="consultingReportPortfolioEditor" class="consulting-report-portfolio-editor" aria-labelledby="consultingReportPortfolioTitle" hidden>
                                 <div class="consulting-heading-row"><h4 id="consultingReportPortfolioTitle" tabindex="-1"></h4><button type="button" class="consulting-btn consulting-btn-secondary" onclick="closeConsultingReportPortfolio(true)">후보 비교 닫기</button></div>
                                 <form class="consulting-report-candidate-search" onsubmit="event.preventDefault(); searchConsultingReportPortfolio()">
