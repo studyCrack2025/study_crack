@@ -62,13 +62,14 @@ async function prepare(page, options = {}) {
             ws.readiness.canFreeze = false;
         }
         if (options.facts) {
-            const facts = ['ga', 'na', 'da'].map((group, i) => ({ admissionUnitId: 'UNIT_TEST_00' + i, universityName: i === 0 ? '<svg onload=alert(1)> 대학' : '합성대학교', admissionUnitName: '긴 모집단위 이름을 정확하게 확인하는 합성학과', campusName: '합성캠퍼스', admissionGroup: group,
+            const facts = ['ga', 'na', 'da'].map((group, i) => ({ admissionUnitId: 'UNIT_TEST_00' + i, universityId: 'UNIV_TEST_' + i, universityName: i === 0 ? '<svg onload=alert(1)> 대학' : `합성대학교 ${i}`, admissionUnitName: '긴 모집단위 이름을 정확하게 확인하는 합성학과', campusName: '합성캠퍼스', admissionGroup: group,
                 convertedScore: 0, maximumScore: 1000, expectedCutoff: i === 2 ? null : { low: 700, point: 710, high: 720 }, cutoffStatistic: i === 2 ? 'unconfirmed' : 'registered_70pct', scoreDelta: i === 2 ? null : -710,
                 probability: i === 2 ? null : { low: 0, point: 0, high: 10 }, reportRisk: { label: i === 2 ? '판단 보류' : '위험', band: i === 2 ? 'unknown' : 'risky', wide: true } }));
             const plan = { slots: facts.map(f => ({ group: f.admissionGroup, factId: f.admissionUnitId })), complete: true, riskSatisfied: false, reasonCodes: ['RISK_ALLOCATION_NOT_SATISFIED'] };
             const result = { status: 'partial', numericalReady: false, facts, baseline: { factIds: facts.map(f => f.admissionUnitId) }, planA: plan,
                 planB: { ...plan, slots: plan.slots.map(slot => ({ ...slot })), reasonCodes: ['TWO_DIFFERENT_ALTERNATIVES_UNAVAILABLE'] }, planC: { alternatives: [], reasonCodes: ['VOCATIONAL_VERIFIED_ALTERNATIVE_UNAVAILABLE'] },
-                scoreAnalysis: { records: [{ area: 'english', subject: '영어', selection: null, grade: 2 }] }, coverage: { evaluated: 3373, eligibleConverted: 3000, regularPlanPool: 2800, exclusions: [{ code: 'EDUCATION_REGIME_UNCONFIRMED', count: 10 }] }, warnings: ['COMMUTE_AND_HOUSING_REVIEW_REQUIRED', 'CUTOFF_OR_PROBABILITY_NOT_AVAILABLE'], preferenceGaps: [{ priority: 1, matchingEligibleCount: 0 }] };
+                scoreAnalysis: { records: [{ area: 'english', subject: '영어', selection: null, grade: 2 }] }, coverage: { evaluated: 3373, eligibleConverted: 3000, regularPlanPool: 2800, exclusions: [{ code: 'EDUCATION_REGIME_UNCONFIRMED', count: 10 }] }, warnings: ['COMMUTE_AND_HOUSING_REVIEW_REQUIRED', 'CUTOFF_OR_PROBABILITY_NOT_AVAILABLE'],
+                preferenceGaps: [{ priority: 1, matchingEligibleCount: 0, reasonCodes: ['PREFERRED_UNIT_UNAVAILABLE'] }], universityPolicy: { duplicatePreferenceRank: null, preferredUniversityId: null, preferredUniversityName: null } };
             Object.assign(ws, { frozen: { revision: 1, frozenAt: summary.savedAt }, pipelineVersion: 'prepared', sourceStatus: { status: 'current', reasons: [] },
                 reportFacts: { status: options.staleFacts ? 'stale' : 'not_calculated', canCalculate: !options.readOnly && !options.staleFacts, sourceRevision: 1, sourceDigest: ws.sourceDigest, revision: 0, record: null } });
             window.__reportSource.factResult = result;
@@ -288,6 +289,11 @@ async function prepare(page, options = {}) {
                 if (state.failFacts) throw Object.assign(new Error('원자료가 변경되어 결과를 저장하지 않았습니다.'), { status: 409 });
                 state.ws.caseRevision++;
                 const revision = (state.ws.reportFacts.revision || 0) + 1;
+                if (Object.hasOwn(input.data, 'duplicatePreferenceRank')) {
+                    const rank = input.data.duplicatePreferenceRank;
+                    state.factResult.universityPolicy = { duplicatePreferenceRank: rank, preferredUniversityId: rank ? 'UNIV_TEST_0' : null,
+                        preferredUniversityName: rank ? state.ws.survey.preferences.rankedChoices[rank - 1].university : null };
+                }
                 Object.assign(state.ws.reportFacts, { status: 'current', revision, record: { revision, sourceRevision: 1, calculatedAt: summary.savedAt, result: state.factResult } });
                 if (input.data.regenerate) state.ws.reportContent.factsDigest = 'sha256:' + 'e'.repeat(64);
                 if (state.failRefreshAfterFacts) state.failGet = true;
@@ -433,14 +439,18 @@ test('계산은 고정 기준만 전송하고 성적·라인·A/B/C에서 0과 �
     const root = page.locator('#consultingReportFactsResult');
     await expect(root).toContainText('전체 평가 3,373개'); await expect(root).toContainText('등록자 70% 컷 추정');
     await expect(root).toContainText('0 / 1,000'); await expect(root).toContainText('0%'); await expect(root).toContainText('판단 보류');
-    for (const index of [1, 3, 4]) await expect(root.locator('tbody tr').first().locator('td').nth(index)).toHaveText('—');
+    await expect(root.getByRole('columnheader')).toHaveText(['과목·선택', '표준점수', '백분위', '등급']);
+    const english = root.getByRole('row').filter({ has: page.getByRole('cell', { name: '영어', exact: true }) });
+    await expect(english.getByRole('cell')).toHaveText(['영어', '—', '—', '2']);
+    await expect(root.locator('.consulting-report-review-summary')).toContainText('1지망 · 합성 대학 · 경영');
+    await expect(root.locator('.consulting-report-review-summary')).toContainText('이 대학·지역·계열 조합의 모집단위가 현재 입시자료에 없습니다.');
     await expect(root).toContainText('실제 통학 시간'); await expect(root).toContainText('플랜 A'); await expect(root).toContainText('플랜 B'); await expect(root).toContainText('플랜 C');
     await expect(root).toContainText('<svg onload=alert(1)> 대학'); await expect(root.locator('svg')).toHaveCount(0);
     const sent = await page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_calculate_report_facts'));
     expect(sent).toHaveLength(1); expect(Object.keys(sent[0].data).sort()).toEqual(['caseId', 'expectedCaseRevision', 'expectedSourceDigest', 'expectedSourceRevision']);
 });
 
-test('새 계산 기준의 확률·단계·환산 소수는 계산기와 같은 표기로 표시하고 잘못된 응답은 보류한다', async ({ page }) => {
+test('확률 단계와 환산점수 표시 자릿수를 구분하고 잘못된 확률 응답은 보류한다', async ({ page }) => {
     await prepare(page, { facts: true, withFactsResult: true });
     for (const [point, percent, qualifier, band, label, text] of [[79.999, 79, 'approximate', 'appropriate', '적정', '약 79%'], [0, 1, 'less_than', 'risky', '위험', '1% 미만'], [100, 99, 'more_than', 'stable', '안정', '99% 초과'], [80, 0, 'approximate', 'stable', '안정', '판단 보류']]) {
         await page.evaluate(({ point, percent, qualifier, band, label }) => {
@@ -450,9 +460,12 @@ test('새 계산 기준의 확률·단계·환산 소수는 계산기와 같은 
             renderConsultingReportFacts(workspace);
         }, { point, percent, qualifier, band, label });
         const card = page.locator('#consultingReportFactsResult .consulting-report-fact-card').first();
-        await expect(card).toContainText('743.123456 / 1,000'); await expect(card.locator('.consulting-report-fact-risk')).toHaveText(label);
+        await expect(card).toContainText('743.12 / 1,000'); await expect(card).not.toContainText('743.123456'); await expect(card.locator('.consulting-report-fact-risk')).toHaveText(label);
         await expect(card.locator('dl > div').nth(2).locator('dd')).toHaveText(text);
-        await expect(card).toContainText('신뢰구간이 아닙니다.');
+        await expect(card.locator('details')).toHaveJSProperty('open', false);
+        await openNativeDisclosure(card.locator('details'));
+        await expect(card.locator('details')).toContainText('신뢰구간이 아닙니다.');
+        await card.locator('summary').click();
         for (const width of [320, 1440]) {
             await page.setViewportSize({ width, height: 900 });
             expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
@@ -478,7 +491,7 @@ test('입결 지수는 두 기준선·5단계와 함께 표시하고 미검수·
         await expect(card.locator('.consulting-report-fact-risk')).toHaveText(label);
         await expect(card.locator('dl > div').nth(3).locator('dd')).toHaveText(label === '판단 보류' ? '판단 보류' : `약 ${Math.floor(point)}점 / 100`);
         await expect(card.locator('dl > div').nth(3).locator('dd')).not.toContainText('%');
-        if (label !== '판단 보류') { await expect(card).toContainText('2026학년도 입결'); await expect(card).toContainText('실제 합격률이 아닌'); }
+        if (label !== '판단 보류') { await expect(card).toContainText('2026학년도 입결'); await expect(card).toContainText('실제 합격률이 아닙니다'); }
         else for (const index of [1, 2]) await expect(card.locator('dl > div').nth(index).locator('dd')).toHaveText('판단 보류');
         for (const width of [320, 1440]) { await page.setViewportSize({ width, height: 900 }); expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true); }
     }
@@ -852,18 +865,41 @@ test('정식 보고서도 현행식·기존자료·70% 단독의 기준과 범�
         ws.record.result.baseline.factIds=ws.record.result.facts.map(f=>f.admissionUnitId);renderConsultingReportFacts(ws);
     });
     const cards=page.locator('#consultingReportFactsResult .consulting-report-fact-card');
-    await expect(cards.first()).toContainText('현행식 참고');await expect(cards.first()).toContainText('2025학년도 보완자료');await expect(cards.first()).toContainText('239~241');await expect(cards.first()).toContainText('50 / 100');
-    await expect(cards.first()).toContainText('수능 기준 추정 합격 가능성');await expect(cards.first()).toContainText('약 72% (69~75%)');
-    await expect(cards.nth(1)).toContainText('기존자료 참고');await expect(cards.nth(1)).toContainText('추정 생성연도 미확인');
-    await expect(cards.nth(1)).not.toContainText('수능 기준 추정 합격 가능성');
-    await expect(cards.nth(2)).toContainText('70% 단독 참고');await expect(cards.nth(2).locator('dl > div').nth(3)).toContainText('미제공');
-    await expect(cards.nth(2)).not.toContainText('수능 기준 추정 합격 가능성');
-    await expect(cards.first().locator('svg')).toHaveCount(0);await expect(cards.first()).toContainText('실제 합격 확률이 아닌 참고 지수');
+    const basis = cards.first().locator('details');
+    await openNativeDisclosure(basis);
+    await expect(basis).toContainText('올해 환산식 기준'); await expect(basis).toContainText('2025학년도 입결 참고'); await expect(basis).toContainText('239~241');
+    await expect(cards.first()).toContainText('추정 합격 가능성'); await expect(cards.first()).toContainText('약 72%'); await expect(basis).toContainText('69~75%');
+    await expect(cards.first()).not.toContainText('50 / 100'); await expect(cards.first()).not.toContainText('연결 번호'); await basis.locator('summary').click();
+    await expect(cards.nth(1)).toContainText('기존 입결로 추정'); await expect(cards.nth(1)).toContainText('참고 지수'); await expect(cards.nth(1)).toContainText('50 / 100');
+    await expect(cards.nth(1)).not.toContainText('생성연도'); await expect(cards.nth(1)).not.toContainText('추정 합격 가능성');
+    await expect(cards.nth(2)).toContainText('과거 70% 컷만 확인됨'); await expect(cards.nth(2).locator('dl > div').nth(3).locator('dd')).toHaveText('—');
+    await expect(cards.nth(2)).not.toContainText('추정 합격 가능성'); await expect(cards.first().locator('svg')).toHaveCount(0);
     for(const width of [375,1440]){await page.setViewportSize({width,height:1000});await cards.first().scrollIntoViewIfNeeded();expect(await cards.first().evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);await page.screenshot({path:testInfo.outputPath(`formal-reviewed-${width}.png`)});}
     await page.evaluate(()=>{const ws=window.__reportSource.ws.reportFacts;ws.record.result.facts[0].referenceComparison.probability=.95;renderConsultingReportFacts(ws);});
-    await expect(cards.first()).toContainText('수치를 표시하지 않습니다');await expect(cards.first()).not.toContainText('250');
+    await expect(cards.first()).toContainText('전형과 입결 자료의 일치 여부를 다시 확인해주세요.');await expect(cards.first()).not.toContainText('250');
     await page.evaluate(()=>{const ws=window.__reportSource.ws.reportFacts;const r=ws.record.result.facts[0].referenceComparison;r.probability=null;r.offerEstimate.high=76;renderConsultingReportFacts(ws);});
-    await expect(cards.first()).toContainText('수치를 표시하지 않습니다');await expect(cards.first()).not.toContainText('약 72%');
+    await expect(cards.first()).toContainText('전형과 입결 자료의 일치 여부를 다시 확인해주세요.');await expect(cards.first()).not.toContainText('약 72%');
+});
+
+test('상담에서 확인한 희망 대학만 예외로 적용하고 새로고침 후 저장된 한도를 표시한다', async ({ page }) => {
+    await prepare(page, { facts: true, withFactsResult: true });
+    const policy = page.locator('#consultingReportUniversityPolicy');
+    await expect(page.locator('#consultingReportUniversityRule')).toContainText('최대 1장');
+    await openNativeDisclosure(policy);
+    await policy.getByRole('combobox', { name: '두 장 허용 대학' }).selectOption('1');
+    await policy.getByRole('button', { name: '예외 적용 후 다시 계산', exact: true }).click();
+    await expect(page.locator('#consultingReportUniversityRule')).toHaveText('플랜별 합성 대학 최대 2장 · 그 외 대학 1장');
+    await expect(page.locator('#consultingReportFactsStatus')).toContainText('계산 결과 2');
+    await page.getByRole('button', { name: '작성 자료 새로고침' }).click();
+    await expect(page.locator('#consultingWorkspaceReport')).toHaveAttribute('aria-busy', 'false');
+    await expect(page.locator('#consultingReportUniversityRule')).toContainText('합성 대학 최대 2장');
+    await openNativeDisclosure(policy);
+    await expect(policy.getByRole('combobox', { name: '두 장 허용 대학' })).toHaveValue('1');
+    await policy.getByRole('combobox', { name: '두 장 허용 대학' }).selectOption('');
+    await policy.getByRole('button', { name: '예외 적용 후 다시 계산', exact: true }).click();
+    await expect(page.locator('#consultingReportUniversityRule')).toContainText('최대 1장');
+    const all = await page.evaluate(() => window.__reportSource.calls.filter(item => item.type === 'admin_calculate_report_facts'));
+    expect(all.map(item => item.data.duplicatePreferenceRank)).toEqual([1, null]);
 });
 
 test('시간만 끝난 상담과 완료 상태의 기록 불일치를 구분하고 대화로 연결한다', async ({ page }) => {
