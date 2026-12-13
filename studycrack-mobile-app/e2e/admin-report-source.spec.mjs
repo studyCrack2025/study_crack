@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openNativeDisclosure } from './support/disclosure.mjs';
 
 const caseId = 'CASE_123e4567-e89b-12d3-a456-426614174000';
 async function openReportStage(page, stage) {
@@ -9,9 +10,7 @@ async function openReportStage(page, stage) {
 
 async function openReportDetails(page, id = 'consultingReportSummaryEditor') {
     await openReportStage(page, 'strategy');
-    const details = page.locator('#' + id);
-    if (await details.getAttribute('open') === null) await details.locator(':scope > summary').click();
-    await expect(details).toHaveAttribute('open', '');
+    await openNativeDisclosure(page.locator('#' + id));
 }
 
 async function fillReportConclusion(page, value) {
