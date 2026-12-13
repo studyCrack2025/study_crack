@@ -90,6 +90,9 @@ function currentReportStep(source) {
     if (facts?.status === 'running' || typeof consultingReportFactsBusy !== 'undefined' && consultingReportFactsBusy) {
         return { title: '지원 플랜 계산 중', text: '검수 성적과 지원 조건으로 가·나·다군 조합을 계산하고 있습니다.' };
     }
+    if (facts?.universityPolicyUpdateNeeded && facts.canCalculate && !content?.record) {
+        return { title: '새 대학별 한도로 다시 계산해주세요', text: '같은 대학에 지원이 몰리지 않도록 가·나·다군 조합을 다시 확인합니다.', action: 'calculate', label: '이 자료로 지원 플랜 다시 계산' };
+    }
     if (source.sourceStatus.status === 'current' && facts?.status === 'current') {
         if (consultingReportStage === 'preview' && content?.status === 'completed') {
             return { title: '보고서 초안이 준비됐어요', text: '아래에서 초안을 확인한 뒤 관리자 검수로 이동하세요.', action: 'review', label: '관리자 검수 보기' };
