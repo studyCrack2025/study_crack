@@ -81,8 +81,22 @@ async function prepare(page, options = {}) {
         if (options.portfolio) {
             ws.reportFacts.canEditPortfolio = true;
             ws.reportFacts.portfolio = { locks: [], exclusions: [] };
-            window.__reportSource.portfolioCandidate = { ...window.__reportSource.factResult.facts[1], admissionUnitId: 'UNIT_NEW_NA',
-                universityName: '새로운대학교', admissionUnitName: '경영학과', trackName: '일반전형', convertedScore: 833.25 };
+            const index = options.legacyPortfolio ? 0 : 1;
+            window.__reportSource.portfolioCandidate = { ...window.__reportSource.factResult.facts[index], admissionUnitId: options.legacyPortfolio ? 'UNIT_NEW_GA' : 'UNIT_NEW_NA',
+                universityId: 'UNIV_NEW', universityName: '새로운대학교', admissionUnitName: '경영학과', trackName: '일반전형', convertedScore: 833.25 };
+        }
+        if (options.legacyPortfolio) {
+            const { factResult } = window.__reportSource;
+            const cleared = [{ plan: 'A', group: 'na' }, { plan: 'B', group: 'ga' }, { plan: 'B', group: 'da' }]
+                .map(slot => ({ ...slot, universityName: '겹쳤던대학교', wasLocked: false }));
+            factResult.facts[1].universityName = '겹쳤던대학교';
+            for (const { plan, group } of cleared) {
+                const target = factResult[`plan${plan}`];
+                target.slots.find(slot => slot.group === group).factId = null;
+                target.complete = false;
+                (target.missingGroupReasons ||= {})[group] = 'SAVED_UNIVERSITY_OVERLAP';
+            }
+            Object.assign(ws.reportFacts, { clearedUniversitySlots: cleared, universityPolicyUpdateNeeded: true });
         }
         if (options.withContent) {
             const ws = window.__reportSource.ws, result = window.__reportSource.factResult;
@@ -263,8 +277,10 @@ async function prepare(page, options = {}) {
                 }
                 data = { caseId, frozen: state.ws.frozen, unchanged: false };
             } else if (input.type === 'admin_list_report_portfolio_candidates') {
-                data = { items: [{ unitId: state.portfolioCandidate.admissionUnitId, university: state.portfolioCandidate.universityName,
-                    major: state.portfolioCandidate.admissionUnitName, campus: state.portfolioCandidate.campusName, track: state.portfolioCandidate.trackName }], nextOffset: null };
+                const candidate = state.portfolioCandidate;
+                const allowed = { unitId: candidate.admissionUnitId, university: candidate.universityName, major: candidate.admissionUnitName,
+                    campus: candidate.campusName, track: candidate.trackName };
+                data = { items: options.legacyPortfolio ? [{ ...allowed, unitId: 'UNIT_BLOCKED_GA', university: '겹쳤던대학교', universityLimitReached: true }, allowed] : [allowed], nextOffset: null };
             } else if (input.type === 'admin_edit_report_portfolio') {
                 const { action, plan, group } = input.data, workspace = state.ws.reportFacts;
                 if (action === 'lock') {
@@ -279,6 +295,10 @@ async function prepare(page, options = {}) {
                     const slot = revised[`plan${plan}`].slots.find(item => item.group === group);
                     if (input.data.excludePrevious) workspace.portfolio.exclusions.push({ plan, group, unitId: slot.factId, label: '이전 나군 후보' });
                     slot.factId = input.data.unitId;
+                    if (workspace.clearedUniversitySlots) {
+                        workspace.clearedUniversitySlots = workspace.clearedUniversitySlots.filter(item => item.plan !== plan || item.group !== group);
+                        delete revised[`plan${plan}`].missingGroupReasons[group];
+                    }
                     workspace.record = { ...workspace.record, result: revised, revision: ++workspace.revision };
                     state.ws.reportContent.factsDigest = 'sha256:' + '8'.repeat(64);
                     state.ws.caseRevision++;
@@ -1026,6 +1046,7 @@ test('가군 고정 후 나군 후보만 검색·비교·교체하고 저장한 
     await expect(slot.getByRole('button', { name: 'A안 가군 후보 바꾸기', exact: true })).toHaveCount(0);
     await page.locator('[data-portfolio-slot="B.na"]').getByRole('button', { name: 'B안 나군 후보 바꾸기', exact: true }).click();
     const edit = page.getByRole('region', { name: 'B안 나군 후보 비교' });
+    await expect(page.locator('[data-portfolio-slot="B.na"]').getByRole('region', { name: 'B안 나군 후보 비교' })).toBeVisible();
     await edit.getByLabel('대학·캠퍼스·학과', { exact: true }).fill('새로운대 경영');
     await edit.getByRole('button', { name: '검색', exact: true }).click();
     await edit.getByRole('list', { name: '대학·학과 검색 결과' }).getByRole('button', { name: '새로운대학교 경영학과 합성캠퍼스 일반전형 점수 비교' }).click();
@@ -1054,4 +1075,43 @@ test('가군 고정 후 나군 후보만 검색·비교·교체하고 저장한 
     expect(requests.find(call => call.type === 'admin_edit_report_portfolio' && call.data.action === 'select').data)
         .toMatchObject({ plan: 'B', group: 'na', unitId: 'UNIT_NEW_NA', excludePrevious: true, expectedFactsRevision: 1 });
     expect(requests.find(call => call.type === 'admin_queue_report_content').data.factsDigest).toBe('sha256:' + '8'.repeat(64));
+});
+
+test('이전 중복 조합의 빈 자리에서 검색과 재추천을 열고 그 자리에 새 대학을 저장한다', async ({ page }) => {
+    await prepare(page, { facts: true, withFactsResult: true, withContent: true, portfolio: true, legacyPortfolio: true });
+    const slot = page.locator('[data-portfolio-slot="B.ga"]');
+    const other = page.locator('[data-portfolio-slot="B.na"]');
+    await expect(slot).toContainText('겹쳤던대학교 중복으로 비운 자리');
+    await expect(other).toContainText('겹쳤던대학교');
+    await expect(page.locator('#consultingReportPortfolioSummary')).toContainText('가군 중복 조정 · 선택 대기');
+    await page.setViewportSize({ width: 320, height: 900 });
+
+    const opener = slot.getByRole('button', { name: 'B안 가군 후보 선택', exact: true });
+    await opener.click();
+    const editor = slot.getByRole('region', { name: 'B안 가군 후보 비교' });
+    await expect(editor).toBeVisible();
+    await expect(opener).toHaveAttribute('aria-expanded', 'true');
+    expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await editor.getByRole('button', { name: '후보 비교 닫기', exact: true }).click();
+    await expect(opener).toBeFocused();
+    await expect(opener).toHaveAttribute('aria-expanded', 'false');
+    await opener.click();
+
+    await editor.getByRole('button', { name: '검색', exact: true }).click();
+    const blocked = editor.getByRole('listitem').filter({ hasText: '겹쳤던대학교' });
+    await expect(blocked).toContainText('B안에서 이 대학의 지원 한도를 채웠습니다.');
+    await expect(blocked.getByRole('button')).toHaveCount(0);
+    await editor.getByRole('button', { name: '이 자리 다시 추천', exact: true }).click();
+    const comparison = editor.locator('#consultingReportPortfolioComparison');
+    await expect(comparison).toContainText('새로운대학교');
+    await expect(comparison).toContainText('833.25');
+    await comparison.getByRole('button', { name: '이 후보 채택', exact: true }).click();
+    await expect(slot).toContainText('새로운대학교');
+    await expect(slot.getByRole('button', { name: 'B안 가군 후보 바꾸기', exact: true })).toBeFocused();
+    await expect(other).toContainText('겹쳤던대학교');
+    await expect(page.locator('#consultingReportPortfolioSummary')).toContainText('가군 새로운대학교');
+    const calls = await page.evaluate(() => window.__reportSource.calls);
+    expect(calls.find(call => call.type === 'admin_list_report_portfolio_candidates').data).toMatchObject({ plan: 'B', group: 'ga' });
+    expect(calls.filter(call => call.type === 'admin_edit_report_portfolio').map(({ data }) => [data.action, data.plan, data.group]))
+        .toEqual([['recommend', 'B', 'ga'], ['select', 'B', 'ga']]);
 });
