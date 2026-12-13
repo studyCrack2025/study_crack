@@ -880,6 +880,7 @@
                                     <button id="consultingReportApplyUniversityPolicy" type="button" class="consulting-btn consulting-btn-secondary" onclick="calculateConsultingReportFacts(false, true)">예외 적용 후 다시 계산</button>
                                 </div>
                             </details>
+                            <div id="consultingReportFactsResult"></div>
                             <section id="consultingReportPortfolioEditor" class="consulting-report-portfolio-editor" aria-labelledby="consultingReportPortfolioTitle" hidden>
                                 <div class="consulting-heading-row"><h4 id="consultingReportPortfolioTitle" tabindex="-1"></h4><button type="button" class="consulting-btn consulting-btn-secondary" onclick="closeConsultingReportPortfolio(true)">후보 비교 닫기</button></div>
                                 <form class="consulting-report-candidate-search" onsubmit="event.preventDefault(); searchConsultingReportPortfolio()">
@@ -893,7 +894,6 @@
                                 <div id="consultingReportPortfolioComparison" hidden></div>
                                 <details id="consultingReportExcludedCandidates" class="consulting-original" hidden><summary>이 자리의 추천 제외 후보</summary><div id="consultingReportExcludedList"></div></details>
                             </section>
-                            <div id="consultingReportFactsResult"></div>
                             <button id="consultingReportGenerateFromPortfolio" type="button" class="consulting-btn consulting-btn-primary" onclick="generateConsultingReportFromPortfolio()" hidden>이 포트폴리오로 보고서 생성</button>
                         </section>
                     <section id="consultingReportContentPanel" hidden class="consulting-report-source-section" aria-labelledby="consultingReportContentTitle" aria-busy="false">
