@@ -1,6 +1,7 @@
 const ADMIN_SECTIONS = ['dashboard', 'advanced-stats', 'sales-chart', 'students', 'tutors', 'notifications', 'qna', 'matching', 'consulting', 'calculator'];
 const ADMIN_CALCULATOR_PHASES = ['all', 'intake', 'onboarding', 'completed', 'expired', 'attention'];
-const ADMIN_CONSULTING_PHASES = ['all', 'intake', 'onboarding', 'written', 'report', 'final', 'completed', 'attention'];
+const ADMIN_CONSULTING_SORTS = ['receipt', 'created-desc', 'created-asc', 'updated-desc', 'updated-asc', 'name-asc', 'name-desc'];
+const ADMIN_CONSULTING_PHASES = ['all', 'payment', 'intake', 'onboarding', 'written', 'report', 'final', 'completed', 'attention'];
 const ADMIN_CONSULTING_TABS = ['overview', 'materials', 'written', 'report', 'final', 'service'];
 let adminRestoringLocation = false;
 let adminNavigationReady = false;
@@ -11,7 +12,9 @@ function readAdminLocation(hash = window.location.hash) {
     const [section, query = '', extra] = hash.replace(/^#/, '').split('?');
     if (!ADMIN_SECTIONS.includes(section) || extra !== undefined) return fallback;
     const params = new URLSearchParams(query);
-    if ([...params.keys()].some(key => !['sub', 'phase', 'student', 'record', 'case', 'tab'].includes(key) || params.getAll(key).length !== 1)) return fallback;
+    const allowed = ['sub', 'phase', 'student', 'record', 'case', 'tab'];
+    if (section === 'consulting') allowed.push('sort');
+    if ([...params.keys()].some(key => !allowed.includes(key) || params.getAll(key).length !== 1)) return fallback;
     if (section === 'qna') return { section, sub: ['waiting', 'read', 'done'].includes(params.get('sub')) ? params.get('sub') : 'waiting' };
     if (section === 'notifications') return { section, sub: ['inbox', 'send', 'sent'].includes(params.get('sub')) ? params.get('sub') : 'inbox' };
     if (section === 'calculator') {
@@ -24,6 +27,7 @@ function readAdminLocation(hash = window.location.hash) {
     }
     if (section !== 'consulting') return { section };
     const route = { section, phase: ADMIN_CONSULTING_PHASES.includes(params.get('phase')) ? params.get('phase') : 'all' };
+    if (ADMIN_CONSULTING_SORTS.includes(params.get('sort'))) route.sort = params.get('sort');
     if (params.has('case')) {
         if (!/^CASE_[0-9a-f-]{36}$/i.test(params.get('case') || '') || params.has('student') || params.has('record')) return route;
         route.caseId = params.get('case');
@@ -43,13 +47,14 @@ function writeAdminLocation(route, replace = false) {
     const params = new URLSearchParams();
     if (route.sub) params.set('sub', route.sub);
     if (route.phase) params.set('phase', route.phase);
+    if (route.sort && route.sort !== 'receipt') params.set('sort', route.sort);
     if (route.applicationId) params.set('student', route.applicationId);
     if (route.sourceResponseId) params.set('record', route.sourceResponseId);
     if (route.caseId) params.set('case', route.caseId);
     if (route.tab) params.set('tab', route.tab);
     const safe = readAdminLocation(`#${route.section}${params.size ? `?${params}` : ''}`);
     const canonical = new URLSearchParams();
-    for (const [key, field] of [['sub', 'sub'], ['phase', 'phase'], ['student', 'applicationId'], ['record', 'sourceResponseId'], ['case', 'caseId'], ['tab', 'tab']]) if (safe[field]) canonical.set(key, safe[field]);
+    for (const [key, field] of [['sub', 'sub'], ['phase', 'phase'], ['sort', 'sort'], ['student', 'applicationId'], ['record', 'sourceResponseId'], ['case', 'caseId'], ['tab', 'tab']]) if (safe[field]) canonical.set(key, safe[field]);
     const hash = `#${safe.section}${canonical.size ? `?${canonical}` : ''}`;
     if (window.location.hash === hash) return;
     window.history[replace ? 'replaceState' : 'pushState'](null, '', `${window.location.pathname}${window.location.search}${hash}`);

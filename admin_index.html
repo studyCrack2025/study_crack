@@ -461,7 +461,22 @@
         <div id="section-consulting" class="content-section consulting-admin">
             <section id="consultingDirectoryPanel" aria-labelledby="consultingDirectoryTitle" aria-busy="false">
                 <header class="consulting-admin-head"><div><p class="consulting-eyebrow">STUDYCRACK · 정시 컨설팅</p><h1 id="consultingDirectoryTitle">학생별 진행 관리</h1><p class="consulting-caption">단계를 선택하고 학생을 눌러 필요한 업무를 진행하세요.</p></div><button type="button" class="consulting-btn consulting-btn-secondary" onclick="loadConsultingDirectory()">목록 새로고침</button></header>
-                <label class="directory-phase-filter">컨설팅 진행 단계<select id="consultingDirectoryFilter" onchange="selectConsultingPhase(this.value)"><option value="all">전체</option><option value="intake">접수·입금</option><option value="onboarding">가입·조사서</option><option value="written">서면상담</option><option value="report">분석·보고서</option><option value="final">파이널 콜</option><option value="completed">완료</option><option value="attention">보류·거절·초대 취소</option></select></label>
+                <div class="directory-phase-filter">
+                    <label class="consulting-export-actions" for="consultingDirectoryFilter">컨설팅 진행 단계
+                        <select id="consultingDirectoryFilter" onchange="selectConsultingPhase(this.value)"><option value="all">전체</option><option value="payment">입금 미확인만</option><option value="intake">접수·입금</option><option value="onboarding">가입·조사서</option><option value="written">서면상담</option><option value="report">분석·보고서</option><option value="final">파이널 콜</option><option value="completed">완료</option><option value="attention">보류·거절·초대 취소</option></select>
+                    </label>
+                    <label class="consulting-export-actions" for="consultingDirectorySort">정렬 기준
+                        <select id="consultingDirectorySort" onchange="selectConsultingSort(this.value)">
+                            <option value="receipt">접수 ID 내림차순 (기존)</option>
+                            <option value="created-desc">신청일 최신순</option>
+                            <option value="created-asc">신청일 오래된순</option>
+                            <option value="updated-desc">최근 변경순</option>
+                            <option value="updated-asc">변경이 오래된순</option>
+                            <option value="name-asc">학생 이름 가나다순</option>
+                            <option value="name-desc">학생 이름 역순</option>
+                        </select>
+                    </label>
+                </div>
                 <div id="consultingDirectoryStatus" class="consulting-status" role="status" aria-live="polite"></div>
                 <details id="contactRecoveryPanel" class="consulting-admin-card consulting-admin-disclosure"><summary>연락처 정정 요청</summary><p role="status"></p><ul></ul><button type="button" class="consulting-btn consulting-btn-secondary" data-next hidden>다음 요청 보기</button></details>
                 <section id="consultingWrittenUnread" class="consulting-written-unread" aria-label="새 상담 메시지" hidden></section>
@@ -470,7 +485,7 @@
                     <button id="consultingExportOpen" type="button" class="consulting-btn consulting-btn-primary" onclick="openConsultingExportDialog()">CSV 내보내기</button>
                 </div>
                 <p id="consultingExportListStatus" class="consulting-status" role="status"></p>
-                <div class="consulting-admin-table-wrap"><table class="consulting-admin-table consulting-directory-table"><caption class="consulting-admin-sr-only">정시 컨설팅 신청자와 진행 상태</caption><thead><tr><th scope="col">학생</th><th scope="col">현재 상태</th><th scope="col">다음 할 일</th><th scope="col">최근 변경</th><th scope="col">상세</th></tr></thead><tbody id="consultingDirectoryBody"><tr><td colspan="5" class="empty-msg">학생 목록을 불러옵니다.</td></tr></tbody></table></div>
+                <div class="consulting-admin-table-wrap"><table class="consulting-admin-table consulting-directory-table"><caption class="consulting-admin-sr-only">정시 컨설팅 신청자와 진행 상태</caption><thead><tr><th scope="col">학생</th><th scope="col">현재 상태</th><th scope="col">다음 할 일</th><th scope="col" id="consultingDirectoryDate">최근 변경</th><th scope="col">상세</th></tr></thead><tbody id="consultingDirectoryBody"><tr><td colspan="5" class="empty-msg">학생 목록을 불러옵니다.</td></tr></tbody></table></div>
                 <div class="consulting-admin-pagination"><button id="consultingDirectoryPrevious" type="button" class="consulting-btn consulting-btn-secondary" onclick="previousConsultingDirectoryPage()" disabled>이전</button><span id="consultingDirectoryPage" aria-live="polite"></span><button id="consultingDirectoryNext" type="button" class="consulting-btn consulting-btn-secondary" onclick="nextConsultingDirectoryPage()" disabled>다음</button></div>
                 <div class="consulting-admin-tools-stack">
                 <details id="consultingScheduleBoard" class="consulting-admin-card consulting-admin-disclosure" ontoggle="toggleConsultingScheduleBoard()">
