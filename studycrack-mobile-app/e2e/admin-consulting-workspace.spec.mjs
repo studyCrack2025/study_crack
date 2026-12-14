@@ -144,7 +144,9 @@ async function prepare(page, hash = '', configure = () => {}) {
     const summary = (data, n) => {
         if (data.application.inviteRevoked) return { applicationId: applicationId(n), sourceResponseId: record(n), phase: 'attention', stateLabel: '초대 취소', nextAction: '초대 재발급', updatedAt: '2026-11-11T00:00:00.000Z' };
         const report = data.case?.workflowState === 'REPORT_REVIEW';
-        return { applicationId: applicationId(n), sourceResponseId: record(n), caseId: data.case?.caseId || null, studentName: data.listStudentName, studentNameMask: n === 2 ? '둘*생' : '합*생', phoneMask: '010-****-0000', phase: report ? 'report' : data.case || data.application.applicationState === 'INVITED' ? 'onboarding' : 'intake', stateLabel: report ? '보고서 검수' : data.case ? '자료 검수' : data.application.applicationState === 'INVITED' ? '초대 발급·가입 대기' : data.application.inputReviewRequired ? '신청 정보 보완' : '입금 확인 대기', nextAction: report ? '보고서 검수·승인' : '신청 정보·입금 확인', updatedAt: '2026-11-04T00:00:00.000Z' };
+        return { applicationId: applicationId(n), sourceResponseId: record(n), applicationState: data.application.applicationState,
+            createdAt: data.application.createdAt, held: data.application.paymentReviewStatus === 'hold',
+            caseId: data.case?.caseId || null, studentName: data.listStudentName, studentNameMask: n === 2 ? '둘*생' : '합*생', phoneMask: '010-****-0000', phase: report ? 'report' : data.case || data.application.applicationState === 'INVITED' ? 'onboarding' : 'intake', stateLabel: report ? '보고서 검수' : data.case ? '자료 검수' : data.application.applicationState === 'INVITED' ? '초대 발급·가입 대기' : data.application.inputReviewRequired ? '신청 정보 보완' : '입금 확인 대기', nextAction: report ? '보고서 검수·승인' : '신청 정보·입금 확인', updatedAt: data.application.updatedAt || '2026-11-04T00:00:00.000Z' };
     };
     const snapshot = {
         formVersion: 4,
@@ -1356,4 +1358,47 @@ test('날짜 조회 중 확정이 잠기고 닫은 뒤 늦은 응답은 다른 �
     await page.getByRole('button', { name: '← 학생 목록', exact: true }).click(); await openStudent(page, 0);
     await expect(dialog).not.toBeVisible();
     expect(state.calls.filter(call => call.type === 'admin_confirm_written_assignment')).toHaveLength(0);
+});
+
+test('정시 신청자 전체 정렬과 입금 미확인 필터는 상세 복귀 후에도 유지된다', async ({ page }) => {
+    const state = await prepare(page);
+    state.splitPages = true;
+    state.students[0].listStudentName = '한가상';
+    state.students[1].listStudentName = '김가상';
+    Object.assign(state.students[0].application, { createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-05T00:00:00Z', paymentReviewStatus: 'hold' });
+    Object.assign(state.students[1].application, { createdAt: '2026-11-02T00:00:00Z', paymentReviewStatus: 'verified' });
+    await enterConsulting(page);
+    const panel = page.locator('#consultingDirectoryPanel');
+    const sort = panel.getByRole('combobox', { name: '정렬 기준', exact: true });
+    const phase = panel.getByRole('combobox', { name: '컨설팅 진행 단계', exact: true });
+    const names = panel.locator('#consultingDirectoryBody tr td:first-child strong');
+    await expect(sort).toHaveValue('receipt');
+    await expect(names).toHaveText(['한가상']);
+    await sort.selectOption('created-desc');
+    await expect(names).toHaveText(['김가상', '한가상']);
+    await expect(panel.locator('#consultingDirectoryDate')).toHaveText('신청일');
+    await expect(panel.locator('#consultingDirectoryNext')).toBeDisabled();
+    await sort.selectOption('created-asc');
+    await expect(names).toHaveText(['한가상', '김가상']);
+    await sort.selectOption('updated-asc');
+    await expect(names).toHaveText(['김가상', '한가상']);
+    await expect(panel.locator('#consultingDirectoryDate')).toHaveText('최근 변경');
+    await sort.selectOption('updated-desc');
+    await expect(names).toHaveText(['한가상', '김가상']);
+    await sort.selectOption('name-asc');
+    await expect(names).toHaveText(['김가상', '한가상']);
+    await sort.selectOption('name-desc');
+    await expect(names).toHaveText(['한가상', '김가상']);
+    await phase.selectOption('payment');
+    await expect(names).toHaveText(['한가상']);
+    await expect(panel.locator('#consultingDirectoryBody')).toContainText('입금 확인 대기 · 보류');
+    expect(state.calls.filter(call => call.type === 'admin_list_consulting_students').at(-1).data.phase).toBe('intake');
+    await openStudent(page);
+    await page.getByRole('button', { name: '← 학생 목록' }).click();
+    await expect(phase).toHaveValue('payment');
+    await expect(sort).toHaveValue('name-desc');
+    await expect(names).toHaveText(['한가상']);
+    Object.assign(state.students[0].application, { applicationState: 'INVITED', paymentReviewStatus: 'verified' });
+    await panel.getByRole('button', { name: '목록 새로고침', exact: true }).click();
+    await expect(panel.locator('#consultingDirectoryBody')).toContainText('입금 미확인 신청이 없습니다.');
 });

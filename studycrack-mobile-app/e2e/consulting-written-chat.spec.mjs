@@ -34,7 +34,8 @@ async function install(page, role, s) {
     let result = {}, status = 200;
     if (s.denied && type.endsWith('list_written_messages')) return route.fulfill({ status: 403, json: { success: false, code: 'FORBIDDEN' } });
     if (type === 'counselor_list_written_sessions') result = { sessions: [session(s, role), ...(s.secondCase ? [session(s, role, s.secondCase)] : [])] };
-    else if (type.endsWith('get_written_session')) result = { session: session(s, role, data.caseId || caseId), note: { body: '학생에게 보이지 않는 메모', revision: 0 } };
+    else if (type.endsWith('get_written_session')) result = { session: session(s, role, data.caseId || caseId), note: { body: '학생에게 보이지 않는 메모', revision: 0 },
+      ...(role === 'student' && s.starterQuestions ? { starterQuestions: s.starterQuestions } : {}) };
     else if (type.endsWith('list_written_messages')) { if (s.holdCase && s.holdCase === data.caseId) await new Promise(resolve => { s.releaseReply = resolve; }); const messages = s.messages.filter(item => (!item.caseId || item.caseId === (data.caseId || caseId)) && (!data.afterMessageId || item.messageId > data.afterMessageId)); result = { messages, nextCursor: messages.at(-1)?.messageId || data.afterMessageId || null, hasMore: false, session: session(s, role, data.caseId || caseId) }; }
     else if (type.endsWith('send_written_message')) {
       let message = s.messages.find(item => item.clientMessageId === data.clientMessageId);
@@ -64,6 +65,47 @@ async function enter(page, role, state) { await install(page, role, state); awai
 async function send(page, body) { await page.getByLabel('상담 메시지', { exact: true }).fill(body); await page.getByRole('button', { name: '전송', exact: true }).click(); }
 async function fits(page) { expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true); }
 
+test('첫 질문은 조사서와 네 가지 예시를 제공하고 편집한 문장만 한 번 전송한다', async ({ page }, testInfo) => {
+  const s = fixture(), saved = '인천대 일본지역문화학과는 어떨까요?';
+  s.starterQuestions = [saved];
+  s.messages.push({ messageId: '01K' + String(++s.sequence).padStart(23, '0'), sessionId: session(s, 'student').sessionId,
+    senderRole: 'counselor', body: '오늘 함께 볼 후보가 있나요?', createdAt: new Date().toISOString() });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await enter(page, 'student', s);
+  const start = page.getByRole('region', { name: '첫 질문 선택' }), input = page.getByLabel('상담 메시지', { exact: true });
+  await expect(start.getByRole('button')).toHaveCount(4);
+  await expect(start).toContainText('다시 쓰지 않으셔도');
+  await expect(start.getByText('안녕하세요. 스터디크랙 정시 상담입니다.')).toBeInViewport({ ratio: 0.98 });
+  await expect(page.getByRole('log').getByRole('article')).toHaveCount(1);
+  await fits(page);
+  await page.screenshot({ path: testInfo.outputPath('written-first-question-320.png'), fullPage: true });
+  await start.getByText('조사서에 적은 질문부터').click();
+  await start.getByRole('button', { name: saved }).click();
+  await expect(input).toHaveValue(saved);
+  await start.getByRole('button', { name: saved }).click();
+  await expect(start).toContainText('이미 있는 질문');
+  const why = start.getByRole('button', { name: '제 점수와 합격 가능성은 어떻게 나왔나요?' });
+  await why.click();
+  await start.getByRole('button', { name: '취소' }).click();
+  await expect(input).toHaveValue(saved);
+  await input.fill('가'.repeat(1998)); await why.click();
+  await expect(start).toContainText('2,000자'); await expect(input).toHaveValue('가'.repeat(1998));
+  await input.fill(saved); await why.click();
+  await start.getByRole('button', { name: '작성한 글에 이어 넣기' }).click();
+  await expect(input).toHaveValue(saved + '\n이 전형에서 제 점수와 예상 컷이 어떻게 연결되는지, 왜 이 단계인지 설명해 주세요.');
+  expect(s.calls.filter(call => /send_written_message|create_written_reply/.test(call.type))).toEqual([]);
+  const edited = saved + ' 왜 소신인가요?';
+  await input.fill(edited); await page.getByRole('button', { name: '전송', exact: true }).click();
+  await expect(start).toHaveCount(0);
+  await page.getByText('질문 예시', { exact: true }).click();
+  await expect(page.getByRole('button', { name: '가·나·다군을 어떻게 짤까요?' })).toBeVisible();
+  await expect(page.getByText('조사서에 적은 질문부터')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('질문 예시', { exact: true })).toBeVisible();
+  await expect(start).toHaveCount(0);
+  expect(s.messages.filter(row => row.senderRole === 'student').map(row => row.body)).toEqual([edited]);
+});
+
 test('학생 상담 시간과 입장 대기 시각을 한국시간 24시간제로 통일한다', async ({ page }, testInfo) => {
   const s = fixture(); s.phase = 'before';
   s.sessionTimes = { startAt: '2026-11-17T08:00:00.000Z', endAt: '2026-11-17T08:30:00.000Z', entryAt: '2026-11-17T07:50:00.000Z' };
@@ -77,6 +119,7 @@ test('학생 상담 시간과 입장 대기 시각을 한국시간 24시간제�
 test('학생과 담당자 대화·실제 읽음·비공개 메모·완료가 연결되고 모바일 탭이 분리된다', async ({ page, browser }, testInfo) => {
   const s = fixture(), managerContext = await browser.newContext({ viewport: page.viewportSize() }), manager = await managerContext.newPage();
   await enter(page, 'student', s); await enter(manager, 'manager', s);
+  await expect(manager.getByRole('region', { name: '첫 질문 선택' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '답변 추천', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: '답변 추천', exact: true })).toHaveCount(0);
   await page.bringToFront(); await send(page, '<script>실행되지 않는 질문</script>'); await manager.bringToFront();
@@ -412,6 +455,8 @@ test('학생은 시작 전 사전 입장에서도 질문을 전송하고 사진�
   const notice = page.locator('.consulting-written-meta');
   await expect(notice).toContainText('사전 입장 시간입니다. 질문은 미리 보내실 수 있으며,');
   await expect(notice.locator('strong')).toHaveText('상담사 답변은 13:00부터 시작됩니다.');
+  await expect(page.getByRole('region', { name: '첫 질문 선택' })).toBeVisible();
+  await expect(page.getByText(/기초조사서에 적어/)).toHaveCount(0);
   await expect(notice).not.toContainText('상담 진행 중');
   await expect(page.getByRole('button', { name: '＋ 사진', exact: true })).toBeEnabled();
   const input = page.getByLabel('상담 메시지', { exact: true });

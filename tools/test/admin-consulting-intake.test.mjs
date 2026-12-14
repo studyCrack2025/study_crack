@@ -533,3 +533,54 @@ test('calculator purchases display and correct only the four collected fields', 
     assert.deepEqual(Object.keys(request.data.input).sort(), ['studentName', 'phone', 'email', 'payerName'].sort());
     assert.equal(calls.filter(call => call.type === 'admin_verify_manual_payment').length, 0);
 });
+
+test('정렬은 빈 중간 페이지까지 읽고 20명씩 표시하며 새로고침하면 변경된 인원에 맞춘다', async () => {
+    const { context, run, calls, get } = setup();
+    const items = Array.from({ length: 21 }, (_, i) => ({
+        ...student('APP_' + String(i).padStart(8, '0') + '-1111-4111-8111-111111111111'),
+        sourceResponseId: 'RECORD_' + i, studentName: '학생' + (i + 1), updatedAt: new Date(2026, 10, i + 1).toISOString()
+    }));
+    context.respond = ({ data }) => data.cursor === 'empty' ? { items: [], nextCursor: 'end' }
+        : data.cursor === 'end' ? { items: items.slice(20) } : { items: items.slice(0, 20), nextCursor: 'empty' };
+    await run("consultingDirectorySort = 'updated-desc'; loadConsultingDirectory()");
+    assert.deepEqual(calls.map(call => call.data.cursor), [null, 'empty', 'end']);
+    const rows = () => get('consultingDirectoryBody').children;
+    assert.equal(rows().length, 20);
+    assert.match(rows()[0].textContent, /학생21/);
+    await run('nextConsultingDirectoryPage()');
+    assert.equal(rows().length, 1);
+    assert.match(rows()[0].textContent, /학생1/);
+    assert.equal(calls.length, 3);
+    items.pop();
+    await run('loadConsultingDirectory()');
+    assert.equal(get('consultingDirectoryPrevious').disabled, true);
+    assert.equal(get('consultingDirectoryNext').disabled, true);
+    assert.equal(rows().length, 20);
+    assert.match(rows()[0].textContent, /학생20/);
+});
+
+test('입금 미확인은 접수한 승인 전 학생만 표시하고 보류·정보 보완을 포함한다', async () => {
+    const { context, run, calls, get } = setup();
+    const pending = { ...student(applicationId), applicationState: 'PAYMENT_REVIEW' };
+    const variants = [{ held: true }, { inputReviewRequired: true }, { applicationState: 'INVITED' },
+        { applicationState: 'REJECTED' }, { inviteRevoked: true }, { deleting: true }, { caseId: 'synthetic', held: true }];
+    context.respond = () => ({ items: variants.map((state, i) => ({ ...pending, ...state, studentName: '합성' + i })) });
+    await run("consultingWorkspacePhase = 'payment'; loadConsultingDirectory()");
+    assert.equal(calls[0].data.phase, 'intake');
+    assert.match(get('consultingDirectoryStatus').textContent, /총 2명/);
+    assert.match(get('consultingDirectoryBody').textContent, /합성0.*합성1/);
+    assert.doesNotMatch(get('consultingDirectoryBody').textContent, /합성[2-6]/);
+    context.respond = () => ({ items: [{ ...pending, applicationState: 'INVITED' }] });
+    await run('loadConsultingDirectory()');
+    assert.match(get('consultingDirectoryBody').textContent, /입금 미확인 신청이 없습니다/);
+});
+
+test('전체 정렬 중 커서가 반복되면 일부 결과를 전체처럼 보여주지 않는다', async () => {
+    const { context, run, get, calls } = setup();
+    context.respond = () => ({ items: [student(applicationId)], nextCursor: 'same' });
+    await run("consultingDirectorySort = 'name-asc'; loadConsultingDirectory()");
+    assert.equal(calls.length, 2);
+    assert.equal(get('consultingDirectoryStatus').dataset.state, 'error');
+    assert.equal(get('consultingDirectoryNext').disabled, true);
+    assert.doesNotMatch(get('consultingDirectoryBody').textContent, /S\*\*\*/);
+});
