@@ -68,9 +68,21 @@ test('웹과 모바일 환불 FAQ는 동일한 착수 기준과 예외를 표시
   await page.goto('/qna.html');
   const webFaq = page.locator('.faq-item').filter({ hasText: '환불 규정이 궁금합니다.' });
   await webFaq.locator('.faq-question').click();
-  await expect(webFaq.locator('.faq-answer')).toBeVisible();
-  await expect(webFaq).toContainText('분석 착수 전 요청은 전액 환불');
-  await webFaq.getByRole('link', { name: '환불 규정 전문 보기' }).click();
+  const answer = webFaq.locator('.faq-answer');
+  await expect(answer).toBeVisible();
+  await expect(answer).toContainText('분석 착수 전 요청은 전액 환불');
+  // A visible answer can still clip the link and scroll underneath the click.
+  await expect.poll(() => answer.evaluate(el =>
+    el.clientHeight > 0 && el.clientHeight === el.scrollHeight && el.getAnimations().length === 0
+  ), { message: '환불 안내가 잘리지 않고 완전히 펼쳐져야 합니다' }).toBe(true);
+  const refundLink = answer.getByRole('link', { name: '환불 규정 전문 보기', exact: true });
+  await expect(refundLink).toHaveAttribute('href', '/refund');
+  const [response] = await Promise.all([
+    page.waitForResponse(new URL('/refund', page.url()).href, { timeout: 5000 }),
+    refundLink.click()
+  ]);
+  expect(response.request().isNavigationRequest()).toBe(true);
+  expect(response.status()).toBe(200);
   await expect(page).toHaveURL(/\/refund$/);
   await expect(page.locator('#refund')).toContainText('가분적 서비스의 미제공 부분');
   await page.goto('/studycrack-mobile.html?screen=customerSupport');
