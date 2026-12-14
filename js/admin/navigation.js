@@ -1,6 +1,7 @@
 const ADMIN_SECTIONS = ['dashboard', 'advanced-stats', 'sales-chart', 'students', 'tutors', 'notifications', 'qna', 'matching', 'consulting', 'calculator'];
 const ADMIN_CALCULATOR_PHASES = ['all', 'intake', 'onboarding', 'completed', 'expired', 'attention'];
-const ADMIN_CONSULTING_SORTS = ['receipt', 'created-desc', 'created-asc', 'updated-desc', 'updated-asc', 'name-asc', 'name-desc'];
+const ADMIN_CONSULTING_DEFAULT_SORT = 'created-desc';
+const ADMIN_CONSULTING_SORTS = [ADMIN_CONSULTING_DEFAULT_SORT, 'created-asc', 'updated-desc', 'updated-asc', 'name-asc', 'name-desc'];
 const ADMIN_CONSULTING_PHASES = ['all', 'payment', 'intake', 'onboarding', 'written', 'report', 'final', 'completed', 'attention'];
 const ADMIN_CONSULTING_TABS = ['overview', 'materials', 'written', 'report', 'final', 'service'];
 let adminRestoringLocation = false;
@@ -47,7 +48,7 @@ function writeAdminLocation(route, replace = false) {
     const params = new URLSearchParams();
     if (route.sub) params.set('sub', route.sub);
     if (route.phase) params.set('phase', route.phase);
-    if (route.sort && route.sort !== 'receipt') params.set('sort', route.sort);
+    if (route.sort && route.sort !== ADMIN_CONSULTING_DEFAULT_SORT) params.set('sort', route.sort);
     if (route.applicationId) params.set('student', route.applicationId);
     if (route.sourceResponseId) params.set('record', route.sourceResponseId);
     if (route.caseId) params.set('case', route.caseId);

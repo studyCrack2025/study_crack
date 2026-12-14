@@ -467,8 +467,7 @@
                     </label>
                     <label class="consulting-export-actions" for="consultingDirectorySort">정렬 기준
                         <select id="consultingDirectorySort" onchange="selectConsultingSort(this.value)">
-                            <option value="receipt">접수 ID 내림차순 (기존)</option>
-                            <option value="created-desc">신청일 최신순</option>
+                            <option value="created-desc" selected>신청일 최신순</option>
                             <option value="created-asc">신청일 오래된순</option>
                             <option value="updated-desc">최근 변경순</option>
                             <option value="updated-asc">변경이 오래된순</option>
@@ -485,7 +484,7 @@
                     <button id="consultingExportOpen" type="button" class="consulting-btn consulting-btn-primary" onclick="openConsultingExportDialog()">CSV 내보내기</button>
                 </div>
                 <p id="consultingExportListStatus" class="consulting-status" role="status"></p>
-                <div class="consulting-admin-table-wrap"><table class="consulting-admin-table consulting-directory-table"><caption class="consulting-admin-sr-only">정시 컨설팅 신청자와 진행 상태</caption><thead><tr><th scope="col">학생</th><th scope="col">현재 상태</th><th scope="col">다음 할 일</th><th scope="col" id="consultingDirectoryDate">최근 변경</th><th scope="col">상세</th></tr></thead><tbody id="consultingDirectoryBody"><tr><td colspan="5" class="empty-msg">학생 목록을 불러옵니다.</td></tr></tbody></table></div>
+                <div class="consulting-admin-table-wrap"><table class="consulting-admin-table consulting-directory-table"><caption class="consulting-admin-sr-only">정시 컨설팅 신청자와 진행 상태</caption><thead><tr><th scope="col">학생</th><th scope="col">현재 상태</th><th scope="col">다음 할 일</th><th scope="col" id="consultingDirectoryDate">신청일</th><th scope="col">상세</th></tr></thead><tbody id="consultingDirectoryBody"><tr><td colspan="5" class="empty-msg">학생 목록을 불러옵니다.</td></tr></tbody></table></div>
                 <div class="consulting-admin-pagination"><button id="consultingDirectoryPrevious" type="button" class="consulting-btn consulting-btn-secondary" onclick="previousConsultingDirectoryPage()" disabled>이전</button><span id="consultingDirectoryPage" aria-live="polite"></span><button id="consultingDirectoryNext" type="button" class="consulting-btn consulting-btn-secondary" onclick="nextConsultingDirectoryPage()" disabled>다음</button></div>
                 <div class="consulting-admin-tools-stack">
                 <details id="consultingScheduleBoard" class="consulting-admin-card consulting-admin-disclosure" ontoggle="toggleConsultingScheduleBoard()">
