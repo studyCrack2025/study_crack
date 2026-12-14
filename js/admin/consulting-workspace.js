@@ -2,7 +2,7 @@ let consultingWorkspaceGeneration = 0;
 let consultingWorkspaceStudent = null;
 let consultingWorkspaceReference = null;
 let consultingWorkspacePhase = 'all';
-let consultingDirectorySort = 'receipt';
+let consultingDirectorySort = 'created-desc';
 let consultingDirectoryResults = null;
 let consultingDirectoryCursor = null;
 let consultingDirectoryNextCursor = null;
@@ -136,7 +136,7 @@ async function refreshConsultingWorkspaceStudent() {
 }
 function activateConsultingWorkspace(route) {
     const phase = ADMIN_CONSULTING_PHASES.includes(route.phase) ? route.phase : 'all';
-    const sort = route.sort && ADMIN_CONSULTING_SORTS.includes(route.sort) ? route.sort : 'receipt';
+    const sort = ADMIN_CONSULTING_SORTS.includes(route.sort) ? route.sort : ADMIN_CONSULTING_DEFAULT_SORT;
     if (phase !== consultingWorkspacePhase || sort !== consultingDirectorySort) { consultingDirectoryCursor = null; consultingDirectoryNextCursor = null; consultingDirectoryPreviousCursors = []; }
     consultingDirectoryResults = null;
     consultingDirectorySort = sort;
@@ -160,7 +160,7 @@ function activateConsultingWorkspace(route) {
     document.getElementById('consultingDirectoryTitle').scrollIntoView({ block: 'start' });
     return loadConsultingDirectory();
 }
-function renderConsultingDirectory(items, empty = '이 페이지에 해당 단계의 학생이 없습니다. 다음 페이지가 있으면 계속 확인해주세요.', issues = []) {
+function renderConsultingDirectory(items, empty = '해당 단계의 학생이 없습니다.', issues = []) {
     const body = document.getElementById('consultingDirectoryBody'); body.replaceChildren();
     const byApplication = consultingDirectorySort.startsWith('created-');
     const dateLabel = byApplication ? '신청일' : '최근 변경';
@@ -195,7 +195,6 @@ function renderConsultingDirectory(items, empty = '이 페이지에 해당 단�
     appendConsultingDirectoryIssues(body, issues);
 }
 function sortConsultingApplicants(items, sort) {
-    if (sort === 'receipt') return;
     const direction = sort.endsWith('-asc') ? 1 : -1;
     if (sort.startsWith('name-')) {
         const collator = new Intl.Collator('ko', { numeric: true });
@@ -212,9 +211,9 @@ function sortConsultingApplicants(items, sort) {
 }
 
 async function readConsultingDirectory(generation, phase, sort, cached) {
-    const payment = phase === 'payment', collect = payment || sort !== 'receipt';
+    const payment = phase === 'payment';
     const items = [], issues = [], seen = new Set();
-    let cursor = collect ? null : consultingDirectoryCursor, unavailableCount = 0, recoveryPending = false, exportLimit;
+    let cursor = null, unavailableCount = 0, recoveryPending = false, exportLimit;
     if (cached) return consultingDirectorySlice(cached);
     do {
         const data = await requestConsultingAdmin('admin_list_consulting_students', { phase: payment ? 'intake' : phase, cursor, productType: 'consulting' });
@@ -231,13 +230,12 @@ async function readConsultingDirectory(generation, phase, sort, cached) {
             items.push(item);
         }
         cursor = data.nextCursor || null;
-        if (!collect || !cursor) break;
+        if (!cursor) break;
         if (seen.has(cursor)) throw new Error('목록 페이지가 반복됩니다.');
         seen.add(cursor);
         consultingWorkspaceStatus('consultingDirectoryStatus', `전체 목록을 확인하고 있습니다. · ${items.length}명`);
     } while (cursor);
     const meta = { unavailableCount, unidentifiedCount: unavailableCount - issues.length, recoveryPending, exportLimit };
-    if (!collect) return { ...meta, items, issueRows: issues, nextCursor: cursor };
     sortConsultingApplicants(items, sort);
     consultingDirectoryResults = { ...meta, items, issueRows: payment ? [] : issues };
     return consultingDirectorySlice(consultingDirectoryResults);
@@ -277,7 +275,7 @@ async function loadConsultingDirectory(cached = null) {
         document.getElementById('consultingDirectoryPage').textContent = `${consultingDirectoryPreviousCursors.length + 1}페이지 · ${data.items.length}명`;
         const title = { payment: '입금 미확인 (보류·정보 보완 포함)', all: '전체 신청', attention: '보류·거절·초대 취소' }[phase] || consultingPhaseTitles[phase];
         const { unavailableCount: unavailable, unidentifiedCount: unidentified, total } = data;
-        const count = total == null ? `현재 페이지 ${data.items.length}명` : `총 ${total}명`;
+        const count = `총 ${total}명`;
         const warning = unavailable ? ` · 확인 필요 ${unavailable}건${unidentified ? ` · 개별 정보 확인 전 ${unidentified}건` : ''}${phase === 'payment' ? ' (전체 목록에서 확인)' : ''}` : '';
         consultingWorkspaceStatus('consultingDirectoryStatus', `${title} · ${count}${warning}${consultingDirectoryNextCursor ? ' · 다음 페이지가 있습니다.' : ''}`, unavailable ? 'error' : 'success');
     } catch (_error) {
