@@ -14,6 +14,7 @@ export function useWrittenChat(binding, caseId, manager) {
   const [resource, setResource] = React.useState({ status: 'loading', session: null, note: { body: '', revision: 0 } });
   const [messages, setMessages] = React.useState([]), [outbox, setOutbox] = React.useState([]);
   const [connection, setConnection] = React.useState('connecting');
+  const [historyReady, setHistoryReady] = React.useState(false);
   const sessionRef = React.useRef(null), messagesRef = React.useRef([]), pendingSend = React.useRef(new Map());
   const live = React.useRef(false), refreshRef = React.useRef(() => {}), readThrough = React.useRef(''), readJob = React.useRef(null);
   const merge = React.useCallback(incoming => {
@@ -27,14 +28,16 @@ export function useWrittenChat(binding, caseId, manager) {
     live.current = true;
     let timer, controller, running = false, repeat = false, stopped = false, fatal = false, changedSession = false, failures = 0, unchangedCount = 0, cursor = null;
     const sessionRequest = signal => manager ? getCounselorWrittenSession(binding, caseId, signal) : getStudentWrittenSession(binding, signal);
-    const acceptSession = (session, note) => {
+    const acceptSession = (session, note, starters) => {
       if (sessionRef.current?.sessionId && session.sessionId !== sessionRef.current.sessionId) {
         stopped = true; fatal = true; changedSession = true; setConnection('changed');
-        setResource(value => ({ ...value, session: { ...value.session, writable: false, readOnly: true } }));
+        setResource(value => ({ ...value, starterQuestions: null, session: { ...value.session, writable: false, readOnly: true } }));
         throw Object.assign(new Error('Session changed'), { sessionChanged: true });
       }
       sessionRef.current = session;
-      setResource(value => ({ status: 'ready', session, note: note || value.note }));
+      setResource(value => ({ status: 'ready', session, note: note || value.note,
+        starterQuestions: manager || session.readOnly || !session.entryAllowed || !session.writable ? null
+          : starters === undefined ? value.starterQuestions : starters }));
     };
     const schedule = delay => { clearTimeout(timer); if (!stopped) timer = setTimeout(poll, delay); };
     async function poll() {
@@ -50,7 +53,7 @@ export function useWrittenChat(binding, caseId, manager) {
         if (!session || !session.entryAllowed || session.readOnly && session.status !== 'completed') {
           result = await sessionRequest(controller.signal);
           if (controller.signal.aborted) return;
-          if (result.ok) acceptSession(result.data.session, result.data.note);
+          if (result.ok) acceptSession(result.data.session, result.data.note, result.data.starterQuestions ?? null);
         }
         if (!result || result.ok) {
           const current = sessionRef.current;
@@ -63,6 +66,7 @@ export function useWrittenChat(binding, caseId, manager) {
               merge(incoming);
               if (incoming.length) cursor = result.data.nextCursor || incoming.at(-1).messageId;
               if (result.data.session) acceptSession(result.data.session);
+              if (!result.data.hasMore) setHistoryReady(true);
               unchangedCount = incoming.length ? 0 : unchangedCount + 1;
               delay = result.data.hasMore ? 0 : nextWrittenPollDelay({ changed: Boolean(incoming.length), unchangedCount, writable: sessionRef.current.writable, preparing: sessionRef.current.canCompose === true });
               if (!result.data.hasMore && sessionRef.current.status === 'completed') stopped = true;
@@ -76,11 +80,12 @@ export function useWrittenChat(binding, caseId, manager) {
         if (result && !result.ok) {
           if (result.code === 'SESSION_ENTRY_NOT_OPEN' || result.code === 'MESSAGE_SESSION_CHANGED') {
             const updated = await sessionRequest(controller.signal);
-            if (!controller.signal.aborted && updated.ok) acceptSession(updated.data.session, updated.data.note);
+            if (!controller.signal.aborted && updated.ok) acceptSession(updated.data.session, updated.data.note, updated.data.starterQuestions ?? null);
           }
           failures++;
           setConnection(denied(result) ? 'denied' : 'reconnecting');
-          setResource(value => ({ ...value, status: value.session ? 'ready' : 'error', error: result.error }));
+          setResource(value => ({ ...value, status: value.session ? 'ready' : 'error', error: result.error,
+            starterQuestions: denied(result) ? null : value.starterQuestions }));
           if (denied(result)) { stopped = true; fatal = true; }
           delay = Math.min(30000, 2000 * 2 ** Math.min(failures, 4));
         } else { failures = 0; setConnection('connected'); }
@@ -131,5 +136,5 @@ export function useWrittenChat(binding, caseId, manager) {
     } catch { /* 읽음 실패는 대화 전송을 막지 않습니다. */ }
     finally { readJob.current = null; }
   };
-  return { resource, messages, outbox, connection, send, retry: attempt, discard: item => setOutbox(value => value.filter(row => row.clientMessageId !== item.clientMessageId)), markRead, refresh: () => refreshRef.current() };
+  return { resource, messages, outbox, connection, historyReady, send, retry: attempt, discard: item => setOutbox(value => value.filter(row => row.clientMessageId !== item.clientMessageId)), markRead, refresh: () => refreshRef.current() };
 }

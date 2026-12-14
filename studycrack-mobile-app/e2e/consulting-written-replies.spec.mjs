@@ -450,3 +450,24 @@ test('질문마다 공식 출처와 검토가 필요한 초안을 확인하고 �
   await expect(page.getByLabel('상담 메시지', { exact: true })).toHaveValue(bodies[0]);
   expect(sent(s)).toHaveLength(0);
 });
+test('계산기 지원 단계와 상담사의 조합 판단을 구분한다', async ({ page }) => {
+  const s = fixture(), sample = structuredClone(numericalReply), unit = sample.evidence.units[0];
+  Object.assign(unit, { admissionTrackName: '일반전형', preferenceRank: 1, scoreScope: 'admission_score', projectedInputs: false,
+    peerEstimate: false, scoreInputEstimated: false, possibilityIndex: null, riskBand: 'unknown',
+    calculator: { scope: 'admission_score', assumed: 0, band: 'neutral', percent: 63, low: 60, high: 66, floor: false, capacity: 7, history: false, seatsChanged: false },
+    assessment: { candidateRef: unit.admissionUnitId, passDelta: 3, registered70Delta: -2, role: 'near', reasonCodes: [] } });
+  s.contractV2 = true;
+  s.numerical = { drafts: bodies.map((body, index) => ({ style: index ? 'empathic' : 'core', body, sourceRefs: ['S1', 'M03'] })), evidence: {
+    ...sample.evidence, version: 'written-reply-evidence-v2', units: [unit], searchIncomplete: false, catalogMatches: [],
+    uses: ['core', 'empathic'].map(style => ({ style, claims: sample.evidence.uses[0].claims, catalogMatchIds: [] })) } };
+  await enter(page, s, { desktop: true });
+  await panel(page).getByRole('button', { name: '최근 학생 질문 선택' }).click();
+  await generate(page);
+  const evidence = panel(page).locator('.consulting-reply-card').first().locator('.consulting-reply-evidence');
+  await evidence.locator(':scope > summary').click();
+  await expect(evidence).toContainText('소신 · 약 63% (60~66%)');
+  await expect(evidence).toContainText('원서 조합');
+  await expect(evidence).toContainText('컷 근처');
+  await expect(evidence).not.toContainText('적정 검토');
+  expect(sent(s)).toHaveLength(0);
+});

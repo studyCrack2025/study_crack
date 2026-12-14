@@ -6,6 +6,7 @@ import { CONSULTING_ROUTES, navigateConsulting } from '../route-model.js';
 import { useWrittenChat } from '../use-written-chat.js';
 import { useWrittenPhotos } from '../use-written-photos.js';
 import { WrittenChatPhoto } from '../components/WrittenChatPhoto.jsx';
+import { WrittenQuestionStarters } from '../components/WrittenQuestionStarters.jsx';
 import { useWrittenPreparation, WrittenPreparation, WRITTEN_CHECKLIST } from '../components/WrittenChatTools.jsx';
 import { useWrittenReplySuggestions } from '../use-written-reply-suggestions.js';
 import { mergeReplyDraft, writtenReplyUnavailableReason } from '../written-reply-model.js';
@@ -45,6 +46,11 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
   const [working, setWorking] = React.useState(false), [newCount, setNewCount] = React.useState(0);
   const scroll = React.useRef(null), room = React.useRef(null), tools = React.useRef(null), picker = React.useRef(null), composer = React.useRef(null), bottom = React.useRef(true), seen = React.useRef(new Set());
   const [composerExpanded, setComposerExpanded] = React.useState(false);
+  const canWrite = session?.writable && !['denied', 'changed'].includes(connection), canManage = session?.canManage === true;
+  const canCompose = (session?.canCompose ?? session?.writable) === true && !['denied', 'changed'].includes(connection) && !session.serviceHold && !session.observer;
+  const showStarters = !manager && chat.historyReady && canWrite && canCompose && session.entryAllowed && session.status !== 'completed' && !session.readOnly && !outbox.length;
+  const firstQuestion = showStarters && !messages.some(row => row.senderRole === 'student' && row.sessionId === session.sessionId);
+  const welcomeSeen = React.useRef(false);
   React.useLayoutEffect(() => { if (bottom.current) scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); }, [composerExpanded]);
   const toggleComposer = () => {
     const node = composer.current, focused = document.activeElement === node, start = node?.selectionStart, end = node?.selectionEnd;
@@ -70,9 +76,19 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
   React.useLayoutEffect(() => {
     const incoming = messages.filter(item => !seen.current.has(item.messageId));
     messages.forEach(item => seen.current.add(item.messageId));
+    if (firstQuestion && !welcomeSeen.current && scroll.current) {
+      welcomeSeen.current = true;
+      const node = scroll.current;
+      const top = node.lastElementChild.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop;
+      node.scrollTop = Math.max(0, top - 96);
+      bottom.current = node.scrollHeight <= node.clientHeight + node.scrollTop + 1;
+      setNewCount(0);
+      latestRead.current();
+      return;
+    }
     if (bottom.current) { scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); setNewCount(0); latestRead.current(); }
     else setNewCount(value => value + incoming.length);
-  }, [messages, outbox, tab]);
+  }, [messages, outbox, tab, firstQuestion]);
   React.useEffect(() => {
     if (!scroll.current || !globalThis.ResizeObserver) return;
     const observer = new ResizeObserver(() => { if (bottom.current) scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); });
@@ -124,8 +140,6 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
   };
   if (resource.status === 'loading') return <main className="consulting-v2-center"><p className="consulting-v2-loading">서면상담을 불러오고 있습니다.</p></main>;
   if (!session) return <main className="consulting-v2-center"><section className="consulting-v2-card"><h1>서면상담 연결 확인</h1><p role="status">{resource.error}</p><button type="button" onClick={chat.refresh}>다시 연결</button><button type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.home)}>나의 컨설팅</button></section></main>;
-  const canWrite = session.writable && !['denied', 'changed'].includes(connection), canManage = session.canManage === true;
-  const canCompose = (session.canCompose ?? session.writable) === true && !['denied', 'changed'].includes(connection) && !session.serviceHold && !session.observer;
   const serverTime = Date.parse(session.serverTime || new Date().toISOString());
   const preparing = session.entryAllowed && serverTime < Date.parse(session.startAt);
   const finished = session.status === 'completed';
@@ -138,9 +152,10 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
       {manager ? <div className="consulting-reply-toolbar">{suggestion.selecting ? <><span>{suggestion.range?.end ? `${suggestion.selected.length}개 메시지 선택` : suggestion.range?.start ? '끝 메시지를 선택해주세요.' : '시작 메시지를 선택해주세요.'}</span><button type="button" disabled={Boolean(suggestion.issue) || ['pending', 'checking'].includes(suggestion.phase) || suggestion.retrySeconds > 0} onClick={generateReply}>선택 범위로 추천</button><button type="button" onClick={suggestion.clear}>선택 닫기</button></> : <button type="button" disabled={!replyAllowed} onClick={selectReplyRange}>대화를 선택해 답변 추천</button>}</div> : null}
       {['denied', 'reconnecting', 'offline', 'changed'].includes(connection) ? <div className="consulting-written-feedback">{connection === 'changed' ? '상담 일정이 변경됐어요. 미전송 내용을 확인하고 변경된 상담을 다시 열어주세요.' : connection === 'denied' ? '접근 권한을 확인한 뒤 다시 연결해주세요.' : '연결을 복구하면 마지막 대화부터 불러와요.'}<button type="button" onClick={() => leave(chat.refresh)}>다시 연결</button></div> : null}
       {!session.entryAllowed ? <div className="consulting-written-empty"><strong>상담을 준비하고 있어요</strong><p>{dateLabel(session.entryAt || new Date(Date.parse(session.startAt) - 600000))}부터 입장할 수 있어요.</p><p>{manager ? '입장 후 학생 질문을 확인하고 답변을 미리 준비할 수 있습니다. 전송은 예약된 시작 시각부터 가능합니다.' : '입장 후 질문과 사진을 미리 보내주세요. 상담사 답변은 예약된 시작 시각부터 도착합니다.'}</p></div> : <div ref={scroll} className="consulting-written-messages" role="log" aria-label="상담 대화" aria-live="polite" onScroll={() => { const node = scroll.current; bottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 72; if (bottom.current) { setNewCount(0); latestRead.current(); } }}>
-        {!messages.length && !outbox.length ? <div className="consulting-written-empty">{canWrite ? '궁금한 점을 보내주세요. 텍스트와 사진으로 함께 살펴볼게요.' : '아직 작성된 메시지가 없습니다.'}</div> : null}
+        {!showStarters && !messages.length && !outbox.length ? <div className="consulting-written-empty">{canWrite ? '궁금한 점을 보내주세요. 텍스트와 사진으로 함께 살펴볼게요.' : '아직 작성된 메시지가 없습니다.'}</div> : null}
         {messages.map((message, index) => <article key={message.messageId} data-reply-selected={replyAllowed && (suggestion.selected.some(row => row.messageId === message.messageId) || suggestion.range?.start === message.messageId)} data-owner={message.senderRole === (manager ? 'counselor' : 'student') && !session.observer ? 'me' : 'other'}><strong>{message.senderRole === 'student' ? '학생' : '상담사'}</strong>{replyAllowed && suggestion.selecting ? <button type="button" className="consulting-reply-pick" aria-label={`${index + 1}번째 메시지를 범위 ${suggestion.range?.start && !suggestion.range?.end ? '끝' : '시작'}으로 선택`} aria-pressed={suggestion.selected.some(row => row.messageId === message.messageId) || suggestion.range?.start === message.messageId} onClick={() => suggestion.choose(message.messageId)}>{suggestion.range?.start && !suggestion.range?.end ? '여기까지 선택' : '여기서부터 선택'}</button> : null}{message.body ? <p>{message.body}</p> : null}{message.attachments?.map(file => <WrittenChatPhoto key={file.fileId} binding={binding} caseId={session.caseId} file={file} />)}<time>{formatWrittenMessageTime(message.createdAt)}{message.senderRole === (manager ? 'counselor' : 'student') ? ` · ${session.otherReadThroughId >= message.messageId ? '읽음' : '전송됨'}` : ''}</time></article>)}
         {outbox.map(item => <article key={item.clientMessageId} data-owner="me" data-delivery={item.status}><strong>내 메시지</strong>{item.body ? <p>{item.body}</p> : null}{item.attachments.map(file => <WrittenChatPhoto key={file.fileId} binding={binding} caseId={session.caseId} file={file} />)}<small>{item.status === 'sending' ? '전송 중…' : item.error || '전송하지 못했어요.'}</small>{item.status === 'failed' ? <div><button type="button" disabled={!canWrite} onClick={() => chat.retry(item)}>다시 보내기</button><button type="button" onClick={() => chat.discard(item)}>미전송 표시 지우기</button></div> : null}</article>)}
+        {showStarters && <WrittenQuestionStarters key={firstQuestion ? 'welcome' : 'examples'} first={firstQuestion} questions={firstQuestion ? resource.starterQuestions : null} draft={draft} onInsert={setDraft} />}
       </div>}
       {newCount ? <button className="consulting-chat-new" type="button" onClick={() => { bottom.current = true; scroll.current?.scrollTo({ top: scroll.current.scrollHeight, behavior: 'smooth' }); setNewCount(0); latestRead.current(); }}>새 메시지 {newCount}개 ↓</button> : null}
       {session.entryAllowed ? <footer><label className="consulting-chat-input-label" htmlFor="written-message">상담 메시지</label><textarea ref={composer} id="written-message" enterKeyHint="send" value={draft} maxLength="2000" disabled={!canCompose} onFocus={() => { if (canCompose) chat.refresh(); }} onChange={event => setDraft(event.target.value)} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; compositionEndedAt.current = Date.now(); }} onKeyDown={event => { if (shouldSendWrittenEnter(event, { composing: composing.current, compositionEndedAt: compositionEndedAt.current })) { event.preventDefault(); send(); } }} placeholder={canCompose ? canWrite ? 'Enter로 전송 · Shift+Enter로 줄바꿈' : '답변을 미리 작성해주세요. 시작 시각부터 전송할 수 있습니다.' : '현재는 메시지를 작성할 수 없습니다.'} />
