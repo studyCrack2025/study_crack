@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 const applicationId = 'APP_123e4567-e89b-12d3-a456-426614174000';
 const bankTransfer = { bankName: '시험은행', accountNumber: '000-000-000000', accountHolder: '시험사업자' };
 async function prepare(page, options = {}) {
-  const state = { submits: [], attributionRequests: [], application: null, amount: 200000, attributionVersion: 2, ...options };
+  const state = { submits: [], lookups: [], attributionRequests: [], application: null, amount: 200000, attributionVersion: 2, ...options };
   await page.clock.setFixedTime(new Date('2026-11-19T09:00:00.000Z'));
   await page.addInitScript(({ denied }) => {
     window.enrollmentCopiedValues = [];
@@ -47,7 +47,11 @@ async function prepare(page, options = {}) {
       if (state.loseReply) return route.abort('failed');
       return route.fulfill({ status: 202, json: { success: true, data: state.application } });
     }
-    if (type === 'public_get_site_application') return route.fulfill({ status: state.application ? 200 : 404, json: state.application ? { success: true, data: state.application } : { success: false, code: 'SITE_APPLICATION_NOT_FOUND' } });
+    if (type === 'public_get_site_application') {
+      state.lookups.push(data);
+      if (state.lookupUnavailable) return route.fulfill({ status: 503, json: { success: false } });
+      return route.fulfill({ status: state.application ? 200 : 404, json: state.application ? { success: true, data: state.application } : { success: false, code: 'SITE_APPLICATION_NOT_FOUND' } });
+    }
     throw new Error(`Unexpected request: ${type}`);
   });
   await page.goto(options.landing || '/2027-jungsi-consulting#consulting');
@@ -118,6 +122,8 @@ test('closing the modal during token lookup prevents a stale application submiss
   state.releaseAttribution(); await expect(page.locator('#jungsiEnrollment')).not.toBeVisible();
   await page.locator('#consultingApply').click(); await expect(page.locator('#jungsiEnrollmentSubmit')).toBeEnabled();
   expect(state.submits).toHaveLength(0);
+  expect(state.lookups).toHaveLength(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('sc_jungsi_application_v1'))).toBeNull();
 });
 test('두 상품의 신청서 하단 닫기는 모바일·데스크톱에서 제출 없이 닫고 신청 버튼으로 돌아간다', async ({ page }, testInfo) => {
   const state = await prepare(page);
@@ -182,6 +188,94 @@ test('응답 유실·새로고침·로그인 시작 후에는 저장한 접수�
   await page.reload(); await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
   expect(state.submits).toHaveLength(1);
 });
+test('입력 거절 후 존재하지 않는 접수증을 조회하지 않고 바로 수정해 신청한다', async ({ page }) => {
+  const state = await prepare(page, { rejectFirst: { status: 400, json: { success: false, code: 'APPLICATION_INPUT_INVALID' } } });
+  await page.locator('#consultingApply').click(); await fill(page);
+  const phone = page.getByLabel('연락처', { exact: true });
+  await phone.fill('010-1234-567');
+  await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('연락처');
+  await expect(phone).toHaveValue('010-1234-567');
+  await expect(phone).toBeEditable();
+  await expect(page.locator('[name="privacyConsent"]')).toBeChecked();
+  await expect(page.locator('[name="termsConsent"]')).toBeChecked();
+  await expect(page.locator('#jungsiEnrollmentRecover')).toBeHidden();
+  expect(await page.evaluate(() => sessionStorage.getItem('sc_jungsi_application_v1'))).toBeNull();
+  await phone.fill('010-1234-5678');
+  await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
+  expect(state.lookups).toHaveLength(0);
+  expect(state.submits).toHaveLength(2);
+  expect(state.submits[1].phone).toBe('010-1234-5678');
+});
+
+test('이전 접수증이 사라져도 신청하기로 진입하면 작성할 수 있고 새 접수는 확인 후 한 번만 보낸다', async ({ page }) => {
+  const state = await prepare(page);
+  await page.locator('#consultingApply').click(); await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
+  await page.getByRole('button', { name: '신청 창 닫기' }).click();
+  state.application = null;
+  await page.locator('#consultingApply').click();
+  await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('새 신청서');
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeHidden();
+  await expect(page.locator('#jungsiEnrollmentRecover')).toBeVisible();
+  expect(state.lookups).toHaveLength(1);
+  await page.getByRole('button', { name: '신청 창 닫기' }).click();
+  await page.reload();
+  await page.locator('#consultingApply').click(); await fill(page);
+  expect(state.lookups).toHaveLength(1);
+  page.once('dialog', alert => alert.dismiss());
+  await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentForm')).toBeVisible();
+  expect(state.submits).toHaveLength(1);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('sc_jungsi_application_v1')))).toMatchObject({
+    requestKey: state.submits[0].requestKey, token: state.submits[0].token, receiptState: 'review_required'
+  });
+  page.once('dialog', alert => alert.accept());
+  await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
+  expect(state.submits).toHaveLength(2);
+  expect(state.submits[1].requestKey).not.toBe(state.submits[0].requestKey);
+  expect(state.submits[1].token).not.toBe(state.submits[0].token);
+});
+
+test('접수 조회 장애 때는 새 신청을 유도하지 않고 기존 접수증을 복구한다', async ({ page }) => {
+  const state = await prepare(page, { lookupUnavailable: true });
+  await page.locator('#consultingApply').click(); await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
+  await page.getByRole('button', { name: '신청 창 닫기' }).click();
+  await page.locator('#consultingApply').click();
+  await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('저장 결과를 아직 확인하지 못했습니다.');
+  await expect(page.locator('#jungsiEnrollmentForm')).toBeHidden();
+  await expect(page.locator('#jungsiEnrollmentNew')).toBeHidden();
+  state.lookupUnavailable = false;
+  await page.locator('#jungsiEnrollmentRecover').click();
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeVisible();
+  expect(state.lookups).toHaveLength(2);
+  expect(state.lookups[1]).toEqual(state.lookups[0]);
+  expect(state.submits).toHaveLength(1);
+});
+
+test('계산기 접수 미확인 상태에서 컨설팅을 선택하면 컨설팅 신청서가 열리고 기존 접수도 다시 확인할 수 있다', async ({ page }) => {
+  const state = await prepare(page, { commitAfterLookup: true });
+  await page.getByRole('tab', { name: '합격 계산기', exact: true }).click();
+  await page.locator('#calculatorApply').click(); await fill(page, 'calculator');
+  await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('신청 결과를 확인하지 못했습니다.');
+  await page.getByRole('button', { name: '신청 창 닫기' }).click();
+  await page.getByRole('tab', { name: '정시 컨설팅', exact: true }).click();
+  await page.locator('#consultingApply').click();
+  await expect(page.locator('#jungsiEnrollmentPrice')).toContainText('200,000원');
+  await expect(page.getByLabel('학생 이름', { exact: true })).toHaveValue('');
+  await expect(page.locator('[name="termsConsent"]')).not.toBeChecked();
+  state.commitFirst();
+  await page.locator('#jungsiEnrollmentRecover').click();
+  await expect(page.locator('#jungsiReceiptProduct')).toHaveText('2027 정시 합격 계산기');
+  expect(state.lookups).toHaveLength(2);
+  expect(state.lookups[1]).toEqual(state.lookups[0]);
+  expect(state.submits).toHaveLength(1);
+});
+
 test('저장 직전 조회가 404여도 재시도는 같은 요청으로 늦게 저장된 접수를 복구한다', async ({ page }) => {
   const state = await prepare(page, { commitAfterLookup: true });
   await page.locator('#consultingApply').click(); await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
@@ -222,8 +316,16 @@ test('제출이 기존 접수 확인 404로 막힌 경우 같은 키를 반복�
   const state = await prepare(page, { rejectFirst: { status: 404, json: { success: false, code: 'SITE_APPLICATION_NOT_FOUND' } } });
   await page.locator('#consultingApply').click(); await fill(page); await page.locator('#jungsiEnrollmentSubmit').click();
   await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('기존 신청을 확인하지 못했습니다.');
+  await expect(page.getByLabel('연락처', { exact: true })).toHaveValue('010-1234-5678');
+  await expect(page.locator('[name="termsConsent"]')).toBeChecked();
+  await expect(page.locator('#jungsiEnrollmentSubmit')).toBeEnabled();
+  await expect(page.locator('#jungsiEnrollmentReceipt')).toBeHidden();
+  page.once('dialog', alert => alert.dismiss());
+  await page.locator('#jungsiEnrollmentSubmit').click();
+  expect(state.submits).toHaveLength(1);
   await page.locator('#jungsiEnrollmentRecover').click();
   await expect(page.locator('#jungsiEnrollmentForm')).toBeHidden();
+  await expect(page.locator('#jungsiEnrollmentNew')).toBeVisible();
   await page.goto('/2027-jungsi-consulting#application');
   await page.reload();
   await expect(page.locator('#jungsiEnrollmentNew')).toHaveText('기존 접수 확인 후 새 신청');
