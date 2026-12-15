@@ -1,3 +1,5 @@
+import { CALCULATOR_RISK_BANDS } from '../jungsi-calculator/calculator-indicators.js';
+
 const name = value => typeof value === 'string' && value.length > 0 && value.length <= 120 && !/[<>\u0000-\u001f\u007f]/.test(value);
 const number = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e12;
 const questionKinds = ['admission_comparison', 'major_alternatives', 'application_portfolio', 'academic_transfer', 'curriculum_change', 'admission_policy', 'commute', 'general'];
@@ -46,6 +48,25 @@ export function evidenceUrl(value) {
       && !/(?:^|\.)(?:localhost|local|internal)$/.test(host) && ![...url.searchParams.keys()].some(key => /token|signature|credential|authorization|x-amz-|secret/i.test(key)) ? url.href : null;
   } catch { return null; }
 }
+const scoreBand = n => n === null ? 'unknown' : n >= 80 ? 'stable' : n >= 65 ? 'appropriate' : n >= 45 ? 'neutral' : n >= 25 ? 'challenge' : 'risky';
+export const calculatorStageLabel = view => view.band === null ? '점수 비교만 가능'
+  : CALCULATOR_RISK_BANDS.find(([band]) => band === view.band)?.[1] + ' · 약 ' + view.percent + '% (' + view.low + '~' + view.high + '%)';
+
+function validCalculatorStage(unit) {
+  const view = unit.calculator;
+  if (!view || unit.possibilityIndex !== null || !unit.referenceLines
+      || (view.scope === 'assumed_total' ? unit.scoreScope !== 'csat_component' || ![100, 200].includes(view.assumed)
+        : view.scope !== unit.scoreScope || view.assumed !== 0)) return false;
+  const role = unit.assessment?.role;
+  if (view.band === null) return role === 'conditional' && Object.keys(view).length === 3;
+  const { percent, low, high, floor } = view;
+  return [percent, low, high].every(n => Number.isInteger(n) && n >= 2 && n <= 98)
+    && low <= percent && percent <= high && percent - low <= 3 && high - percent <= 3 && scoreBand(percent) === view.band
+    && typeof floor === 'boolean' && (!floor || percent === 65 && unit.convertedScore >= unit.referenceLines.registered70Line
+      && unit.referenceLines.registered70Line > unit.referenceLines.passLine)
+    && (role === 'conditional' || role === ({ stable: 'stable', appropriate: 'appropriate', neutral: 'near', challenge: 'reach' })[view.band]);
+}
+
 export function validReplyEvidence(value) {
   const v2 = value?.version === 'written-reply-evidence-v2';
   const single = value?.draftPolicyVersion === 4;
@@ -96,7 +117,8 @@ export function validReplyEvidence(value) {
           || !['admission_line_estimate', 'final_admission_minimum'].includes(cut.passStatistic)
           || !['registered_70pct', 'registered_70pct_estimate'].includes(cut.registered70Statistic) || !sources(cut.passSourceIds) || !sources(cut.registered70SourceIds)) return false;
     }
-    const expected = index === null ? 'unknown' : index >= 80 ? 'stable' : index >= 65 ? 'appropriate' : index >= 45 ? 'neutral' : index >= 25 ? 'challenge' : 'risky';
+    const expected = scoreBand(index);
+    if (unit.calculator !== undefined && (!v2 || !fromComparison || !validCalculatorStage(unit))) return false;
     if (index !== null && (!Number.isInteger(index) || index < 1 || index > 99) || unit.riskBand !== expected) return false;
     if (v2) {
       const row = unit.assessment;

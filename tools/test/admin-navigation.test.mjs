@@ -52,3 +52,15 @@ test('calculator restores independent phases and opaque application references w
     assert.equal(h.ctx.parse('#calculator?student=private@example.invalid&record=RESPONSE_SYNTHETIC').applicationId, undefined);
     vm.runInContext('adminNavigationReady = true', h.ctx); h.ctx.restore(); assert.deepEqual(h.calls.at(-1), ['section', 'calculator']);
 });
+
+test('정시 컨설팅 정렬 방식과 입금 미확인 조건만 안전하게 복원한다', () => {
+    const h = harness();
+    h.ctx.write({ section: 'consulting', phase: 'payment', sort: 'created-asc' });
+    assert.equal(h.window.location.hash, '#consulting?phase=payment&sort=created-asc');
+    h.ctx.write({ section: 'consulting', phase: 'payment', sort: 'created-desc' });
+    assert.equal(h.window.location.hash, '#consulting?phase=payment');
+    assert.deepEqual(h.json(h.ctx.parse('#consulting?phase=payment&sort=receipt')), { section: 'consulting', phase: 'payment' });
+    assert.equal(h.ctx.parse('#consulting?sort=private').sort, undefined);
+    assert.equal(h.ctx.parse('#consulting?sort=name-asc&sort=name-desc').section, 'dashboard');
+    assert.equal(h.ctx.parse('#calculator?sort=name-asc').section, 'dashboard');
+});
