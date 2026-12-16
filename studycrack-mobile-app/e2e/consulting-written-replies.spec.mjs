@@ -47,6 +47,7 @@ async function enter(page, s, { desktop = false } = {}) {
         ...(data.includePreviousContext ? { previousContext: s.previousContext ?? {
           coverage: 'complete', messageCount: s.messages.filter(row => row.messageId < data.startMessageId).length
         }, ...(s.previousInspectedCount === undefined ? {} : { previousInspectedCount: s.previousInspectedCount }) } : {}) };
+      if (s.dispatchFailure && !s.jobs.size) Object.assign(job, { status: 'failed', resultCode: 'REPLY_DISPATCH_FAILED', retryAfterMs: 3000 });
       s.jobs.set(jobId, job); result = { reply: job };
     } else if (type === 'counselor_get_written_reply') {
       s.polls++;
@@ -288,6 +289,27 @@ test('재요청 간격 제한은 남은 시간을 표시하고 연타를 막으�
   await generate(page); await page.clock.fastForward(1001);
   await expect(panel(page).getByRole('heading', { name: '핵심 전달형' })).toBeVisible();
   expect(s.jobs.size).toBe(1); expect(sent(s)).toHaveLength(0);
+});
+
+test('시작이 거부된 추천은 상태를 다시 조회하지 않고 같은 범위로 새 요청을 만든다', async ({ page }) => {
+  await page.clock.install();
+  const s = fixture(); s.dispatchFailure = true;
+  await enter(page, s, { desktop: true });
+  await panel(page).getByRole('button', { name: '최근 학생 질문 선택' }).click();
+  await generate(page);
+  await expect(panel(page)).toContainText('추천을 시작하지 못했습니다.');
+  await expect(panel(page).getByRole('button', { name: /초 뒤 추천 가능/ })).toBeDisabled();
+  await expect(panel(page).getByRole('button', { name: '추천 진행 상태 다시 확인' })).toHaveCount(0);
+  await page.clock.fastForward(3001);
+  expect(s.polls).toBe(0);
+  await panel(page).getByRole('button', { name: '추천답변 새로 요청' }).click();
+  await expect.poll(() => s.jobs.size).toBe(2);
+  const requests = s.calls.filter(row => row.type === 'counselor_create_written_reply').map(row => row.data);
+  expect(requests[1].clientRequestId).not.toBe(requests[0].clientRequestId);
+  expect(requests[1]).toMatchObject({ startMessageId: requests[0].startMessageId, endMessageId: requests[0].endMessageId });
+  await page.clock.fastForward(1001);
+  await expect(panel(page).getByRole('heading', { name: '핵심 전달형' })).toBeVisible();
+  expect(sent(s)).toHaveLength(0);
 });
 
 test('추천 실패는 작업 잠금 안내 대신 서버가 확인한 원인을 표시한다', async ({ page }) => {

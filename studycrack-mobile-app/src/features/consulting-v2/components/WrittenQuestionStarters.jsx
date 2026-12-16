@@ -7,7 +7,7 @@ const starters = [
   ['대학과 학과 중 무엇을 바꿔 볼까요?', '대학을 유지하고 학과를 바꾸는 안과, 전공을 지키고 대학을 바꾸는 안을 비교해 주세요.']
 ];
 
-export function WrittenQuestionStarters({ first, questions, draft, onInsert }) {
+export function WrittenQuestionStarters({ first, questions, draft, onInsert, dialogRef }) {
   const [pending, setPending] = React.useState(''), [notice, setNotice] = React.useState('');
   const feedback = React.useRef(null);
   React.useLayoutEffect(() => {
@@ -21,8 +21,8 @@ export function WrittenQuestionStarters({ first, questions, draft, onInsert }) {
     const next = draft.trim() ? draft + '\n' + text : text;
     if (next.length > 2000) return setNotice('질문을 더하면 2,000자를 넘어요. 작성 중인 내용을 조금 줄여 주세요.');
     if (draft.trim() && !append) return setPending(text);
+    dialogRef?.current?.close();
     onInsert(next);
-    setNotice(text === starters[1][1] ? '입력창에 넣었어요. 궁금한 대학과 학과도 적어 주시면 더 정확히 비교할 수 있어요.' : '입력창에 넣었어요. 원하는 대로 고쳐서 보내세요.');
   };
   const options = <div className="consulting-chat-starter-list">
     {saved.length > 0 && <details><summary>조사서에 적은 질문부터</summary>{saved.map((q, i) => <button type="button" key={i} onClick={() => choose(q)}>{q}</button>)}</details>}
@@ -37,5 +37,11 @@ export function WrittenQuestionStarters({ first, questions, draft, onInsert }) {
     <strong>안녕하세요. 스터디크랙 정시 상담입니다.</strong>
     <p>{Array.isArray(questions) && '기초조사서에 적어 주신 내용은 다시 쓰지 않으셔도 돼요. '}가장 먼저 결정하고 싶은 걸 골라 주세요. 생각해 둔 대학이나 학과가 있다면 그곳부터 함께 볼게요.</p>
     {options}
-  </section> : <details className="consulting-chat-starter"><summary>질문 예시</summary>{options}</details>;
+  </section> : <dialog ref={dialogRef} id="written-examples" className="consulting-chat-starter consulting-chat-examples" aria-labelledby="written-examples-title" onClose={() => { setNotice(''); setPending(''); }}>
+    <div className="consulting-chat-examples-head">
+      <strong id="written-examples-title">질문 예시</strong>
+      <button type="button" aria-label="질문 예시 닫기" onClick={() => dialogRef.current.close()}>닫기</button>
+    </div>
+    {options}
+  </dialog>;
 }
