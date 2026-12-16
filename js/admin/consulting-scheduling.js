@@ -279,9 +279,12 @@ function populateConsultingScheduleSettings(settings) {
     form.querySelector('[type="submit"]').disabled = !consultingScheduleCanManage || testPeriod;
     const clock = hour => `${String(hour).padStart(2, '0')}:00`;
     const hours = `매일 ${clock(settings.startHour ?? (testPeriod ? 0 : 10))}~${clock(settings.endHour ?? (testPeriod ? 24 : 20))} · 한국시간`;
-    consultingScheduleNode('consultingSchedulePeriod').textContent = testPeriod
-        ? `DEV 초대로 연결된 학생의 테스트 시간 · ${hours}`
-        : hours;
+    const temporaryEnd = /^\d{4}-\d{2}-\d{2}$/.test(settings.prodTestThrough || '') && new Date(`${settings.prodTestThrough}T00:00:00+09:00`);
+    const period = consultingScheduleNode('consultingSchedulePeriod');
+    if (testPeriod) period.textContent = `DEV 초대로 연결된 학생의 테스트 시간 · ${hours}`;
+    else if (temporaryEnd && Number.isFinite(temporaryEnd.getTime())) {
+        period.textContent = `${consultingWrittenDate(temporaryEnd)}까지 24시간 운영 (마지막 시작 23:30) · 이후 ${hours}`;
+    } else period.textContent = hours;
 }
 
 function populateConsultingTeamAvailability(team) {

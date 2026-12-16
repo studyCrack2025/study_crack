@@ -51,7 +51,7 @@ export default function CalculatorResult({ result, current, selectedId, onSelect
         {hasReference && <p className="jcalc-forecast-note">참고 환산점수 {formatted(reference.convertedScore)}점</p>}
       </CalculatorCautions>
     </> : !notice || hasReference || externalCutoff
-      ? <CalculatorReference reference={reference} previewCutoff={previewCutoff} externalCutoff={externalCutoff} showCutoffs={!notice || Boolean(externalCutoff)} compact={exactSelection} actions={actions} offerInDetails={offerInDetails} numericOnly={numericOnly} />
+      ? <CalculatorReference university={result.university} reference={reference} previewCutoff={previewCutoff} externalCutoff={externalCutoff} showCutoffs={!notice || Boolean(externalCutoff)} compact={exactSelection} actions={actions} offerInDetails={offerInDetails} numericOnly={numericOnly} />
       : <CalculatorCautions actions={actions} />)}
   </div>;
 }

@@ -5,7 +5,7 @@ import { recentReplyRange, replyBudgetMs, replyFailureMessage, replyRangeIssue, 
   validReplyJob, SINGLE_REPLY_DRAFT_VERSION, WRITTEN_REPLY_LIMITS, WRITTEN_REPLY_TIMING_VERSION } from './written-reply-model.js';
 
 const empty = { phase: 'idle', reply: null, error: '' };
-const terminal = { failed: '추천을 만들지 못했습니다.', cancelled: '추천 생성을 취소했습니다.', expired: '대기 시간이 끝났습니다. 직접 답변을 작성하거나 다시 추천해주세요.', stale: '상담 상태나 답변에 사용한 자료가 변경됐습니다. 최신 자료로 다시 추천해주세요.' };
+const terminal = { cancelled: '추천 생성을 취소했습니다.', expired: '대기 시간이 끝났습니다. 직접 답변을 작성하거나 다시 추천해주세요.', stale: '상담 상태나 답변에 사용한 자료가 변경됐습니다. 최신 자료로 다시 추천해주세요.' };
 const duration = (value, max) => Number.isFinite(value) && value >= 0 && value <= max ? value : 0;
 
 export function useWrittenReplySuggestions(binding, session, messages, enabled) {
@@ -36,10 +36,10 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
     const job = { caseId: session.caseId, sessionId: session.sessionId, range: { ...targetRange }, controller: new AbortController(), started: performance.now(), jobId: null };
     active.current = job; setWaiting(false); setSelecting(false); setState({ phase: 'pending', reply: null, error: '' });
     const current = () => live.current && active.current === job && !job.controller.signal.aborted;
-    const finish = (phase, error = '', reply = null) => {
+    const finish = (phase, error = '', reply = null, failed = false) => {
       if (!current()) return;
       clearTimeout(job.timer); clearTimeout(job.deadlineTimer); active.current = null; job.controller.abort();
-      setState({ phase, error, reply });
+      setState({ phase, error, reply, failed });
     };
     const accept = result => {
       if (!current()) return false;
@@ -52,7 +52,8 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
       job.jobId = reply.jobId;
       setRetryUntil(Date.now() + duration(reply.retryAfterMs, 15000));
       if (reply.status === 'succeeded') { finish('ready', '', reply); return false; }
-      if (terminal[reply.status]) { finish('error', reply.status === 'failed' ? replyFailureMessage(reply.resultCode) : terminal[reply.status]); return false; }
+      if (reply.status === 'failed') { finish('error', replyFailureMessage(reply.resultCode), null, true); return false; }
+      if (terminal[reply.status]) { finish('error', terminal[reply.status]); return false; }
       if (job.budgetMs === undefined) {
         job.budgetMs = replyBudgetMs(reply);
         setState(previous => ({ ...previous, waitMinutes: job.budgetMs === WRITTEN_REPLY_LIMITS.extendedBudgetMs ? 3 : 2 }));
@@ -118,7 +119,8 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
       if (task.accept({ ok: true, data: job })) task.pollLater();
       return;
     }
-    setState({ ...empty, error: info.reason === 'running' ? '진행 중인 추천이 있습니다. 상태를 다시 확인하거나 완료 후 다시 추천해주세요.' : info.lastFailureCode ? replyFailureMessage(info.lastFailureCode) : '' });
+    const failed = info.reason !== 'running' && Boolean(info.lastFailureCode);
+    setState({ ...empty, failed, error: info.reason === 'running' ? '진행 중인 추천이 있습니다. 상태를 다시 확인하거나 완료 후 다시 추천해주세요.' : failed ? replyFailureMessage(info.lastFailureCode) : '' });
   }
 
   React.useEffect(() => { live.current = true; return () => { live.current = false; revision.current++; abortProbe(); cancelActive(false); applyCheck.current?.abort(); }; }, [cancelActive]);
@@ -188,7 +190,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
   };
   return { ...state, range, selected, issue, selecting, choose, recent, generate, cancel, retrySeconds, confirmForApply, checkingApply,
     supportsPreviousContext, includePreviousContext, setIncludePreviousContext, supportsSingleDraft,
-    canRecheck: waiting || retrySeconds > 0, recheck: () => checkActive({ expectedRange: range?.end ? range : undefined }),
+    canRecheck: waiting || (!state.failed && retrySeconds > 0), recheck: () => checkActive({ expectedRange: range?.end ? range : undefined }),
     beginSelection: () => { changeRange(null); setSelecting(true); }, clear: () => { changeRange(null); setSelecting(false); },
     hasNewMessages: Boolean(range?.end && messages.at(-1)?.messageId > range.end) };
 }

@@ -144,6 +144,10 @@ function reportFactReviewedCard(card, head, fact) {
     const rows = [['환산점수', reportFactNumber(r.convertedScore)], ['예상 합격선', reportFactNumber(r.passReference)], ['70% 참고선', reportFactNumber(r.registered70Reference)],
         ['예상 합격선 대비', r.passReference === null ? '—' : reportFactDelta(r.convertedScore - r.passReference)]];
     const notes = [states[r.status]];
+    if (r.targetYear === 2027 && fact.universityName === '한양대학교' && fact.campusName === '서울'
+        && /^수능\([가나다]군 일반(?:·정원외)?\)$/.test(fact.trackName)) {
+        notes.push('수능 환산점수만 표시 · 학생부 10% 미포함. 이수 과목·학점, 출결, 학교폭력 사항을 정성평가합니다. 비교평가에는 같은 모집단위·계열 지원자의 점수가 필요합니다.');
+    }
     if (r.referenceYear !== null) notes.push(`${r.referenceYear}학년도 입결 참고`);
     if (Number.isFinite(fact.maximumScore)) notes.push(`환산 만점 ${reportFactNumber(fact.maximumScore)}점`);
     for (const [label, bounds] of [['예상 합격선', r.referenceBounds?.pass], ['70% 참고선', r.referenceBounds?.registered70]]) {

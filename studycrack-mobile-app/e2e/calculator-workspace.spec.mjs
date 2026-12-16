@@ -90,7 +90,7 @@ async function setup(page, options = {}) {
         row.previewCutoff = { status: 'available',
           ...(body.data.scores.basis === 'official' ? { model: '2027-cohort-cut-estimate-v1', modelDigest: catalogDigest,
             selectionKey: target.selection.key, calculatorCatalogDigest: catalogDigest, peerEstimate: false, projectedInputs: false } : {}), dataReleaseId: converted.release.dataReleaseId, admissionUnitId: target.admissionUnitId,
-          convertedScore: options.multiCandidate && target.selection.trackId === 'TRACK_TEST_2' ? 726.50 : 720.36,
+          convertedScore: options.personalScore ?? (options.multiCandidate && target.selection.trackId === 'TRACK_TEST_2' ? 726.50 : 720.36),
           cutoffs: { pass: 700, registered70: 715 }, riskBand: 'stable', publicationId: 'CUT_RELEASE_TEST',
           publicationDigest: catalogDigest, referenceDigest: catalogDigest, sourceYear: 2026, targetYear: 2027,
           ...(csatComponent ? { scoreScope: 'csat_component' } : {}),
@@ -730,6 +730,30 @@ test('저장한 지원 후보를 포트폴리오로 보고 돌아와도 성적·
   await page.screenshot({ path: testInfo.outputPath('portfolio-partial.png'), fullPage: true });
   await portfolio.getByRole('button', { name: '지원 조합으로 돌아가기', exact: true }).click(); await expect(portfolio).toHaveCount(0); await expect(open).toBeEnabled();
   expect(state.record).toEqual(saved); expect(state.calls.filter(row => row.type.startsWith('student_save_'))).toHaveLength(writes);
+});
+
+for (const [university, campusName, trackName, personalScore, text] of [
+  ['연세대학교', '신촌캠퍼스(서울)', '일반전형', 725.2489, '725.2489점'],
+  ['한양대학교', '서울', '수능(가군 일반)', 721.25, '수능 환산점수만 표시 · 학생부 10% 미포함']
+]) test(`${university} 수능 반영점수 표시 기준을 저장한 지원 후보에 적용한다`, async ({ page }) => {
+  const first = groupedTargets[0];
+  const target = { ...first, university, selection: { ...first.selection, universityName: university, campusName, trackName } };
+  const plan = { planId: 'PLAN_TEST_1', revision: 1, name: '가군 비교', targets: [target],
+    representatives: { ga: target.selection.key, na: null, da: null }, updatedAt: at };
+  await setup(page, { grouped: true, multiCandidate: true, approvedRawCutoff: true, personalScore,
+    catalogTargets: [target], csatComponentTrackId: target.selection.trackId,
+    record: { ...empty(), status: 'saved', updatedAt: at, revision: 1, consentAccepted: true, canDelete: true,
+      profile: { revision: 1, updatedAt: at, scores: calculatorLegacyDraft('').confirmed }, plans: [plan], lastSavedPlanId: plan.planId } });
+  const card = page.getByRole('region', { name: '가군 지원 후보', exact: true });
+  const disclosure = card.locator('details.jcalc-candidate-details > summary');
+  await expect(disclosure).toHaveAccessibleName(/^펼쳐보기/);
+  await disclosure.click();
+  await expect(disclosure).toHaveAccessibleName(/^접기/);
+  await expect(card.getByText(text, { exact: true })).toBeVisible();
+  await expect(card).not.toContainText('학생부 만점');
+  await workspaceTab(page, '포트폴리오').click();
+  const portfolio = page.getByRole('region', { name: '나의 정시 포트폴리오' });
+  await expect(portfolio.getByRole('article', { name: '가군 지원 후보', exact: true }).getByText(text, { exact: true })).toBeVisible();
 });
 
 test('가채점의 승인된 두 컷과 지원 단계를 계산기와 포트폴리오에 표시한다', async ({ page }) => {

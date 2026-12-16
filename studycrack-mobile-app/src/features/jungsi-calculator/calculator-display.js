@@ -7,6 +7,13 @@ export function formatCalculatorScore(value, preservePrecision = false) {
   const padded = decimal.padEnd(2, '0');
   return Number(integer).toLocaleString('ko-KR') + '.' + (preservePrecision ? padded : padded.slice(0, 2));
 }
+export function personalScoreDisplay(university, preview, reference) {
+  const score = preview ?? reference;
+  const precise = university === '연세대학교' && score?.scoreScope === 'csat_component'
+    && (preview ? preview.projectedInputs === false : reference.status === 'academic_score_without_cut');
+  return { value: formatCalculatorScore(score?.convertedScore, precise),
+    note: preview?.excludedSchoolRecordPercent === 10 ? '수능 환산점수만 표시 · 학생부 10% 미포함' : null };
+}
 export const referenceScoreLabel = reference => reference.scoreScope === 'csat_component' ? '수능 반영점수'
   : reference.legacyScore ? '참고 환산점수' : '예상 환산점수';
 

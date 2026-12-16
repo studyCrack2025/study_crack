@@ -1,12 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requestCalculatorAccess, requestCalculatorConversion } from '../../studycrack-mobile-app/src/features/jungsi-calculator/calculator-api.js';
+import { requestCalculatorAccess, requestCalculatorConversion, sameCalculationBasis } from '../../studycrack-mobile-app/src/features/jungsi-calculator/calculator-api.js';
 import { calculatorCutoffLines, calculatorOfferLine, previewScoreNote } from '../../studycrack-mobile-app/src/features/jungsi-calculator/calculator-display.js';
 import { calculatorAccessAfterRefresh } from '../../studycrack-mobile-app/src/features/jungsi-calculator/useCalculatorAccess.js';
 
 const entitlement = { applicationId: 'APP_123e4567-e89b-12d3-a456-426614174000', accessEndsAt: '2027-01-07T14:59:59.999Z' };
 const scores = { admissionYear: 2027, basis: 'official', exam: {} };
 const targets = [{ university: '예시대학교', major: '경영학과' }];
+
+test('distinct models can share a calculation only within the same published set and input context', () => {
+  const hash = digit => 'sha256:' + digit.repeat(64);
+  const batch = (model, set) => ({ scoreDigest: hash('1'), estimateSetDigest: set, results: [{ previewCutoff: { modelDigest: hash(model) } }] });
+  assert.equal(sameCalculationBasis([batch('2', hash('a')), batch('3', hash('a'))]), true);
+  assert.equal(sameCalculationBasis([batch('2', hash('a')), batch('2', hash('b'))]), false);
+  assert.equal(sameCalculationBasis([batch('2', hash('a')), batch('2')]), false);
+  assert.equal(sameCalculationBasis([batch('2'), batch('3')]), false);
+  assert.equal(sameCalculationBasis([batch('2', 'invalid'), batch('3', 'invalid')]), false);
+  assert.equal(sameCalculationBasis([batch('2', hash('a')), { ...batch('3', hash('a')), scoreDigest: hash('9') }]), false);
+});
 const option = { admissionUnitId: 'UNIT_EXAMPLE_BUSINESS', campusName: '서울캠퍼스', unitName: '경영학과', trackName: '수능 일반', admissionGroup: 'na' };
 function response() {
   return { success: true, contractVersion: 'jungsi-calculator-conversion-v1', admissionYear: 2027, basis: 'official', scoreSource: 'self_reported', scoreDigest: `sha256:${'1'.repeat(64)}`,

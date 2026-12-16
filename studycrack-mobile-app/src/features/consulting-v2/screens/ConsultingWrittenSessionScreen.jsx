@@ -50,7 +50,13 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
   const canCompose = (session?.canCompose ?? session?.writable) === true && !['denied', 'changed'].includes(connection) && !session.serviceHold && !session.observer;
   const showStarters = !manager && chat.historyReady && canWrite && canCompose && session.entryAllowed && session.status !== 'completed' && !session.readOnly && !outbox.length;
   const firstQuestion = showStarters && !messages.some(row => row.senderRole === 'student' && row.sessionId === session.sessionId);
-  const welcomeSeen = React.useRef(false);
+  const welcomeSeen = React.useRef(false), examples = React.useRef(null);
+  const welcome = firstQuestion && !draft && !photos.items.length;
+  const showExamples = showStarters && !welcome;
+  const insertQuestion = value => {
+    setDraft(value);
+    composer.current?.focus({ preventScroll: true });
+  };
   React.useLayoutEffect(() => { if (bottom.current) scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); }, [composerExpanded]);
   const toggleComposer = () => {
     const node = composer.current, focused = document.activeElement === node, start = node?.selectionStart, end = node?.selectionEnd;
@@ -76,7 +82,7 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
   React.useLayoutEffect(() => {
     const incoming = messages.filter(item => !seen.current.has(item.messageId));
     messages.forEach(item => seen.current.add(item.messageId));
-    if (firstQuestion && !welcomeSeen.current && scroll.current) {
+    if (welcome && !welcomeSeen.current && scroll.current) {
       welcomeSeen.current = true;
       const node = scroll.current;
       const top = node.lastElementChild.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop;
@@ -88,7 +94,7 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
     }
     if (bottom.current) { scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); setNewCount(0); latestRead.current(); }
     else setNewCount(value => value + incoming.length);
-  }, [messages, outbox, tab, firstQuestion]);
+  }, [messages, outbox, tab, welcome]);
   React.useEffect(() => {
     if (!scroll.current || !globalThis.ResizeObserver) return;
     const observer = new ResizeObserver(() => { if (bottom.current) scroll.current?.scrollTo({ top: scroll.current.scrollHeight }); });
@@ -155,13 +161,21 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
         {!showStarters && !messages.length && !outbox.length ? <div className="consulting-written-empty">{canWrite ? '궁금한 점을 보내주세요. 텍스트와 사진으로 함께 살펴볼게요.' : '아직 작성된 메시지가 없습니다.'}</div> : null}
         {messages.map((message, index) => <article key={message.messageId} data-reply-selected={replyAllowed && (suggestion.selected.some(row => row.messageId === message.messageId) || suggestion.range?.start === message.messageId)} data-owner={message.senderRole === (manager ? 'counselor' : 'student') && !session.observer ? 'me' : 'other'}><strong>{message.senderRole === 'student' ? '학생' : '상담사'}</strong>{replyAllowed && suggestion.selecting ? <button type="button" className="consulting-reply-pick" aria-label={`${index + 1}번째 메시지를 범위 ${suggestion.range?.start && !suggestion.range?.end ? '끝' : '시작'}으로 선택`} aria-pressed={suggestion.selected.some(row => row.messageId === message.messageId) || suggestion.range?.start === message.messageId} onClick={() => suggestion.choose(message.messageId)}>{suggestion.range?.start && !suggestion.range?.end ? '여기까지 선택' : '여기서부터 선택'}</button> : null}{message.body ? <p>{message.body}</p> : null}{message.attachments?.map(file => <WrittenChatPhoto key={file.fileId} binding={binding} caseId={session.caseId} file={file} />)}<time>{formatWrittenMessageTime(message.createdAt)}{message.senderRole === (manager ? 'counselor' : 'student') ? ` · ${session.otherReadThroughId >= message.messageId ? '읽음' : '전송됨'}` : ''}</time></article>)}
         {outbox.map(item => <article key={item.clientMessageId} data-owner="me" data-delivery={item.status}><strong>내 메시지</strong>{item.body ? <p>{item.body}</p> : null}{item.attachments.map(file => <WrittenChatPhoto key={file.fileId} binding={binding} caseId={session.caseId} file={file} />)}<small>{item.status === 'sending' ? '전송 중…' : item.error || '전송하지 못했어요.'}</small>{item.status === 'failed' ? <div><button type="button" disabled={!canWrite} onClick={() => chat.retry(item)}>다시 보내기</button><button type="button" onClick={() => chat.discard(item)}>미전송 표시 지우기</button></div> : null}</article>)}
-        {showStarters && <WrittenQuestionStarters key={firstQuestion ? 'welcome' : 'examples'} first={firstQuestion} questions={firstQuestion ? resource.starterQuestions : null} draft={draft} onInsert={setDraft} />}
+        {welcome && <WrittenQuestionStarters first questions={resource.starterQuestions} draft={draft} onInsert={insertQuestion} />}
       </div>}
+      {showExamples && <WrittenQuestionStarters key={session.sessionId} dialogRef={examples} questions={firstQuestion ? resource.starterQuestions : null} draft={draft} onInsert={insertQuestion} />}
       {newCount ? <button className="consulting-chat-new" type="button" onClick={() => { bottom.current = true; scroll.current?.scrollTo({ top: scroll.current.scrollHeight, behavior: 'smooth' }); setNewCount(0); latestRead.current(); }}>새 메시지 {newCount}개 ↓</button> : null}
       {session.entryAllowed ? <footer><label className="consulting-chat-input-label" htmlFor="written-message">상담 메시지</label><textarea ref={composer} id="written-message" enterKeyHint="send" value={draft} maxLength="2000" disabled={!canCompose} onFocus={() => { if (canCompose) chat.refresh(); }} onChange={event => setDraft(event.target.value)} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; compositionEndedAt.current = Date.now(); }} onKeyDown={event => { if (shouldSendWrittenEnter(event, { composing: composing.current, compositionEndedAt: compositionEndedAt.current })) { event.preventDefault(); send(); } }} placeholder={canCompose ? canWrite ? 'Enter로 전송 · Shift+Enter로 줄바꿈' : '답변을 미리 작성해주세요. 시작 시각부터 전송할 수 있습니다.' : '현재는 메시지를 작성할 수 없습니다.'} />
         {photos.items.length ? <ul className="consulting-chat-uploads">{photos.items.map(item => <li key={item.key}><img src={item.preview} alt="선택한 사진 미리보기" /><div><strong>{item.file.name}</strong><span>{({ uploading: '업로드 중…', checking: '보안 확인 중…', ready: '전송 가능', failed: '확인 필요' })[item.phase]}</span>{item.error ? <p role="status">{item.error}</p> : null}<div>{item.phase === 'failed' ? <button type="button" disabled={!canWrite} onClick={() => photos.retry(item)}>{item.paused ? '계속 확인' : '첨부 다시 시도'}</button> : null}<button type="button" onClick={() => photos.remove(item)}>첨부 취소</button></div></div></li>)}</ul> : null}
         {photos.notice ? <p role="status">{photos.notice}</p> : null}<input ref={picker} type="file" accept="image/jpeg,image/png" multiple hidden aria-label="상담 사진 선택" onChange={event => { photos.add(event.target.files); event.target.value = ''; }} />
-        <div className="consulting-chat-compose-actions"><button type="button" className="consulting-chat-attach" disabled={!canCompose || photos.items.length >= 3} onClick={() => picker.current.click()}>＋ 사진</button><button type="button" className="consulting-chat-expand" aria-controls="written-message" aria-expanded={composerExpanded} aria-label={composerExpanded ? '입력창 접기' : '입력창 넓히기'} onPointerDown={event => { if (document.activeElement === composer.current) event.preventDefault(); }} onClick={toggleComposer}>{composerExpanded ? '접기' : '펼치기'}</button><small>{draft.length}/2000</small><button type="button" disabled={!canWrite || photos.busy || !draft.trim() && !photos.items.length} onClick={send}>전송</button></div><p className="consulting-chat-privacy">JPEG·PNG 3장까지 · 사진의 수험번호 등 불필요한 개인정보는 가려주세요.</p>
+        <div className="consulting-chat-compose-actions">
+          <button type="button" className="consulting-chat-attach" disabled={!canCompose || photos.items.length >= 3} onClick={() => picker.current.click()}>＋ 사진</button>
+          {showExamples && <button type="button" className="consulting-chat-suggest" aria-haspopup="dialog" aria-controls="written-examples" onClick={() => examples.current?.showModal()}>질문 예시</button>}
+          <button type="button" className="consulting-chat-expand" aria-controls="written-message" aria-expanded={composerExpanded} aria-label={composerExpanded ? '입력창 접기' : '입력창 넓히기'} onPointerDown={event => { if (document.activeElement === composer.current) event.preventDefault(); }} onClick={toggleComposer}>{composerExpanded ? '접기' : '펼치기'}</button>
+          <small>{draft.length}/2000</small>
+          <button type="button" disabled={!canWrite || photos.busy || !draft.trim() && !photos.items.length} onClick={send}>전송</button>
+        </div>
+        <p className="consulting-chat-privacy">JPEG·PNG 3장까지 · 사진의 수험번호 등 불필요한 개인정보는 가려주세요.</p>
       </footer> : null}
       {feedback ? <p className="consulting-written-feedback" role="status">{feedback}</p> : null}
       {finished && !manager ? <div className="consulting-chat-finished"><strong>상담을 마쳤어요</strong><p>이 대화는 언제든 다시 볼 수 있어요. 확인한 내용을 바탕으로 보고서를 준비하겠습니다.</p><button type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.home)}>나의 컨설팅</button></div> : null}
