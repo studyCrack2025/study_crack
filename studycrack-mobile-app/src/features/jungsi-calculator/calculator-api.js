@@ -92,6 +92,9 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
     ...(csvCalibrated ? { csvCalibrated } : {}),
     ...(value.riskBand !== undefined ? { riskBand: value.riskBand } : {}),
     ...(estimate ? { offerEstimate: estimate } : {}),
+    ...(value.targetYear === 2027 && value.scoreScope === 'csat_component' && value.assumedSchoolRecordPoints == null
+      && target.selection.universityName === '한양대학교' && target.selection.campusName === '서울'
+      && /^수능\([가나다]군 일반(?:·정원외)?\)$/.test(target.selection.trackName) ? { excludedSchoolRecordPercent: 10 } : {}),
     ...(value.scoreScope === 'csat_component' && [100, 200].includes(value.assumedSchoolRecordPoints) ? { assumedSchoolRecordPoints: value.assumedSchoolRecordPoints } : {}),
     ...(value.scoreScope ? { scoreScope: value.scoreScope } : {}) };
 }
@@ -154,7 +157,9 @@ export function sameCalculationBasis(responses) {
   const rows = responses.flatMap(response => response.results);
   const referenceBundles = rows.map(row => row.referenceComparison?.bundleDigest);
   const cutPublications = rows.map(row => row.possibility?.publicationDigest ?? row.previewCutoff?.publicationDigest);
-  const estimateModels = rows.map(row => row.previewCutoff?.modelDigest);
+  const set = responses[0]?.estimateSetDigest;
+  if (responses.some(r => r.estimateSetDigest !== set) || set != null && !digest(set)) return false;
+  const estimateModels = set ? [] : rows.map(row => row.previewCutoff?.modelDigest);
   return [contexts, referenceBundles, cutPublications, estimateModels].every(values => new Set(values.filter(Boolean)).size <= 1);
 }
 
