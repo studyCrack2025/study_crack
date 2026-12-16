@@ -8,7 +8,7 @@ const failureMessages = {
   REPLY_SECRET_UNAVAILABLE: 'AI 연결 정보를 읽지 못했습니다. 서버 접근 권한을 확인해주세요.',
   REPLY_SECRET_INVALID: 'AI 연결 설정 형식을 확인해야 합니다. 운영 설정을 확인해주세요.',
   REPLY_MODEL_INVALID: '추천 모델 설정을 확인해야 합니다.',
-  REPLY_DISPATCH_FAILED: '추천 작업을 시작하지 못했습니다. 서버의 작업 호출 설정을 확인해주세요.',
+  REPLY_DISPATCH_FAILED: '추천을 시작하지 못했습니다. 잠시 후 같은 대화로 새로 요청해 주세요. 계속 실패하면 직접 답변을 작성해 주세요.',
   REPLY_PROVIDER_RATE_LIMITED: 'AI 서비스의 요청 한도에 도달했습니다. 잠시 후 다시 추천해주세요.',
   REPLY_PROVIDER_UNAVAILABLE: 'AI 서비스에 연결하지 못했습니다. 모델과 서비스 접근 설정을 확인해주세요.',
   REPLY_PROVIDER_NETWORK: 'AI 서비스 연결이 끊겼습니다. 잠시 후 다시 추천해주세요.',
