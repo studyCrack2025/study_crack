@@ -967,6 +967,14 @@ test('서면상담 운영 기간은 고정하고 DEV 초대 테스트 기간은 
     expect(state.calls.find(call => call.type === 'admin_save_written_schedule_settings').data).toEqual({
         expectedRevision: 7, compactDays: false
     });
+    state.board.settings = { ...settings, startDate: '2026-12-16', prodTestThrough: '2026-12-17' };
+    await form.getByRole('button', { name: '저장된 옵션 다시 보기' }).click();
+    await expect(period).toContainText('12월 17일까지 24시간 운영 (마지막 시작 23:30)');
+    await expect(period).toContainText('이후 매일 12:00~20:00');
+    await expect(save).toBeEnabled();
+    state.board.settings = { ...settings, startDate: '2026-12-16' };
+    await form.getByRole('button', { name: '저장된 옵션 다시 보기' }).click();
+    await expect(period).toHaveText('매일 12:00~20:00 · 한국시간');
     state.board.settings = { ...settings, startDate: '2026-12-05', endDate: '2026-12-08',
         startHour: 0, endHour: 24, devTestWindow: '20261205-20261208' };
     await form.getByRole('button', { name: '저장된 옵션 다시 보기' }).click();
