@@ -47,7 +47,7 @@
         node.textContent = node.hidden ? '' : '결제 마감 · ' + timeText(value.paymentDueAt) + '까지 (한국시간)';
     }
     function formView() {
-        renderedReceipt = null; form.hidden = false; receipt.hidden = true; contactRecovery.hidden = true; newSection.hidden = true; copyStatus.textContent = '';
+        stopReceipt(); form.hidden = false; receipt.hidden = true; contactRecovery.hidden = true; newSection.hidden = true; copyStatus.textContent = '';
         document.getElementById('jungsiEnrollmentEyebrow').textContent = '서비스 신청';
         document.getElementById('jungsiEnrollmentTitle').textContent = names[productType] + ' 신청';
         document.getElementById('jungsiEnrollmentPrice').hidden = true;
@@ -113,15 +113,17 @@
         return true;
     }
     function message(text, error = false) { status.textContent = text; status.dataset.state = error ? 'error' : ''; }
+    function validBank(bank) {
+        return bank && ['bankName', 'accountHolder', 'accountNumber'].every(field => typeof bank[field] === 'string' && bank[field].length > 0 && bank[field].length <= 80);
+    }
     function valid(value, isReceipt = false) {
         return value && Object.hasOwn(names, value.productType) && value.productType === productType && value.productName === names[productType]
             && (productType === 'calculator' ? value.amount === 25000 : [200000, 300000].includes(value.amount))
             && (productType !== 'calculator' || typeof value.accessEndsAt === 'string' && Number.isFinite(Date.parse(value.accessEndsAt)))
-            && value.bankTransfer && ['bankName', 'accountHolder', 'accountNumber'].every(field => typeof value.bankTransfer[field] === 'string' && value.bankTransfer[field].length > 0 && value.bankTransfer[field].length <= 80)
+            && (isReceipt || validBank(value.bankTransfer))
             && (!isReceipt || /^APP_[0-9a-f-]{36}$/i.test(value.applicationId || '') && ['PAYMENT_REVIEW', 'INVITED', 'CLAIMED', 'REJECTED'].includes(value.applicationState));
     }
-    async function request(type, data) {
-        const own = controller;
+    async function request(type, data, own = controller) {
         const timer = window.setTimeout(() => own?.abort(), 12000);
         try {
             const response = await fetch(CONFIG.api.consultingPublic, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', referrerPolicy: 'no-referrer', signal: own?.signal, body: JSON.stringify({ type, data }) });
@@ -138,11 +140,79 @@
     }
     function lock(value) { busy = value; fields.disabled = value || !offer; dialog.setAttribute('aria-busy', String(value)); submit.disabled = value || !offer; retry.disabled = value; recover.disabled = value; newApplication.disabled = value; copyAccount.disabled = value; }
     function newRequest() { controller?.abort(); controller = new AbortController(); return controller; }
-    function renderReceipt(value, application) {
+    const payment = document.getElementById('jungsiReceiptPayment');
+    const refreshInterval = 30000;
+    function stopReceipt() {
+        clearTimeout(renderedReceipt?.expiryTimer);
+        clearTimeout(renderedReceipt?.refreshTimer);
+        renderedReceipt?.check?.abort();
+        renderedReceipt = null;
+        showBank(null);
+    }
+    function showBank(value) {
+        payment.hidden = !value;
+        document.getElementById('jungsiReceiptBankName').textContent = value?.bankTransfer.bankName || '';
+        document.getElementById('jungsiReceiptAccountNumber').textContent = value?.bankTransfer.accountNumber || '';
+        document.getElementById('jungsiReceiptAccountHolder').textContent = value?.bankTransfer.accountHolder || '';
+        document.getElementById('jungsiReceiptPaymentInstruction').textContent = value ? '아래 계좌로 ' + amountText(value) + '을 입금해주세요.' : '';
+        const promo = document.getElementById('jungsiReceiptPromo');
+        promo.hidden = !value || value.productType !== 'consulting' || !value.paymentDueAt;
+        promo.textContent = promo.hidden ? '' : '얼리버드는 ' + timeText(value.paymentDueAt) + ' (한국시간) 또는 입금 완료 순 70명 중 먼저 마감됩니다.';
+        if (!value) copyStatus.textContent = '';
+    }
+    function receiptTime(view) {
+        return view.serverTime + Math.max(0, Date.now() - view.wallTime, Math.floor(performance.now() - view.tick));
+    }
+    function paymentCutoff(value) {
+        const due = value.paymentDueAt ? Date.parse(value.paymentDueAt) + 1 : Infinity;
+        return value.productType === 'calculator' ? Math.min(due, Date.parse(value.accessEndsAt)) : due;
+    }
+    function current(view) {
+        return view === renderedReceipt && dialog.open && !receipt.hidden;
+    }
+    function beforeCutoff(view) {
+        if (!current(view)) return false;
+        if (receiptTime(view) < paymentCutoff(view.value)) return true;
+        endPayment(view, 'expired');
+        return false;
+    }
+    function endPayment(view, reason) {
+        if (!current(view)) return;
+        stopReceipt();
+        drawReceipt({ ...view.value, paymentStatus: reason }, receiptTime(view));
+    }
+    function scheduleExpiry(view) {
+        if (!beforeCutoff(view)) return;
+        const delay = paymentCutoff(view.value) - receiptTime(view);
+        if (Number.isFinite(delay)) view.expiryTimer = setTimeout(() => scheduleExpiry(view), Math.min(delay, 2147483647));
+    }
+    function scheduleRecheck(view) {
+        if (view.value.productType === 'consulting' && view.value.paymentDueAt && !document.hidden) {
+            view.refreshTimer = setTimeout(() => void recheck(view), refreshInterval);
+        }
+    }
+    function renderReceipt(value, application, background = false) {
         if (!valid(value, true)) throw new Error();
-        rememberReceipt(application, 'saved');
+        if (!background) rememberReceipt(application, 'saved');
+        const serverTime = Math.max(Date.parse(value.serverTime), background ? receiptTime(renderedReceipt) : 0);
+        stopReceipt();
+        const view = { value, application, serverTime, wallTime: Date.now(), tick: performance.now() };
+        const time = Number.isFinite(view.serverTime) ? view.serverTime : view.wallTime;
+        const waiting = drawReceipt(value, time);
+        if (waiting) {
+            renderedReceipt = view;
+            if (document.hidden) showBank(null);
+            scheduleExpiry(view);
+            scheduleRecheck(view);
+        }
+        if (!background) {
+            dialog.scrollTop = 0;
+            document.getElementById('jungsiEnrollmentTitle').focus({ preventScroll: true });
+        }
+    }
+    function drawReceipt(value, time) {
         retryAvailableAt = 0;
-        renderedReceipt = value; form.hidden = true; receipt.hidden = false; retry.hidden = true; recover.hidden = false; newSection.hidden = false; copyStatus.textContent = '';
+        form.hidden = true; receipt.hidden = false; retry.hidden = true; recover.hidden = false; newSection.hidden = false; copyStatus.textContent = '';
         newApplication.textContent = '새 신청 작성';
         newHint.textContent = '새로 작성해도 기존 신청은 취소되지 않습니다.';
         contactRecovery.hidden = productType !== 'consulting';
@@ -150,23 +220,23 @@
         document.getElementById('jungsiReceiptAmount').textContent = amountText(value);
         showPeriod('jungsiReceiptPeriod', value);
         showPaymentDeadline('jungsiReceiptDeadline', value);
-        document.getElementById('jungsiReceiptBankName').textContent = value.bankTransfer.bankName;
-        document.getElementById('jungsiReceiptAccountNumber').textContent = value.bankTransfer.accountNumber;
-        document.getElementById('jungsiReceiptAccountHolder').textContent = value.bankTransfer.accountHolder;
-        document.getElementById('jungsiReceiptPaymentInstruction').textContent = '아래 계좌로 ' + amountText(value) + '을 입금해주세요.';
-        const expired = value.paymentDueAt && Date.parse(value.paymentDueAt) < Date.now();
-        const accessExpired = productType === 'calculator' && Date.parse(value.accessEndsAt) <= Date.now();
+        const expired = value.paymentStatus === 'expired' || time >= paymentCutoff(value);
+        const accessExpired = productType === 'calculator' && Date.parse(value.accessEndsAt) <= time;
         const paymentReview = value.applicationState === 'PAYMENT_REVIEW';
         const onHold = paymentReview && value.paymentOnHold === true;
-        const waiting = paymentReview && !onHold && !expired && !accessExpired;
-        document.getElementById('jungsiReceiptPayment').hidden = !waiting;
-        const promo = document.getElementById('jungsiReceiptPromo');
-        promo.hidden = productType !== 'consulting' || !waiting || !Number.isFinite(Date.parse(value.paymentDueAt));
-        promo.textContent = promo.hidden ? '' : '얼리버드는 ' + timeText(value.paymentDueAt) + ' (한국시간) 또는 입금 완료 순 70명 중 먼저 마감됩니다.';
+        const full = value.paymentStatus === 'earlybird_full';
+        const requiresDeadline = productType === 'calculator' || value.amount === 200000;
+        const waiting = paymentReview && !onHold && !expired && value.paymentStatus === 'open'
+            && validBank(value.bankTransfer) && Number.isFinite(Date.parse(value.serverTime))
+            && (requiresDeadline ? Number.isFinite(Date.parse(value.paymentDueAt)) : !value.paymentDueAt);
+        showBank(waiting ? value : null);
         const claimed = value.applicationState === 'CLAIMED';
         const needsHelp = value.applicationState === 'REJECTED' || paymentReview && !waiting || accessExpired;
         const badge = document.getElementById('jungsiReceiptState');
-        badge.textContent = accessExpired ? '이용 기간 종료' : onHold ? '입금 확인 보류' : paymentReview ? expired ? '입금 기한 종료' : '입금 확인 대기' : value.applicationState === 'INVITED' ? '입금 확인 완료' : claimed ? '이용 인증 완료' : '운영팀 확인 필요';
+        const pendingLabel = onHold ? '입금 확인 보류' : expired ? '입금 기한 종료' : full ? '얼리버드 마감'
+            : waiting ? '입금 확인 대기' : '입금 가능 여부 확인 필요';
+        badge.textContent = accessExpired ? '이용 기간 종료' : paymentReview ? pendingLabel
+            : value.applicationState === 'INVITED' ? '입금 확인 완료' : claimed ? '이용 인증 완료' : '운영팀 확인 필요';
         badge.dataset.tone = needsHelp ? 'attention' : waiting ? 'pending' : 'complete';
         document.getElementById('jungsiReceiptAmountLabel').textContent = waiting ? '입금할 금액' : '신청 금액';
         document.getElementById('jungsiEnrollmentEyebrow').textContent = '신청 접수 내역';
@@ -174,22 +244,28 @@
         document.getElementById('jungsiReceiptAccess').hidden = value.applicationState !== 'CLAIMED' || accessExpired;
         document.getElementById('jungsiReceiptAccess').href = productType === 'calculator' ? '/2027-jungsi-consulting/calculator' : '/2027-jungsi-consulting/home';
         document.getElementById('jungsiReceiptAccess').textContent = productType === 'calculator' ? '합격 계산기로 이동' : '나의 컨설팅으로 이동';
-        document.getElementById('jungsiReceiptNextTitle').textContent = needsHelp ? '운영팀에 확인해주세요' : claimed ? '서비스를 시작해보세요' : value.applicationState === 'INVITED' ? '이용 인증을 완료해주세요' : '입금 후 이용 안내';
-        document.getElementById('jungsiReceiptNextDescription').textContent = needsHelp ? '추가 입금 전에 070-8128-1126으로 신청 내역을 문의해주세요.' : claimed ? '처음 인증한 학생 계정으로 서비스를 이용할 수 있습니다.' : value.applicationState === 'INVITED' ? '알림톡·문자로 받은 링크를 열고 이메일의 10자리 인증코드를 입력해주세요.' : '운영팀이 입금을 확인하면 알림톡·문자로 이용 링크, 이메일로 10자리 인증코드를 보내드립니다.';
+        document.getElementById('jungsiReceiptNextTitle').textContent = needsHelp ? '이미 송금하셨나요?' : claimed ? '서비스를 시작해보세요' : value.applicationState === 'INVITED' ? '이용 인증을 완료해주세요' : '입금 후 이용 안내';
+        document.getElementById('jungsiReceiptNextDescription').textContent = needsHelp ? '다시 입금하지 마세요. ‘신청 상태 확인’으로 기존 입금 내역의 처리 상태를 확인하거나 070-8128-1126으로 문의해주세요.' : claimed ? '처음 인증한 학생 계정으로 서비스를 이용할 수 있습니다.' : value.applicationState === 'INVITED' ? '알림톡·문자로 받은 링크를 열고 이메일의 10자리 인증코드를 입력해주세요.' : '운영팀이 입금을 확인하면 알림톡·문자로 이용 링크, 이메일로 10자리 인증코드를 보내드립니다.';
         const destination = productType === 'calculator' ? '/2027-jungsi-consulting/calculator' : '/2027-jungsi-consulting/start';
         document.getElementById('jungsiReceiptSignup').href = '/signup?returnUrl=' + encodeURIComponent(destination);
         document.getElementById('jungsiReceiptLogin').href = '/login?returnUrl=' + encodeURIComponent(destination);
         document.getElementById('jungsiReceiptAccountHint').textContent = productType === 'calculator' ? '입금 승인 후 받은 알림톡·문자 링크에서 학생 본인 계정으로 로그인하고 이메일의 10자리 코드로 인증해주세요.' : '학생 본인 계정으로 미리 가입하거나 로그인할 수 있습니다.';
         for (const id of ['jungsiReceiptSignup', 'jungsiReceiptLogin', 'jungsiReceiptAccountHint']) document.getElementById(id).hidden = claimed || needsHelp || productType === 'calculator';
         const states = { PAYMENT_REVIEW: '신청이 저장됐습니다. 입금 후 운영팀 확인을 기다려주세요.', INVITED: '입금이 확인됐습니다. 문자로 받은 링크와 이메일 인증코드로 이용 인증을 완료해주세요.', CLAIMED: '계정 연결이 완료됐습니다. 처음 인증한 학생 계정으로 이용해주세요.', REJECTED: '신청 처리 내역을 운영팀에 확인해주세요. 추가로 입금하지 마세요.' };
-        message(accessExpired ? '계산기 이용 기간이 종료됐습니다. 이용 내역은 운영팀에 문의해주세요.' : onHold ? '입금 확인을 보류했습니다. 추가 입금 전에 운영팀에 문의해주세요.' : paymentReview && expired ? productType === 'calculator' ? '계산기 결제 기한이 종료됐습니다. 추가로 입금하지 말고 운영팀에 문의해주세요.' : '얼리버드 입금 기한이 지났습니다. 이체 전에 운영팀에 신청 금액을 확인해주세요.' : states[value.applicationState]);
+        let notice = states[value.applicationState];
+        if (accessExpired) notice = '계산기 이용 기간이 종료됐습니다. 이용 내역은 운영팀에 문의해주세요.';
+        else if (onHold) notice = '입금 확인을 보류했습니다. 추가 입금 전에 운영팀에 문의해주세요.';
+        else if (paymentReview && expired) notice = productType === 'calculator'
+            ? '계산기 결제 기한이 종료됐습니다. 추가로 입금하지 마세요.' : '얼리버드 입금 기한이 지났습니다. 추가로 입금하지 마세요.';
+        else if (paymentReview && full) notice = '얼리버드 70명 정원이 찼습니다. 신청 금액이나 차액을 입금하지 마세요.';
+        else if (paymentReview && !waiting) notice = '입금 가능 여부를 확인하지 못했습니다. 입금하지 말고 ‘신청 상태 확인’을 눌러주세요.';
+        message(notice);
         savedLink.hidden = false;
-        dialog.scrollTop = 0;
-        document.getElementById('jungsiEnrollmentTitle').focus({ preventScroll: true });
+        return waiting;
     }
     function needsReceiptReview(application) {
         rememberReceipt(application, 'review_required');
-        renderedReceipt = null;
+        stopReceipt();
         form.hidden = true; receipt.hidden = true; retry.hidden = true; recover.hidden = false; newSection.hidden = false;
         newApplication.textContent = '기존 접수 확인 후 새 신청';
         newHint.textContent = '이미 신청하거나 입금했다면 운영팀에 먼저 확인해주세요. 새로 신청해도 기존 신청은 취소되지 않습니다.';
@@ -198,18 +274,56 @@
         message('기존 신청을 확인하지 못했습니다. 신청 상태를 다시 확인하거나 070-8128-1126으로 문의해주세요. 입금은 확인 후 진행해주세요.', true);
         dialog.scrollTop = 0;
     }
-    async function copyReceiptAccount() {
-        const value = renderedReceipt;
-        if (!value || busy || !dialog.open || document.getElementById('jungsiReceiptPayment').hidden) return;
-        const text = value.bankTransfer.accountNumber;
+    async function recheck(view, action = 'poll') {
+        if (!view || busy || document.hidden || !beforeCutoff(view) || view.check) return;
+        clearTimeout(view.refreshTimer);
+        const own = view.check = new AbortController();
+        const { requestKey, token } = view.application;
+        if (action === 'resume') {
+            showBank(null);
+            message('입금 가능 여부를 다시 확인하고 있습니다.');
+        }
+        if (action === 'copy') copyStatus.textContent = '입금 가능 여부를 확인하고 있습니다.';
+        copyAccount.disabled = true;
+        try {
+            const value = await request('public_get_site_application', { requestKey, token }, own);
+            if (view.check !== own || !beforeCutoff(view)) return;
+            if (own.signal.aborted) throw new Error();
+            if (value?.applicationId !== view.value.applicationId || value?.amount !== view.value.amount || !valid(value, true)) throw new Error();
+            renderReceipt(value, view.application, true);
+            const next = renderedReceipt;
+            if (action === 'copy' && next && !document.hidden && beforeCutoff(next)) await copyReceiptAccount(next);
+        } catch {
+            if (current(view) && view.check === own) endPayment(view, 'unavailable');
+        } finally {
+            if (!busy && !renderedReceipt?.check) copyAccount.disabled = false;
+        }
+    }
+    function suspendReceipt() {
+        const view = renderedReceipt;
+        if (!view) return;
+        clearTimeout(view.refreshTimer);
+        view.check?.abort();
+        view.check = null;
+        showBank(null);
+    }
+    function resumeReceipt() {
+        if (!document.hidden) void recheck(renderedReceipt, 'resume');
+    }
+    document.addEventListener('visibilitychange', () => document.hidden ? suspendReceipt() : resumeReceipt());
+    window.addEventListener('pagehide', suspendReceipt);
+    window.addEventListener('pageshow', resumeReceipt);
+    window.addEventListener('focus', resumeReceipt);
+    async function copyReceiptAccount(view) {
+        if (payment.hidden || !beforeCutoff(view)) return;
+        const text = view.value.bankTransfer.accountNumber;
         copyStatus.textContent = '';
         try {
             if (!navigator.clipboard?.writeText) throw new Error();
             await navigator.clipboard.writeText(text);
-            if (renderedReceipt !== value || !dialog.open) return;
-            copyStatus.textContent = '계좌번호를 복사했습니다.';
+            if (!payment.hidden && beforeCutoff(view)) copyStatus.textContent = '계좌번호를 복사했습니다.';
         } catch {
-            if (renderedReceipt !== value || !dialog.open) return;
+            if (payment.hidden || !beforeCutoff(view)) return;
             const target = document.getElementById('jungsiReceiptAccountNumber');
             target.focus({ preventScroll: true });
             const range = document.createRange(); range.selectNodeContents(target);
@@ -267,7 +381,7 @@
             return;
         }
         const own = newRequest(); lock(true); recover.hidden = false; retry.hidden = true;
-        form.hidden = true; receipt.hidden = true; contactRecovery.hidden = true; newSection.hidden = true; renderedReceipt = null;
+        form.hidden = true; receipt.hidden = true; contactRecovery.hidden = true; newSection.hidden = true; stopReceipt();
         document.getElementById('jungsiEnrollmentTitle').textContent = names[application.productType] + ' 신청';
         message('저장된 신청 상태를 확인하고 있습니다.');
         try {
@@ -374,10 +488,10 @@
         void open(target.dataset.jungsiProduct || saved()?.productType, target);
     });
     dialog.querySelectorAll('[data-enrollment-close]').forEach(button => button.addEventListener('click', () => dialog.close()));
-    dialog.addEventListener('close', () => { controller?.abort(); controller = null; busy = false; document.body.classList.remove('jungsi-enrollment-open'); trigger?.focus({ preventScroll: true }); });
+    dialog.addEventListener('close', () => { stopReceipt(); controller?.abort(); controller = null; busy = false; document.body.classList.remove('jungsi-enrollment-open'); trigger?.focus({ preventScroll: true }); });
     retry.addEventListener('click', () => { void loadOffer(offer); });
     recover.addEventListener('click', () => { void restore(); });
-    copyAccount.addEventListener('click', () => { void copyReceiptAccount(); });
+    copyAccount.addEventListener('click', () => { void recheck(renderedReceipt, 'copy'); });
     newApplication.addEventListener('click', () => {
         if (busy) return;
         const needsReview = saved()?.receiptState === 'review_required';

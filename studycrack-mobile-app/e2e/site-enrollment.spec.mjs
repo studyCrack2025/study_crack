@@ -4,7 +4,16 @@ const applicationId = 'APP_123e4567-e89b-12d3-a456-426614174000';
 const bankTransfer = { bankName: '시험은행', accountNumber: '000-000-000000', accountHolder: '시험사업자' };
 async function prepare(page, options = {}) {
   const state = { submits: [], lookups: [], attributionRequests: [], application: null, amount: 200000, attributionVersion: 2, ...options };
-  await page.clock.setFixedTime(new Date('2026-11-19T09:00:00.000Z'));
+  state.now = options.now || '2026-11-19T09:00:00.000Z';
+  if (options.now) {
+    await page.clock.install({ time: new Date(Date.parse(state.now) - 60000) });
+    await page.clock.pauseAt(new Date(state.now));
+  } else await page.clock.setFixedTime(new Date(state.now));
+  function receiptResponse() {
+    const app = state.application;
+    const paymentStatus = app.applicationState !== 'PAYMENT_REVIEW' || app.paymentOnHold ? 'inactive' : state.paymentStatus || 'open';
+    return { ...app, paymentStatus, serverTime: state.now, bankTransfer: paymentStatus === 'open' ? app.bankTransfer : undefined };
+  }
   await page.addInitScript(({ denied }) => {
     window.enrollmentCopiedValues = [];
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => {
@@ -40,17 +49,18 @@ async function prepare(page, options = {}) {
         return route.abort('failed');
       }
       if (state.commitAfterLookup && state.application && data.requestKey === state.submits[0].requestKey && data.token === state.submits[0].token) {
-        return route.fulfill({ json: { success: true, data: state.application } });
+        return route.fulfill({ json: { success: true, data: receiptResponse() } });
       }
       state.application = application;
       if (state.submits.length === 1 && state.replaceFirstReply) return route.fulfill(state.replaceFirstReply);
       if (state.loseReply) return route.abort('failed');
-      return route.fulfill({ status: 202, json: { success: true, data: state.application } });
+      return route.fulfill({ status: 202, json: { success: true, data: receiptResponse() } });
     }
     if (type === 'public_get_site_application') {
       state.lookups.push(data);
+      if (state.deferLookup) await new Promise(resolve => { state.releaseLookup = resolve; });
       if (state.lookupUnavailable) return route.fulfill({ status: 503, json: { success: false } });
-      return route.fulfill({ status: state.application ? 200 : 404, json: state.application ? { success: true, data: state.application } : { success: false, code: 'SITE_APPLICATION_NOT_FOUND' } });
+      return route.fulfill({ status: state.application ? 200 : 404, json: state.application ? { success: true, data: receiptResponse() } : { success: false, code: 'SITE_APPLICATION_NOT_FOUND' } });
     }
     throw new Error(`Unexpected request: ${type}`);
   });
@@ -699,4 +709,102 @@ test('paid applicants can verify a replacement contact without an application nu
   await page.getByRole('button',{name:'연락처 정정 요청'}).click();
   await expect(page.getByRole('status')).toContainText('정정 요청을 접수했습니다');
   expect(calls).toEqual(['send_email_auth','verify_code','public_submit_contact_recovery']);
+});
+
+async function pendingPayment(page, productType, options = {}) {
+  const state = await prepare(page, { landing: '/2027-jungsi-consulting#' + productType, ...options });
+  await page.locator('#' + productType + 'Apply').click();
+  await fill(page, productType);
+  await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiReceiptCopyAccount')).toBeVisible();
+  return state;
+}
+async function noTransfer(page, badge) {
+  await expect(page.locator('#jungsiReceiptState')).toHaveText(badge);
+  await expect(page.locator('#jungsiReceiptPayment')).toBeHidden();
+  await expect(page.locator('#jungsiReceiptAccountNumber')).toBeEmpty();
+  await expect(page.locator('#jungsiReceiptCopyAccount')).toBeHidden();
+  await expect(page.locator('#jungsiReceiptAmountLabel')).toHaveText('신청 금액');
+  await expect(page.locator('#jungsiEnrollmentRecover')).toBeVisible();
+  expect(await page.evaluate(() => window.enrollmentCopiedValues)).toEqual([]);
+}
+for (const [product, due] of [['consulting', '2026-12-18T14:59:59.999Z'], ['calculator', '2027-01-06T09:00:00.000Z']]) {
+  test(product + ' 입금 기한 직후 안내를 자동으로 닫고 기존 송금의 확인을 유지한다', async ({ page }) => {
+    const state = await pendingPayment(page, product, { now: new Date(Date.parse(due) - 5000).toISOString() });
+    await page.clock.runFor(5000);
+    await expect(page.locator('#jungsiReceiptCopyAccount')).toBeVisible();
+    await page.clock.runFor(1);
+    await noTransfer(page, '입금 기한 종료');
+    await expect(page.locator('#jungsiReceiptNextDescription')).toContainText('다시 입금하지 마세요');
+    state.application.applicationState = 'INVITED';
+    state.now = new Date(Date.parse(due) + 10000).toISOString();
+    await page.locator('#jungsiEnrollmentRecover').click();
+    await noTransfer(page, '입금 확인 완료');
+    expect(state.submits).toHaveLength(1);
+    expect(state.lookups).toHaveLength(1);
+  });
+
+  test(product + ' 복사 전 조회가 마감 이후 도착해도 번호를 복사하거나 복원하지 않는다', async ({ page }) => {
+    const state = await pendingPayment(page, product, { now: new Date(Date.parse(due) - 2000).toISOString(), deferLookup: true });
+    await page.locator('#jungsiReceiptCopyAccount').click();
+    await expect.poll(() => typeof state.releaseLookup).toBe('function');
+    await page.clock.runFor(2001);
+    state.releaseLookup();
+    await noTransfer(page, '입금 기한 종료');
+    expect(state.lookups).toHaveLength(1);
+    expect(state.submits).toHaveLength(1);
+  });
+}
+
+for (const event of ['poll', 'visibilitychange', 'pageshow', 'focus', 'copy']) {
+  test('얼리버드 70명 마감을 재확인한다 · ' + event, async ({ page }) => {
+    const state = await pendingPayment(page, 'consulting', { now: '2026-12-16T03:00:00.000Z' });
+    state.paymentStatus = 'earlybird_full';
+    if (event === 'poll') await page.clock.runFor(30000);
+    else if (event === 'copy') await page.locator('#jungsiReceiptCopyAccount').click();
+    else await page.evaluate(name => {
+      const target = name === 'visibilitychange' ? document : window;
+      target.dispatchEvent(new Event(name));
+    }, event);
+    await noTransfer(page, '얼리버드 마감');
+    await expect(page.locator('#jungsiEnrollmentStatus')).toContainText('70명');
+    await expect(page.locator('#jungsiReceiptAmount')).toHaveText('200,000원');
+    await page.clock.runFor(61000);
+    expect(state.lookups).toHaveLength(1);
+    expect(state.submits).toHaveLength(1);
+  });
+}
+
+test('조회 실패 시 복사를 중단하고 기존 신청 상태 확인으로 복구한다', async ({ page }) => {
+  const state = await pendingPayment(page, 'calculator');
+  state.lookupUnavailable = true;
+  await page.locator('#jungsiReceiptCopyAccount').click();
+  await noTransfer(page, '입금 가능 여부 확인 필요');
+  state.lookupUnavailable = false;
+  await page.locator('#jungsiEnrollmentRecover').click();
+  await expect(page.locator('#jungsiReceiptCopyAccount')).toBeVisible();
+  await page.locator('#jungsiReceiptCopyAccount').click();
+  await expect(page.locator('#jungsiEnrollmentCopyStatus')).toHaveText('계좌번호를 복사했습니다.');
+  expect(state.lookups).toHaveLength(3);
+  expect(state.submits).toHaveLength(1);
+});
+
+test('닫힌 화면의 재확인 응답은 정가 신청에 영향을 주지 않는다', async ({ page }) => {
+  const state = await pendingPayment(page, 'consulting', { now: '2026-12-16T01:00:00.000Z', deferLookup: true });
+  await page.clock.runFor(30000);
+  await expect.poll(() => typeof state.releaseLookup).toBe('function');
+  await page.getByRole('button', { name: '신청 창 닫기' }).click();
+  state.releaseLookup();
+  state.deferLookup = false;
+  await page.clock.runFor(60000);
+  expect(state.lookups).toHaveLength(1);
+  state.amount = 300000;
+  await page.locator('#consultingApply').click();
+  await page.locator('#jungsiEnrollmentNew').click();
+  await fill(page);
+  await page.locator('#jungsiEnrollmentSubmit').click();
+  await expect(page.locator('#jungsiReceiptPaymentInstruction')).toContainText('300,000원');
+  await page.clock.runFor(61000);
+  expect(state.lookups).toHaveLength(2);
+  await expect(page.locator('#jungsiReceiptCopyAccount')).toBeVisible();
 });
