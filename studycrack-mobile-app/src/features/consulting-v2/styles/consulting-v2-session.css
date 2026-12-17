@@ -150,6 +150,31 @@ html.jungsi-app-root[data-written-chat="open"] { --consulting-page-height:100%; 
 .consulting-reply-checks ul { margin:8px 0 0; padding-left:18px; }
 .consulting-reply-choice { display:grid; gap:8px; padding:12px; border:1px solid var(--sc-line-strong); border-radius:8px; line-height:1.65; }
 .consulting-reply-choice p { margin:0; }
+.consulting-reply-options { min-width:0; display:grid; gap:10px; }
+.consulting-reply-range { min-width:0; font-size:.78rem; line-height:1.6; color:var(--sc-ink-muted); }
+.consulting-reply-range > summary,.consulting-reply-edit > summary { cursor:pointer; min-height:36px; align-content:center; color:var(--sc-brand-navy); font-weight:700; }
+.consulting-reply-range > label { display:block; margin-top:10px; }
+.consulting-reply-tabs { display:grid; grid-auto-columns:minmax(0,1fr); grid-auto-flow:column; gap:4px; }
+.consulting-reply-panel .consulting-reply-tabs button { min-width:0; padding:8px 2px; font-size:.78rem; line-height:1.45; }
+.consulting-reply-tabs small { display:block; font-size:.68rem; font-weight:400; }
+.consulting-reply-panel .consulting-reply-tabs button[aria-selected="false"] { background:var(--sc-surface-subtle); color:var(--sc-brand-navy); border:1px solid var(--sc-line-subtle); }
+.consulting-reply-tools h2 { margin:0; }
+.consulting-reply-tools { display:flex; gap:6px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.consulting-reply-panel .consulting-reply-tools button,.consulting-reply-panel .consulting-reply-hints button { background:var(--sc-surface-subtle); color:var(--sc-brand-navy); border:1px solid var(--sc-line-subtle); min-height:36px; padding:5px 9px; font-size:.74rem; }
+.consulting-reply-text { max-height:clamp(150px,31dvh,330px); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+.consulting-reply-edit { padding:5px 10px; border:1px solid var(--sc-line-subtle); border-radius:10px; color:var(--sc-brand-navy); font-size:.8rem; }
+.consulting-reply-edit[open] { padding-bottom:12px; }
+.consulting-reply-hints { display:flex; flex-wrap:wrap; gap:5px; margin:5px 0 10px; }
+.consulting-reply-edit textarea { display:block; min-height:74px; height:84px; box-sizing:border-box; width:100%; resize:vertical; padding:9px; margin-top:5px; border:1px solid var(--sc-line-strong); border-radius:8px; background:var(--sc-surface-card); color:var(--sc-ink); font:inherit; line-height:1.6; }
+.consulting-reply-edit small { display:block; margin:5px 0 9px; line-height:1.6; color:var(--sc-ink-muted); }
+.consulting-reply-edit > button { width:100%; }
+.consulting-reply-compare { box-sizing:border-box; width:min(96vw,1100px); max-height:88dvh; padding:0 18px 18px; border:1px solid var(--sc-line-subtle); border-radius:14px; color:var(--sc-ink); background:var(--sc-surface-card); }
+.consulting-reply-compare::backdrop { background:var(--sc-overlay-bg); }
+.consulting-reply-compare .consulting-reply-tools { position:sticky; top:0; padding:12px 0; background:var(--sc-surface-card); }
+.consulting-reply-columns { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:16px; }
+.consulting-reply-columns > section { min-width:0; padding:14px; border-radius:10px; background:var(--sc-surface-subtle); }
+.consulting-reply-columns h3 { margin:0; font-size:.9rem; color:var(--sc-brand-navy); }
+.consulting-reply-columns p { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.8; }
 .consulting-written-calculator { display:var(--consulting-reply-display,block); min-width:0; padding:12px 14px; border:1px solid var(--sc-line-subtle); border-radius:14px; background:var(--sc-surface-card); font-size:.85rem; }
 .consulting-written-calculator > summary { min-height:36px; align-content:center; cursor:pointer; color:var(--sc-brand-navy-deep); font-weight:750; }
 .consulting-calculator-body { display:grid; gap:8px; min-width:0; padding-top:6px; }

@@ -140,3 +140,26 @@ test('typed evidence binds visible units and original source roles while old com
   const old = { ...job }; delete old.evidence;
   assert.equal(validReplyJob(old), true);
 });
+
+test('상담사용 답변은 하나부터 세 개까지 같은 순서로 검증하고 근거가 어긋나거나 중복되면 거절한다', () => {
+  const available = { reply: null, retryAfterMs: 0, reason: 'ready', replyContractVersion: 2, supportsSingleDraft: true, supportsReplyOptions: true };
+  assert.equal(validReplyAvailability(available), true);
+  assert.equal(validReplyAvailability({ ...available, supportsSingleDraft: false }), false);
+  const example = styles => ({
+    jobId: 'REPLY_' + 'a'.repeat(64), status: 'succeeded', replyContractVersion: 2, checks: [],
+    drafts: styles.map((style, i) => ({ style, body: '우선 이번에 실제로 다닐 의사가 있는 전공을 골라 보세요. ' + i, sourceRefs: ['M01'] })),
+    evidence: { version: 'written-reply-evidence-v2', draftPolicyVersion: 5, scoreBasis: 'unavailable', referenceYear: null, release: null,
+      units: [], documents: [], catalogMatches: [], searchIncomplete: false,
+      uses: styles.map(style => ({ style, claims: [], catalogMatchIds: [] })),
+      questions: [{ id: 'Q1', kind: 'admission_comparison', status: 'source_unavailable', sourceRefs: ['M01'], conditions: [], review: null,
+        unitIds: [], catalogMatchIds: [], officialIndexes: [] }] }
+  });
+  for (const extra of [[], ['strategy'], ['empathic'], ['strategy', 'empathic']]) assert.equal(validReplyJob(example(['core', ...extra])), true);
+  for (const invalid of [[], ['empathic'], ['core', 'core'], ['core', 'empathic', 'strategy']]) assert.equal(validReplyJob(example(invalid)), false);
+  const partial = example(['core', 'strategy']);
+  partial.evidence.uses[1].style = 'empathic';
+  assert.equal(validReplyJob(partial), false);
+  const duplicate = example(['core', 'empathic']);
+  duplicate.drafts[1].body = duplicate.drafts[0].body;
+  assert.equal(validReplyJob(duplicate), false);
+});

@@ -34,7 +34,7 @@ async function enter(page, s, { desktop = false } = {}) {
       if (job?.replyBudgetMs) job.remainingMs = s.remainingMs;
       result = { reply: job || null, retryAfterMs: job ? job.remainingMs ?? 110000 : s.cooldownMs || 0, reason: job ? 'running' : s.cooldownMs ? 'cooldown' : 'ready',
         ...(s.contractV2 ? { replyContractVersion: 2 } : {}), ...(s.numerical?.evidence?.draftPolicyVersion === 3 ? { replyDraftPolicyVersion: 3 } : {}),
-        ...(s.singleDraft ? { supportsSingleDraft: true } : {}),
+        ...(s.singleDraft ? { supportsSingleDraft: true } : {}), ...(s.options ? { supportsReplyOptions: true } : {}),
         ...(s.timed ? { replyTimingVersion: 1 } : {}),
         ...(s.supportsPreviousContext ? { supportsPreviousContext: true } : {}) };
     }
@@ -56,7 +56,7 @@ async function enter(page, s, { desktop = false } = {}) {
       const job = s.jobs.get(data.jobId);
       if (job.replyBudgetMs) job.remainingMs = s.remainingMs;
       const status = ['cancelled', 'stale', 'failed'].includes(job.status) ? job.status : s.terminal || (s.complete ? 'succeeded' : 'running');
-      Object.assign(job, { status, ...(status === 'succeeded' ? { drafts: bodies.map((body, i) => ({ style: i ? 'empathic' : 'core', body, sourceRefs: ['M01', 'S1'] })), checks: ['공식 모집요강에서 반영 기준을 확인해주세요.'], ...(s.grounding ? { grounding: s.grounding } : {}), ...(s.numerical ? s.numerical : {}) } : {}), ...(status === 'failed' && s.failureCode ? { resultCode: s.failureCode } : {}) });
+      Object.assign(job, { status, ...(status === 'succeeded' ? { drafts: bodies.map((body, i) => ({ style: i ? 'empathic' : 'core', body, sourceRefs: ['M01', 'S1'] })), checks: ['공식 모집요강에서 반영 기준을 확인해주세요.'], ...(s.grounding ? { grounding: s.grounding } : {}), ...(s.options ? s.options.get(job.jobId) ?? s.numerical : s.numerical ?? {}) } : {}), ...(status === 'failed' && s.failureCode ? { resultCode: s.failureCode } : {}) });
       result = { reply: job };
     } else if (type === 'counselor_cancel_written_reply') { const job = s.jobs.get(data.jobId); job.status = 'cancelled'; result = { reply: job }; }
     else if (type === 'counselor_send_written_message') {
@@ -491,5 +491,68 @@ test('계산기 지원 단계와 상담사의 조합 판단을 구분한다', as
   await expect(evidence).toContainText('원서 조합');
   await expect(evidence).toContainText('컷 근처');
   await expect(evidence).not.toContainText('적정 검토');
+  expect(sent(s)).toHaveLength(0);
+});
+
+for (const desktop of [false, true]) test('상담사는 초안을 비교하고 선택한 관점으로 재추천하고 원래 답변을 불러올 수 있다 ' + (desktop ? '데스크톱' : '모바일'), async ({ page }, testInfo) => {
+  const s = fixture();
+  Object.assign(s, { singleDraft: true, contractV2: true, supportsPreviousContext: true, options: new Map() });
+  const styles = ['core', 'strategy', 'empathic'];
+  const words = [bodies[0], '올해 진학을 우선한다면 붙었을 때 다닐 수 있는 전공부터 정하는 게 좋아요.', bodies[1]];
+  const revised = '원하는 전공과 지역 사이에서 고민이 될 수 있어요. 합격하면 다닐 마음이 있는 학교부터 골라 봐요.';
+  s.numerical = { drafts: styles.map((style, i) => ({ style, body: words[i], sourceRefs: ['S1', 'M01'] })), checks: [],
+    evidence: { version: 'written-reply-evidence-v2', draftPolicyVersion: 5, scoreBasis: 'unavailable', referenceYear: null, release: null,
+      units: [], documents: [], catalogMatches: [], searchIncomplete: false,
+      uses: styles.map(style => ({ style, claims: [], catalogMatchIds: [] })),
+      questions: [{ id: 'Q1', kind: 'admission_comparison', status: 'source_unavailable', sourceRefs: ['M01'],
+        conditions: [], review: null, unitIds: [], catalogMatchIds: [], officialIndexes: [] }] } };
+  await enter(page, s, { desktop });
+  const p = panel(page);
+  if (desktop) await p.getByRole('button', { name: '최근 학생 질문 선택' }).click();
+  else await recent(page);
+  await generate(page);
+  await expect(p.getByRole('tab')).toHaveCount(3);
+  const id = [...s.jobs.keys()][0];
+  s.options.set(id, structuredClone(s.numerical));
+  const card = p.getByRole('tabpanel');
+  await expect(card).toContainText(words[0]);
+  await p.getByRole('tab', { name: /옵션 A/ }).click();
+  await expect(card).toContainText(words[1]);
+  await card.getByRole('button', { name: '비교하기' }).click();
+  const dialog = p.getByRole('dialog', { name: '추천답변 비교' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: '옵션 B 선택' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(card).toContainText(words[2]);
+  await p.getByText('옵션 B 반영해 재추천', { exact: true }).click();
+  await p.getByRole('button', { name: '공감 먼저' }).click();
+  const note = p.getByLabel(/상담사 수정 요청/);
+  await expect(note).toHaveValue('학생의 걱정에 먼저 답해 주세요.');
+  const instruction = '옵션 B의 공감은 살리고 판단 기준을 덧붙여 주세요.';
+  await note.fill(instruction);
+  await expect(p).toBeVisible();
+  expect(await p.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('draft-options.png'), scale: 'css' });
+  s.complete = false;
+  s.numerical.drafts[0].body = revised;
+  await p.getByRole('button', { name: '수정 요청 반영하기' }).click();
+  await expect(p.getByRole('button', { name: '추천 생성 취소' })).toBeVisible();
+  await expect(card).toContainText(words[2]);
+  const requests = s.calls.filter(c => c.type === 'counselor_create_written_reply');
+  expect(requests).toHaveLength(2);
+  expect(requests[1].data).toMatchObject({ replyDraftPolicyVersion: 5, includePreviousContext: true,
+    startMessageId: requests[0].data.startMessageId, endMessageId: requests[0].data.endMessageId });
+  expect(requests[1].data.replyRevision).toEqual({ jobId: id, style: 'empathic', instruction });
+  s.complete = true;
+  await expect(card).toContainText(revised);
+  await p.getByRole('button', { name: '이전 추천으로 돌아가기' }).click();
+  await expect(card).toContainText(words[0]);
+  await p.getByRole('tab', { name: /옵션 A/ }).click();
+  await card.getByRole('button', { name: '이 답변을 입력창으로' }).click();
+  await expect(page.getByLabel('상담 메시지', { exact: true })).toHaveValue(words[1]);
+  if (!desktop) await page.getByRole('button', { name: '답변 추천', exact: true }).click();
+  await p.locator('.consulting-reply-range > summary').click();
+  await p.getByLabel('앞 대화도 참고').uncheck();
+  await expect(p.getByRole('tab')).toHaveCount(0);
   expect(sent(s)).toHaveLength(0);
 });
