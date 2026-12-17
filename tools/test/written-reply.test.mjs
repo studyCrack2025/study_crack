@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectedReplyMessages, replyRangeIssue, mergeReplyDraft, validReplyJob, validReplyAvailability, replyFailureMessage, replyWaitDeadline, writtenReplyUnavailableReason } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-model.js';
+import { replyChangeNotice, selectedReplyMessages, replyRangeIssue, mergeReplyDraft, validReplyJob, validReplyAvailability, replyFailureMessage, replyWaitDeadline, writtenReplyUnavailableReason } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-model.js';
 import { createWrittenReply, getWrittenReply, cancelWrittenReply, getActiveWrittenReply } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-api.js';
 import { readFileSync } from 'node:fs';
 import { validReplyEvidence, unitEvidenceSources } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-evidence.js';
@@ -139,4 +139,39 @@ test('typed evidence binds visible units and original source roles while old com
   ]) { const evidence = structuredClone(sample.evidence); mutate(evidence); assert.equal(validReplyJob({ ...job, evidence }), false); }
   const old = { ...job }; delete old.evidence;
   assert.equal(validReplyJob(old), true);
+});
+
+test('상담사용 답변은 하나부터 세 개까지 같은 순서로 검증하고 근거가 어긋나거나 중복되면 거절한다', () => {
+  const available = { reply: null, retryAfterMs: 0, reason: 'ready', replyContractVersion: 2, supportsSingleDraft: true, supportsReplyOptions: true };
+  assert.equal(validReplyAvailability(available), true);
+  assert.equal(validReplyAvailability({ ...available, supportsSingleDraft: false }), false);
+  const example = styles => ({
+    jobId: 'REPLY_' + 'a'.repeat(64), status: 'succeeded', replyContractVersion: 2, checks: [],
+    drafts: styles.map((style, i) => ({ style, body: '우선 이번에 실제로 다닐 의사가 있는 전공을 골라 보세요. ' + i, sourceRefs: ['M01'] })),
+    evidence: { version: 'written-reply-evidence-v2', draftPolicyVersion: 5, scoreBasis: 'unavailable', referenceYear: null, release: null,
+      units: [], documents: [], catalogMatches: [], searchIncomplete: false,
+      uses: styles.map(style => ({ style, claims: [], catalogMatchIds: [] })),
+      questions: [{ id: 'Q1', kind: 'admission_comparison', status: 'source_unavailable', sourceRefs: ['M01'], conditions: [], review: null,
+        unitIds: [], catalogMatchIds: [], officialIndexes: [] }] }
+  });
+  for (const extra of [[], ['strategy'], ['empathic'], ['strategy', 'empathic']]) assert.equal(validReplyJob(example(['core', ...extra])), true);
+  for (const invalid of [[], ['empathic'], ['core', 'core'], ['core', 'empathic', 'strategy']]) assert.equal(validReplyJob(example(invalid)), false);
+  const partial = example(['core', 'strategy']);
+  partial.evidence.uses[1].style = 'empathic';
+  assert.equal(validReplyJob(partial), false);
+  const duplicate = example(['core', 'empathic']);
+  duplicate.drafts[1].body = duplicate.drafts[0].body;
+  assert.equal(validReplyJob(duplicate), false);
+});
+
+test('revision notices distinguish identical suggestions, changed options and reuse of a selected draft', () => {
+  const one = [{ style: 'core', body: '처음 선택한 전형을 남겨 두세요.' }];
+  const pair = [...one, { style: 'empathic', body: '이 점이 걱정되신 거군요.' }];
+  const updated = [{ style: 'core', body: '이 점이  걱정되신 거군요.' }];
+  assert.match(replyChangeNotice(one, one), /문구가 바뀌지/);
+  assert.match(replyChangeNotice(pair, pair, 'empathic'), /모두 이전과/);
+  assert.match(replyChangeNotice(pair, one), /옵션만/);
+  assert.match(replyChangeNotice(pair, updated, 'empathic'), /옵션 B 원문/);
+  assert.equal(replyChangeNotice(pair, updated), '');
+  assert.equal(replyChangeNotice(null, pair), '');
 });

@@ -1,6 +1,19 @@
 export const WRITTEN_REPLY_LIMITS = Object.freeze({ messages: 30, characters: 12000, waitMs: 120000, standardBudgetMs: 110000, extendedBudgetMs: 180000 });
 export const WRITTEN_REPLY_TIMING_VERSION = 1;
 export const SINGLE_REPLY_DRAFT_VERSION = 4;
+export const OPTIONS_REPLY_DRAFT_VERSION = 5;
+export function replyChangeNotice(before, after, selected = 'core') {
+  if (!before?.length || !after?.length) return '';
+  const normalize = text => text.normalize('NFC').trim().replace(/\s+/gu, ' ');
+  const previous = new Map(before.map(row => [row.style, normalize(row.body)]));
+  const core = normalize(after[0].body);
+  if (before.length === after.length && after.every(row => previous.get(row.style) === normalize(row.body)))
+    return before.length === 1 ? '추천답변이 이전과 같아요. 문구가 바뀌지 않았어요.' : '추천답변과 옵션 모두 이전과 같아요.';
+  if (core === previous.get('core')) return '추천답변은 그대로이고 옵션만 달라졌어요.';
+  if (selected !== 'core' && core === previous.get(selected))
+    return '추천답변이 선택하신 ' + (selected === 'strategy' ? '옵션 A' : '옵션 B') + ' 원문과 같아요.';
+  return '';
+}
 export const replyBudgetMs = job => job.replyBudgetMs ?? WRITTEN_REPLY_LIMITS.standardBudgetMs;
 export const replyWaitDeadline = (reply, at, previous = Infinity) => Math.min(previous, at + reply.remainingMs + 2000);
 const failureMessages = {
@@ -50,6 +63,7 @@ export function validReplyAvailability(value) {
   return Boolean(value && ['ready', 'running', 'cooldown'].includes(value.reason)
     && (value.replyContractVersion === undefined || value.replyContractVersion === 2)
     && (value.replyDraftPolicyVersion === undefined || value.replyDraftPolicyVersion === 3 && value.replyContractVersion === 2)
+    && (value.supportsReplyOptions === undefined || value.supportsReplyOptions === true && value.supportsSingleDraft === true && value.replyContractVersion === 2)
     && (value.supportsSingleDraft === undefined || value.supportsSingleDraft === true && value.replyContractVersion === 2)
     && (value.replyTimingVersion === undefined || value.replyTimingVersion === WRITTEN_REPLY_TIMING_VERSION && value.replyContractVersion === 2)
     && (value.supportsPreviousContext === undefined || value.supportsPreviousContext === true && value.replyContractVersion === 2)
@@ -104,9 +118,11 @@ export function validReplyJob(job, { range, jobId } = {}) {
   if ((job.replyContractVersion === 2) !== (job.evidence?.version === 'written-reply-evidence-v2')) return false;
   if (job.evidence !== undefined && !validReplyEvidence(job.evidence)) return false;
   const single = job.evidence?.draftPolicyVersion === SINGLE_REPLY_DRAFT_VERSION;
-  const styles = single ? ['core'] : ['core', 'empathic'];
-  return Array.isArray(job.drafts) && job.drafts.length === styles.length && job.drafts.every((row, index) => row.style === styles[index]
-    && typeof row.body === 'string' && row.body.length >= 20 && row.body.length <= (single ? 1600 : 900) && Array.isArray(row.sourceRefs) && row.sourceRefs.length > 0
+  const options = job.evidence?.draftPolicyVersion === OPTIONS_REPLY_DRAFT_VERSION;
+  const styles = options ? job.evidence.uses.map(use => use.style) : single ? ['core'] : ['core', 'empathic'];
+  if (options && (!Array.isArray(job.drafts) || new Set(job.drafts.map(row => row?.body?.trim?.())).size !== job.drafts.length)) return false;
+  return Array.isArray(job.drafts) && job.drafts.length === styles.length && job.drafts.every((row, index) => row?.style === styles[index]
+    && typeof row.body === 'string' && row.body.length >= 20 && row.body.length <= (single || options ? 1600 : 900) && Array.isArray(row.sourceRefs) && row.sourceRefs.length > 0
     && row.sourceRefs.every(ref => ref === 'S1' || /^M(?:0[1-9]|[12]\d|30)$/.test(ref)))
     && Array.isArray(job.checks) && job.checks.length <= 3 && job.checks.every(text => typeof text === 'string' && text.length <= 180);
 }

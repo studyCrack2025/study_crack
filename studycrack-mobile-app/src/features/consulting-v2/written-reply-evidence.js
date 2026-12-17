@@ -70,10 +70,11 @@ function validCalculatorStage(unit) {
 export function validReplyEvidence(value) {
   const v2 = value?.version === 'written-reply-evidence-v2';
   const single = value?.draftPolicyVersion === 4;
-  const questions = value?.draftPolicyVersion === 3 || single;
+  const options = value?.draftPolicyVersion === 5;
+  const questions = value?.draftPolicyVersion === 3 || single || options;
   if (!value || !v2 && value.version !== 'written-reply-evidence-v1' || !['official_reviewed', 'historical_reference', 'student_reported', 'unavailable'].includes(value.scoreBasis)
       || ![null, 2026].includes(value.referenceYear) || !Array.isArray(value.units) || value.units.length > 12 || !Array.isArray(value.documents) || value.documents.length > 48
-      || !Array.isArray(value.uses) || value.uses.length !== (single ? 1 : 2) || JSON.stringify(value).length > 35000
+      || !Array.isArray(value.uses) || (options ? value.uses.length < 1 || value.uses.length > 3 : value.uses.length !== (single ? 1 : 2)) || JSON.stringify(value).length > 35000
       || value.draftPolicyVersion !== undefined && !(v2 && questions) || questions !== (value.questions !== undefined)) return false;
   if ([...value.units, ...value.documents, ...value.uses].some(row => !row || typeof row !== 'object' || Array.isArray(row))
       || value.uses.some(use => !Array.isArray(use.claims) || use.claims.some(claim => !claim || typeof claim !== 'object' || Array.isArray(claim)))) return false;
@@ -128,7 +129,8 @@ export function validReplyEvidence(value) {
         || row.registered70Delta !== Number((unit.convertedScore - lines.registered70Line).toFixed(6))) return false;
     }
   }
-  return value.uses.every((use, index) => use.style === ['core', 'empathic'][index] && Array.isArray(use.claims) && use.claims.length <= (v2 ? 8 : 3)
+  const styles = options && value.uses[1]?.style === 'strategy' ? ['core', 'strategy', 'empathic'] : ['core', 'empathic'];
+  return value.uses.every((use, index) => use.style === styles[index] && Array.isArray(use.claims) && use.claims.length <= (v2 ? 8 : 3)
     && new Set(use.claims.map(claim => claim.admissionUnitId)).size === use.claims.length && use.claims.every(claim => ids.has(claim.admissionUnitId)
       && ['score', 'cut_comparison'].includes(claim.kind) && (claim.kind === 'score' || value.units.find(unit => unit.admissionUnitId === claim.admissionUnitId).referenceLines))
     && (!v2 || Array.isArray(use.catalogMatchIds) && new Set(use.catalogMatchIds).size === use.catalogMatchIds.length && use.catalogMatchIds.every(id => catalog.has(id))))
