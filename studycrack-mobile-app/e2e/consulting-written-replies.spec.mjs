@@ -29,6 +29,8 @@ async function enter(page, s, { desktop = false } = {}) {
     else if (type === 'counselor_mark_written_read') result = { marked: true };
     else if (type === 'counselor_get_written_preparation') result = { preparation: null };
     else if (type === 'counselor_get_active_written_reply') {
+      if (s.activeFailures > 0) { s.activeFailures--; return route.fulfill({ status: 503, json: { success: false } }); }
+      if (s.probeGate) await s.probeGate;
       let job = [...s.jobs.values()].findLast(row => row.caseId === data.caseId && row.expectedSessionId === data.expectedSessionId && ['queued', 'running'].includes(row.status));
       if (job && job.contextVersion !== (s.version || 'v1')) { job.status = 'stale'; job = null; }
       if (job?.replyBudgetMs) job.remainingMs = s.remainingMs;
@@ -36,6 +38,7 @@ async function enter(page, s, { desktop = false } = {}) {
         ...(s.contractV2 ? { replyContractVersion: 2 } : {}), ...(s.numerical?.evidence?.draftPolicyVersion === 3 ? { replyDraftPolicyVersion: 3 } : {}),
         ...(s.singleDraft ? { supportsSingleDraft: true } : {}), ...(s.options ? { supportsReplyOptions: true } : {}),
         ...(s.timed ? { replyTimingVersion: 1 } : {}),
+        ...(s.supportsContextRange ? { supportsContextRange: true } : {}),
         ...(s.supportsPreviousContext ? { supportsPreviousContext: true } : {}) };
     }
     else if (type === 'counselor_create_written_reply') {
@@ -581,4 +584,44 @@ test('동일한 단일 재추천은 변경 없음으로 알리고 복원 시 안
   await expect(notice).toHaveCount(0);
   await expect(p).toContainText(bodies[0]);
   expect(sent(s)).toHaveLength(0);
+});
+
+test('마지막 질문만 선택해도 설정 재확인 후 직전 상담을 참고하고 범위를 변경할 수 있다', async ({ page }) => {
+  const s = fixture();
+  let release;
+  Object.assign(s, { contractV2: true, supportsPreviousContext: true, supportsContextRange: true,
+    activeFailures: 1, probeGate: new Promise(resolve => { release = resolve; }) });
+  s.messages[1].body = '합성대학교 인문 모집단위를 살펴봤어요.';
+  s.messages[2].body = '다른 합격할 만한 전형 없나요? 낮은 과도 괜찮아요.';
+  await enter(page, s, { desktop: true });
+  const p = panel(page);
+  await page.getByRole('button', { name: '대화를 선택해 답변 추천' }).click();
+  await expect.poll(() => s.calls.filter(call => call.type === 'counselor_get_active_written_reply').length).toBe(2);
+  release();
+  await p.getByRole('button', { name: '최근 학생 질문 선택' }).click();
+  await expect(p.getByLabel('앞 대화도 참고')).toBeChecked();
+  await expect(p).toContainText('선택한 대화 1개');
+  await p.getByText(/직전 상담사 답변 참고/).click();
+  await expect(p).toContainText(s.messages[1].body);
+  await p.getByLabel('참고 시작').selectOption(s.messages[1].messageId);
+  await p.getByLabel('후속 질문의 대학').selectOption('합성대학교');
+  await generate(page);
+  await expect.poll(() => s.calls.find(call => call.type === 'counselor_create_written_reply')?.data).toMatchObject({
+    startMessageId: s.messages[2].messageId, endMessageId: s.messages[2].messageId, includePreviousContext: true,
+    contextStartMessageId: s.messages[1].messageId, contextAnchorId: s.messages[1].messageId, contextSchool: '합성대학교'
+  });
+  expect(sent(s)).toHaveLength(0);
+});
+
+test('추천 설정을 계속 읽지 못하면 앞 대화를 빼고 요청하지 않는다', async ({ page }) => {
+  const s = fixture();
+  Object.assign(s, { contractV2: true, supportsPreviousContext: true, activeFailures: 2 });
+  await enter(page, s, { desktop: true });
+  const p = panel(page);
+  await p.getByRole('button', { name: '최근 학생 질문 선택' }).click();
+  await expect(p.getByRole('button', { name: '추천답변 생성' })).toBeDisabled();
+  await p.getByRole('button', { name: '추천 진행 상태 다시 확인' }).click();
+  await expect(p.getByLabel('앞 대화도 참고')).toBeChecked();
+  await expect(p.getByRole('button', { name: '추천답변 생성' })).toBeEnabled();
+  expect(s.jobs.size).toBe(0);
 });
