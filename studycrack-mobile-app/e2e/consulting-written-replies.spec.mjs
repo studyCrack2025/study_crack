@@ -556,3 +556,29 @@ for (const desktop of [false, true]) test('상담사는 초안을 비교하고 �
   await expect(p.getByRole('tab')).toHaveCount(0);
   expect(sent(s)).toHaveLength(0);
 });
+
+test('동일한 단일 재추천은 변경 없음으로 알리고 복원 시 안내를 지운다', async ({ page }) => {
+  const s = fixture();
+  Object.assign(s, { singleDraft: true, contractV2: true, supportsPreviousContext: true, options: new Map() });
+  s.numerical = { drafts: [{ style: 'core', body: bodies[0], sourceRefs: ['S1', 'M01'] }], checks: [],
+    evidence: { version: 'written-reply-evidence-v2', draftPolicyVersion: 5, scoreBasis: 'unavailable', referenceYear: null, release: null,
+      units: [], documents: [], catalogMatches: [], searchIncomplete: false, uses: [{ style: 'core', claims: [], catalogMatchIds: [] }],
+      questions: [{ id: 'Q1', kind: 'admission_comparison', status: 'source_unavailable', sourceRefs: ['M01'],
+        conditions: [], review: null, unitIds: [], catalogMatchIds: [], officialIndexes: [] }] } };
+  await enter(page, s, { desktop: true });
+  const p = panel(page);
+  await p.getByRole('button', { name: '최근 학생 질문 선택' }).click();
+  await generate(page);
+  const notice = p.getByText('추천답변이 이전과 같아요. 문구가 바뀌지 않았어요.', { exact: true });
+  await expect(notice).toHaveCount(0);
+  await p.getByText('추천답변 반영해 재추천', { exact: true }).click();
+  await p.getByRole('button', { name: '두 문장', exact: true }).click();
+  await p.getByRole('button', { name: '수정 요청 반영하기' }).click();
+  await expect(notice).toBeVisible();
+  await expect(p.getByRole('tab')).toHaveCount(0);
+  await expect(page.getByLabel('상담 메시지', { exact: true })).toHaveValue('');
+  await p.getByRole('button', { name: '이전 추천으로 돌아가기' }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(p).toContainText(bodies[0]);
+  expect(sent(s)).toHaveLength(0);
+});

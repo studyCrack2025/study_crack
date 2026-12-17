@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectedReplyMessages, replyRangeIssue, mergeReplyDraft, validReplyJob, validReplyAvailability, replyFailureMessage, replyWaitDeadline, writtenReplyUnavailableReason } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-model.js';
+import { replyChangeNotice, selectedReplyMessages, replyRangeIssue, mergeReplyDraft, validReplyJob, validReplyAvailability, replyFailureMessage, replyWaitDeadline, writtenReplyUnavailableReason } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-model.js';
 import { createWrittenReply, getWrittenReply, cancelWrittenReply, getActiveWrittenReply } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-api.js';
 import { readFileSync } from 'node:fs';
 import { validReplyEvidence, unitEvidenceSources } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-evidence.js';
@@ -162,4 +162,16 @@ test('상담사용 답변은 하나부터 세 개까지 같은 순서로 검증�
   const duplicate = example(['core', 'empathic']);
   duplicate.drafts[1].body = duplicate.drafts[0].body;
   assert.equal(validReplyJob(duplicate), false);
+});
+
+test('revision notices distinguish identical suggestions, changed options and reuse of a selected draft', () => {
+  const one = [{ style: 'core', body: '처음 선택한 전형을 남겨 두세요.' }];
+  const pair = [...one, { style: 'empathic', body: '이 점이 걱정되신 거군요.' }];
+  const updated = [{ style: 'core', body: '이 점이  걱정되신 거군요.' }];
+  assert.match(replyChangeNotice(one, one), /문구가 바뀌지/);
+  assert.match(replyChangeNotice(pair, pair, 'empathic'), /모두 이전과/);
+  assert.match(replyChangeNotice(pair, one), /옵션만/);
+  assert.match(replyChangeNotice(pair, updated, 'empathic'), /옵션 B 원문/);
+  assert.equal(replyChangeNotice(pair, updated), '');
+  assert.equal(replyChangeNotice(null, pair), '');
 });

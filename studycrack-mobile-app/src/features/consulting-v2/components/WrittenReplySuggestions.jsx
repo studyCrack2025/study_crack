@@ -32,6 +32,7 @@ function DraftOptions({ suggestion, disabled, onUse, onSwitch }) {
   };
   const canRevise = supportsOptions;
   return <section className="consulting-reply-options" aria-label="추천 초안 검토">
+    {suggestion.changeNotice && <small role="status">{suggestion.changeNotice}</small>}
     {drafts.length > 1 && <div className="consulting-reply-tabs" ref={tabs} role="tablist" aria-label="답변 선택" onKeyDown={cycle}>
       {drafts.map(({ style: key }) => <button type="button" key={key} role="tab" data-style={key} id={uid + key}
         aria-controls={uid + '-draft'} aria-selected={current.style === key} tabIndex={current.style === key ? 0 : -1} onClick={() => choose(key)}>
@@ -47,7 +48,6 @@ function DraftOptions({ suggestion, disabled, onUse, onSwitch }) {
       <button type="button" disabled={disabled} onClick={() => onUse(current.body)}>이 답변을 입력창으로</button>
       <WrittenReplyEvidence evidence={reply.evidence} style={current.style} />
     </article>
-    {suggestion.unchanged && <small role="status">반영할 수 있는 내용이 없어 추천 문구가 이전과 같습니다.</small>}
     {restore && <button type="button" disabled={disabled} onClick={restore}>이전 추천으로 돌아가기</button>}
     {canRevise && <details className="consulting-reply-edit">
       <summary>{optionLabels[current.style]} 반영해 재추천</summary>

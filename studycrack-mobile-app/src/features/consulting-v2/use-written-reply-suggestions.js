@@ -1,7 +1,7 @@
 import React from 'react';
 import { createClientMessageId } from './message-model.js';
 import { cancelWrittenReply, createWrittenReply, getActiveWrittenReply, getWrittenReply } from './written-reply-api.js';
-import { recentReplyRange, replyBudgetMs, replyFailureMessage, replyRangeIssue, replyWaitDeadline, selectedReplyMessages,
+import { recentReplyRange, replyChangeNotice, replyBudgetMs, replyFailureMessage, replyRangeIssue, replyWaitDeadline, selectedReplyMessages,
   validReplyJob, OPTIONS_REPLY_DRAFT_VERSION, SINGLE_REPLY_DRAFT_VERSION, WRITTEN_REPLY_LIMITS, WRITTEN_REPLY_TIMING_VERSION } from './written-reply-model.js';
 
 const empty = { phase: 'idle', reply: null, error: '' };
@@ -44,7 +44,8 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
     const finish = (phase, error = '', reply = null, failed = false) => {
       if (!current()) return;
       clearTimeout(job.timer); clearTimeout(job.deadlineTimer); active.current = null; job.controller.abort();
-      setState({ phase, error, reply, failed });
+      const changeNotice = reply && job.previousDrafts ? replyChangeNotice(job.previousDrafts, reply.drafts, job.selectedStyle) : '';
+      setState({ phase, error, reply, failed, changeNotice });
     };
     const accept = result => {
       if (!current()) return false;
@@ -168,6 +169,10 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
     if (navigator.onLine === false) { setState({ ...empty, error: '인터넷 연결을 확인하고 다시 추천해주세요.' }); return; }
     revision.current++;
     const task = monitor(range), job = task.job;
+    if (shown?.evidence?.draftPolicyVersion === OPTIONS_REPLY_DRAFT_VERSION) {
+      job.previousDrafts = shown.drafts;
+      job.selectedStyle = edit?.style;
+    }
     job.version = replyVersion.current;
     job.policy = job.version === 2 && supportsSingleDraft ? (supportsOptions ? OPTIONS_REPLY_DRAFT_VERSION : SINGLE_REPLY_DRAFT_VERSION) : null;
     job.includePreviousContext = job.version === 2 && supportsPreviousContext && includePreviousContext;
@@ -217,7 +222,6 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
     }
   };
   return { ...state, reply: shown, range, selected, issue, selecting, choose, recent, generate: () => generate(), revise: generate, cancel,
-    unchanged: Boolean(state.reply && history[0]?.reply.drafts[0]?.body === state.reply.drafts[0]?.body),
     supportsOptions, restore: history[state.reply ? 0 : 1] ? restore : null, retrySeconds, confirmForApply, checkingApply,
     supportsPreviousContext, includePreviousContext, supportsSingleDraft,
     setIncludePreviousContext: value => {

@@ -2,6 +2,18 @@ export const WRITTEN_REPLY_LIMITS = Object.freeze({ messages: 30, characters: 12
 export const WRITTEN_REPLY_TIMING_VERSION = 1;
 export const SINGLE_REPLY_DRAFT_VERSION = 4;
 export const OPTIONS_REPLY_DRAFT_VERSION = 5;
+export function replyChangeNotice(before, after, selected = 'core') {
+  if (!before?.length || !after?.length) return '';
+  const normalize = text => text.normalize('NFC').trim().replace(/\s+/gu, ' ');
+  const previous = new Map(before.map(row => [row.style, normalize(row.body)]));
+  const core = normalize(after[0].body);
+  if (before.length === after.length && after.every(row => previous.get(row.style) === normalize(row.body)))
+    return before.length === 1 ? '추천답변이 이전과 같아요. 문구가 바뀌지 않았어요.' : '추천답변과 옵션 모두 이전과 같아요.';
+  if (core === previous.get('core')) return '추천답변은 그대로이고 옵션만 달라졌어요.';
+  if (selected !== 'core' && core === previous.get(selected))
+    return '추천답변이 선택하신 ' + (selected === 'strategy' ? '옵션 A' : '옵션 B') + ' 원문과 같아요.';
+  return '';
+}
 export const replyBudgetMs = job => job.replyBudgetMs ?? WRITTEN_REPLY_LIMITS.standardBudgetMs;
 export const replyWaitDeadline = (reply, at, previous = Infinity) => Math.min(previous, at + reply.remainingMs + 2000);
 const failureMessages = {
