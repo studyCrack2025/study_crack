@@ -1,6 +1,6 @@
 import React from 'react';
 import { getWrittenAdmissionComparison } from '../written-session-api.js';
-import { evidenceGroup, formatWrittenScore, signedScore } from '../written-reply-evidence.js';
+import { evidenceGroup, formatWrittenScore, signedVisibleDifference } from '../written-reply-evidence.js';
 
 const basisLabels = {
   official_reviewed: '검수 성적 기준',
@@ -39,8 +39,8 @@ function ComparisonUnit({ unit }) {
     {unit.status === 'comparable' ? <>
       <dl>
         <div><dt>{unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd><strong>{formatWrittenScore(unit.score)}</strong></dd></div>
-        <div><dt>{unit.passStatistic === 'final_admission_minimum' ? '최종 합격 최저선' : '예상 합격 컷'}</dt><dd>{formatWrittenScore(unit.pass)} ({signedScore(unit.passDelta)})</dd></div>
-        <div><dt>{unit.registered70Statistic === 'registered_70pct' ? '등록자 70% 컷' : '예상 등록자 70% 컷'}</dt><dd>{formatWrittenScore(unit.registered70)} ({signedScore(unit.registered70Delta)})</dd></div>
+        <div><dt>{unit.passStatistic === 'final_admission_minimum' ? '최종 합격 최저선' : '예상 합격 컷'}</dt><dd>{formatWrittenScore(unit.pass)} ({signedVisibleDifference(unit.score, unit.pass)})</dd></div>
+        <div><dt>{unit.registered70Statistic === 'registered_70pct' ? '등록자 70% 컷' : '예상 등록자 70% 컷'}</dt><dd>{formatWrittenScore(unit.registered70)} ({signedVisibleDifference(unit.score, unit.registered70)})</dd></div>
       </dl>
       <small>{unit.sourceYear}학년도 입결 기준 · 2027학년도 환산{unit.projectedInputs ? ' · 일부 환산 입력 추정' : ''}{unit.peerEstimate ? ' · 유사 모집단위 참고' : ''}</small>
     </> : <small>{reasons[unit.status] || '비교 자료 확인 필요'}</small>}

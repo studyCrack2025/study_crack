@@ -1,5 +1,5 @@
 import React from 'react';
-import { assessmentLabel, calculatorStageLabel, catalogReason, evidenceBand, evidenceGroup, evidenceUrl, formatWrittenScore, passLineLabel, registeredLineLabel, signedScore, unitEvidenceSources, validReplyEvidence } from '../written-reply-evidence.js';
+import { assessmentLabel, calculatorStageLabel, catalogReason, evidenceBand, evidenceGroup, evidenceUrl, formatWrittenScore, passLineLabel, registeredLineLabel, signedVisibleDifference, unitEvidenceSources, validReplyEvidence } from '../written-reply-evidence.js';
 
 const questionNames = {
   admission_comparison: '지원 가능성', major_alternatives: '다른 학과', application_portfolio: '지원 조합', academic_transfer: '전과·복수전공',
@@ -31,8 +31,8 @@ function EvidenceRows({ evidence, claims, catalog, official, emptyText }) {
       return <article key={unit.admissionUnitId} className="consulting-reply-unit"><h4>{unit.universityName}</h4><p>{unit.campusName} · {unit.admissionUnitName}</p><small>{unit.admissionYear}학년도 · {evidenceGroup(unit.admissionGroup)}{unit.admissionTrackName ? ' · ' + unit.admissionTrackName : ''}{unit.assessment && !unit.calculator ? ' · ' + assessmentLabel(unit.assessment) : ''}</small>
         <dl><div><dt>{unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd>{formatWrittenScore(unit.convertedScore)} {unit.maximumScore !== null && <small>/ {formatWrittenScore(unit.maximumScore)}</small>}</dd></div>
           {lines ? <><div><dt>{passLineLabel(unit)}</dt><dd>{formatWrittenScore(lines.passLine)}</dd></div><div><dt>{registeredLineLabel(unit)}</dt><dd>{formatWrittenScore(lines.registered70Line)}</dd></div>
-            <div><dt>{unit.assessment ? '합격 컷 대비 차이' : '추정선 대비 차이'}</dt><dd>{signedScore(Number((unit.convertedScore - lines.passLine).toFixed(6)))}</dd></div>
-            {unit.assessment && <div><dt>등록자 70%선 대비 차이</dt><dd>{signedScore(unit.assessment.registered70Delta)}</dd></div>}
+            <div><dt>{unit.assessment ? '합격 컷 대비 차이' : '추정선 대비 차이'}</dt><dd>{signedVisibleDifference(unit.convertedScore, lines.passLine)}</dd></div>
+            {unit.assessment && <div><dt>등록자 70%선 대비 차이</dt><dd>{signedVisibleDifference(unit.convertedScore, lines.registered70Line)}</dd></div>}
             {unit.calculator && <>
               {unit.calculator.assumed > 0 && <div><dt>학생부 {unit.calculator.assumed}점 가정 총점</dt><dd>{formatWrittenScore(unit.convertedScore + unit.calculator.assumed)}</dd></div>}
               <div><dt>계산기 지원 단계</dt><dd>{calculatorStageLabel(unit.calculator)}{unit.calculator.floor && <small>등록자 70% 컷 도달로 적정 하한 적용</small>}</dd></div>
