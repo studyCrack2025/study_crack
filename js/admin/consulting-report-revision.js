@@ -32,7 +32,9 @@ function updateConsultingReportRevisionButtons() {
     reportRevisionNode('consultingReportRevisionBase').textContent = stale ? '작성 기준 본문이 바뀌었습니다. 입력은 보존했습니다. 최신 본문을 확인한 뒤 기준을 바꿔주세요.' : s.draft ? `${s.location ? `${s.location.page}페이지 · ${s.location.name} · ` : ''}본문 ${s.draft.baseContentRevision} 기준` : '현재 본문이 준비되면 수정 요청을 작성할 수 있습니다.';
     const form = reportRevisionForm();
     for (const field of ['target','paragraphIndex','scope']) form.elements[field].disabled = Boolean(context?.shared);
-    reportRevisionNode('consultingReportRevisionSubmit').textContent = context?.shared ? '수정 메모 저장' : '수정 요청 보내기';
+    const submit = reportRevisionNode('consultingReportRevisionSubmit');
+    const label = context?.shared ? '수정 메모 저장' : '수정 요청 보내기';
+    if (submit.textContent !== label) submit.textContent = label;
     const batch = reportRevisionNode('consultingReportRevisionBatch');
     batch.hidden = !context?.shared || !s.items.some(row=>reviewMemoCanQueue(row));
     batch.disabled = locked || consultingReportRevisionBusy || s.loading || s.items.some(row=>['pending','processing'].includes(row.status)) || !selectedReviewMemoKeys().length;

@@ -65,7 +65,7 @@ async function prepare(page) {
             return { json: async () => ({ success: true, data }) };
         };
     }, applicationId);
-    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(page, file) });
+    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/directory-grid.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(page, file) });
     await page.locator('a[onclick="showSection(\'consulting\')"]').click();
     await expect(page.locator('#consultingDirectoryStatus')).toHaveAttribute('data-state', 'success');
 }

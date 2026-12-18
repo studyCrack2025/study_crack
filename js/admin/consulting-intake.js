@@ -272,6 +272,7 @@ async function deleteConsultingApplication() {
         if (generation !== consultingApplicationDeletionGeneration) return;
         if (result.applicationId !== state.reference.applicationId || result.accepted !== true || result.backgroundCleanup !== true || result.complete !== false) throw new Error('자동 삭제 요청을 확인하지 못했습니다.');
         consultingExportStudents.delete(state.reference.applicationId);
+        invalidateConsultingDirectory();
         resetConsultingApplicationDeletion();
         const navigation = consultingWorkspaceNavigate({}, true), workspaceGeneration = consultingWorkspaceGeneration;
         await navigation;
