@@ -145,7 +145,7 @@ async function refreshConsultingReportRevisions(automatic = false, append = fals
         if (consultingReportSource?.caseId === s.caseId) consultingReportSource.caseRevision = Math.max(consultingReportSource.caseRevision || 0, result.caseRevision || 0);
         s.items = append ? [...s.items, ...result.items.filter(r => !s.items.some(old => old.requestKey === r.requestKey))] : result.items; s.cursor = result.nextCursor;
         reportRevisionNode('consultingReportRevisionCount').textContent = `확인이 남은 요청 ${result.openCount}건 · 현재 본문 ${result.currentContentRevision || '준비 전'}`; renderRevisionList();
-        if (result.currentContentRevision !== priorRevision && !consultingReportContentBusy) await refreshConsultingReportContent();
+        if (result.currentContentRevision !== priorRevision && !consultingReportContentBusy && !reportAdmissionUnavailable(consultingReportSource?.reportFacts)) await refreshConsultingReportContent();
         if (result.hasPending && s.polls < 30) s.timer = setTimeout(() => { if (generation === consultingReportRevisionState.generation && !document.hidden && reportRevisionNode('consultingReportRevisionPanel').getClientRects().length) { s.polls++; refreshConsultingReportRevisions(true); } }, 10000);
         else if (result.hasPending) reportRevisionMessage('아직 처리 중입니다. 잠시 후 수정 요청 새로고침을 눌러주세요.');
     } catch (error) { if (generation === consultingReportRevisionState.generation) reportRevisionMessage(error.message || '수정 요청을 조회하지 못했습니다. 잠시 후 다시 확인해주세요.', 'error'); }

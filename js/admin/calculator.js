@@ -196,18 +196,31 @@ async function loadCalculatorAdminList() {
     calculatorAdminStatus('calculatorAdminListStatus', '계산기 신청을 불러오고 있습니다.');
     try {
         const items = [], issues = [], seen = new Set();
-        let cursor = null, unavailable = 0;
+        let cursor = null, unavailable = 0, useBatch = true;
         do {
-            const data = await requestConsultingAdmin('admin_list_calculator_applications', { phase:state.phase, cursor }, controller.signal);
+            const fetchPage = batch => requestConsultingAdmin('admin_list_calculator_applications', {
+                phase:state.phase, cursor, ...(batch ? { pageSize:consultingDirectoryFetchSize } : {})
+            }, controller.signal);
+            let data;
+            try { data = await fetchPage(useBatch); }
+            catch (error) {
+                if (state !== calculatorAdminState || generation !== state.generation || controller.signal.aborted) return;
+                if (owner !== consultingDirectoryOwner()) { resetCalculatorAdmin(); return; }
+                if (!useBatch || cursor !== null || error?.status !== 400 || error?.code !== 'INVALID_INPUT') throw error;
+                useBatch = false;
+                data = await fetchPage(false);
+            }
             if (state !== calculatorAdminState || generation !== state.generation) return;
             if (owner !== consultingDirectoryOwner()) { resetCalculatorAdmin(); return; }
+            useBatch = useBatch && data.pageSize === consultingDirectoryFetchSize;
+            const maximum = useBatch ? consultingDirectoryFetchSize : 20;
             if (data.scope !== 'calculator' || data.productType !== 'calculator' || data.phase != null && data.phase !== state.phase
-                || !Array.isArray(data.items) || data.items.length > 20
+                || !Array.isArray(data.items) || data.items.length > maximum
                 || data.items.some(item => item.productType !== 'calculator' || !/^APP_[0-9a-f-]{36}$/i.test(item.applicationId || '') || !/^[A-Za-z0-9_-]{8,200}$/.test(item.sourceResponseId || ''))
                 || data.nextCursor != null && (typeof data.nextCursor !== 'string' || !data.nextCursor || data.nextCursor.length > 1600 || seen.has(data.nextCursor))) {
                 throw new Error('계산기 신청 목록 형식을 확인할 수 없습니다.');
             }
-            issues.push(...consultingDirectoryIssueRows(data));
+            issues.push(...consultingDirectoryIssueRows(data, maximum));
             unavailable += data.unavailableCount || 0;
             items.push(...data.items);
             cursor = data.nextCursor;

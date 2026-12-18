@@ -60,7 +60,7 @@ function refreshConsultingReportPageItems() {
     const record = consultingReportContent?.record, content = record?.content;
     const draft = Boolean(consultingReportPdf.view?.draftRequestId), file = currentConsultingReportRevisionFile();
     if (!content || !draft && (!state.artifact || state.artifact.contentRevision !== record.revision || state.artifact.contentDigest && state.artifact.contentDigest !== record.contentDigest)) {
-        if (state.artifact) root.append(reportFactElement('p','이전 PDF를 열었습니다. 새 검수판이 준비되면 해당 페이지에서 수정할 수 있습니다.','consulting-caption'));
+        if (state.artifact) root.append(reportFactElement('p','이전 PDF는 열람 전용입니다. 새 검수판이 준비되면 해당 페이지에서 수정할 수 있습니다.','consulting-caption'));
         return;
     }
     const allowEdit = consultingReportContent.canRequestRevision && Boolean(consultingReportReviewSession() && file);
@@ -133,7 +133,10 @@ async function selectConsultingReportPdfPage(value, relative = false) {
         if (s.urls.size === 6 && approval?.artifactId === artifact.artifactId && approval.pdfSha256 === artifact.pdfSha256) consultingReportPdf.viewedTarget = approval.id;
         updateConsultingReportPdfButtons();
     } catch (error) {
-        if (s === consultingReportPages && request === s.request) consultingWorkspaceStatus('consultingReportPageStatus', error.message || '페이지를 열지 못했습니다. PDF 상태 확인 후 다시 시도해주세요.', 'error');
+        if (s === consultingReportPages && request === s.request) {
+            const fallback = (artifact.current ? '검수 PDF' : '이전 PDF') + ' 페이지를 열지 못했습니다. PDF 상태 확인 후 다시 시도해주세요.';
+            consultingWorkspaceStatus('consultingReportPageStatus', error.code === 'INTERNAL_SERVER_ERROR' || error.status >= 500 ? fallback : error.message || fallback, 'error');
+        }
     } finally { if (s === consultingReportPages && request === s.request) s.pendingPage = null; }
 }
 function renderConsultingReportPages(view) {
@@ -192,7 +195,8 @@ function renderConsultingReportPdf(view, append = false) {
     if (contentFailed) message = `본문 생성에 실패했습니다. ${reportContentErrors[errorCode] || '생성 상태를 확인해주세요.'}`;
     if (errorCode === 'PDF_LAYOUT_OVERFLOW' && !contentFailed) message += ` ${view.job.errorPages.join(', ')}페이지의 내용이 서식 범위를 넘었습니다. ${shared ? '해당 페이지의 본문을 다듬은 뒤 새 PDF를 생성해주세요.' : '본문 길이를 정리하고 세 명의 승인을 다시 받아주세요.'}`;
     else if (errorCode) message += ` 확인 코드 ${errorCode}`;
-    reportPdfMessage(message, ['failed', 'stale'].includes(view.status) ? 'error' : view.status === 'ready' ? 'success' : '');
+    if (view.status === 'stale' && reportAdmissionUnavailable(consultingReportSource?.reportFacts)) reportPdfMessage('입시자료 확인 전까지 PDF 검수를 보류합니다.');
+    else reportPdfMessage(message, ['failed', 'stale'].includes(view.status) ? 'error' : view.status === 'ready' ? 'success' : '');
     const root = reportPdfNode('consultingReportPdfCurrent'); root.replaceChildren();
     if (view.current) root.append(reportPdfArtifactCard(view.current));
     else if (view.lastArtifact) { root.append(reportFactElement('p', '이 파일은 이전 생성본입니다. 현재 본문·승인 상태와 다를 수 있습니다.', 'consulting-report-source-notice'), reportPdfArtifactCard({ ...view.lastArtifact, current: false })); }
