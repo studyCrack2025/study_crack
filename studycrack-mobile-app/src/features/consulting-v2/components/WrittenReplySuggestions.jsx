@@ -1,3 +1,4 @@
+import { WrittenReplyBoard } from './WrittenReplyBoard.jsx';
 import React from 'react';
 import { OPTIONS_REPLY_DRAFT_VERSION, mergeReplyDraft, replyGroundingLabel } from '../written-reply-model.js';
 import { WrittenReplyEvidence } from './WrittenReplyEvidence.jsx';
@@ -126,6 +127,7 @@ export function WrittenReplySuggestions({ suggestion, draft, onSelectRange, onAp
         onClick={suggestion.generate}>{suggestion.retrySeconds > 0 ? suggestion.retrySeconds + '초 뒤 추천 가능' : '다시 추천받기'}</button>}
     </div> : <h2>답변 추천</h2>}
     {options ? <details className="consulting-reply-range"><summary>선택 대화 {suggestion.selected.length}개{previousContext ? ' · ' + previousLabel : ''}</summary>{rangeControls}</details> : rangeControls}
+    {suggestion.supportsBoard && <WrittenReplyBoard key={suggestion.boardScope} suggestion={suggestion} busy={busy} />}
     {suggestion.hasNewMessages ? <p className="consulting-reply-notice">선택 이후 새 대화 있음 · 최신 질문도 확인해주세요.</p> : null}
     {suggestion.phase === 'pending' ? <div role="status"><p>{suggestion.supportsSingleDraft ? '추천답변을 준비하고 있습니다.' : '두 가지 답변을 준비하고 있습니다.'}{suggestion.waitMinutes ? ` 최대 ${suggestion.waitMinutes}분까지 걸릴 수 있어요.` : ''} 대화 작성은 계속할 수 있습니다.</p><button type="button" onClick={suggestion.cancel}>추천 생성 취소</button></div> : suggestion.phase === 'checking' ? <p role="status">진행 중인 추천 작업을 확인하고 있습니다.</p> : options ? null : <button type="button" disabled={!suggestion.confirmed || suggestion.checkingApply || Boolean(unavailable) || Boolean(suggestion.issue) || suggestion.retrySeconds > 0} onClick={suggestion.generate}>{suggestion.retrySeconds > 0 ? `${suggestion.retrySeconds}초 뒤 추천 가능` : suggestion.failed && suggestion.selected.length ? '추천답변 새로 요청' : suggestion.reply ? '다시 추천받기' : '추천답변 생성'}</button>}
     {suggestion.canRecheck && !busy ? <button type="button" onClick={suggestion.recheck}>추천 진행 상태 다시 확인</button> : null}

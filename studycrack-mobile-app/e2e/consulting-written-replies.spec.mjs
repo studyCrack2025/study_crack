@@ -29,6 +29,7 @@ async function enter(page, s, { desktop = false } = {}) {
     else if (type === 'counselor_mark_written_read') result = { marked: true };
     else if (type === 'counselor_get_written_preparation') result = { preparation: null };
     else if (type === 'counselor_get_active_written_reply') {
+      if (s.board && data.replyLookup) return route.fulfill({ json: { success: true, data: { boardMatches: s.board } } });
       if (s.activeFailures > 0) { s.activeFailures--; return route.fulfill({ status: 503, json: { success: false } }); }
       if (s.probeGate) await s.probeGate;
       let job = [...s.jobs.values()].findLast(row => row.caseId === data.caseId && row.expectedSessionId === data.expectedSessionId && ['queued', 'running'].includes(row.status));
@@ -36,7 +37,7 @@ async function enter(page, s, { desktop = false } = {}) {
       if (job?.replyBudgetMs) job.remainingMs = s.remainingMs;
       result = { reply: job || null, retryAfterMs: job ? job.remainingMs ?? 110000 : s.cooldownMs || 0, reason: job ? 'running' : s.cooldownMs ? 'cooldown' : 'ready',
         ...(s.contractV2 ? { replyContractVersion: 2 } : {}), ...(s.numerical?.evidence?.draftPolicyVersion === 3 ? { replyDraftPolicyVersion: 3 } : {}),
-        ...(s.singleDraft ? { supportsSingleDraft: true } : {}), ...(s.options ? { supportsReplyOptions: true } : {}),
+        ...(s.board ? { supportsReplyBoard: true } : {}), ...(s.singleDraft ? { supportsSingleDraft: true } : {}), ...(s.options ? { supportsReplyOptions: true } : {}),
         ...(s.timed ? { replyTimingVersion: 1 } : {}),
         ...(s.supportsContextRange ? { supportsContextRange: true } : {}),
         ...(s.supportsPreviousContext ? { supportsPreviousContext: true } : {}) };
@@ -624,4 +625,38 @@ test('추천 설정을 계속 읽지 못하면 앞 대화를 빼고 요청하지
   await expect(p.getByLabel('앞 대화도 참고')).toBeChecked();
   await expect(p.getByRole('button', { name: '추천답변 생성' })).toBeEnabled();
   expect(s.jobs.size).toBe(0);
+});
+
+for (const desktop of [false, true]) test('지원 전형 교정은 상담별로 고정과 제외를 구분하고 전송하지 않는다 ' + (desktop ? '데스크톱' : '모바일'), async ({page}, testInfo) => {
+  const s = fixture();
+  const choice = { key: 'PICK_' + 'a'.repeat(32), school: '테스트대학교', label: '테스트대학교 서울 나군 경영학부 일반전형', group: 'na' };
+  const second = { key: 'PICK_' + 'b'.repeat(32), school: '비교대학교', label: '비교대학교 서울 다군 경제학과 일반전형', group: 'da' };
+  Object.assign(s, { singleDraft: true, contractV2: true, supportsPreviousContext: true, options: new Map(), board: [choice, second] });
+  const styles = ['core','strategy','empathic'];
+  const controls = { pins: { na: choice.key, ga: 'empty' }, excluded: [], schools: [second.school], current: [], focus: [], alternatives: false };
+  s.numerical = { replyBoard: { controls, current: [choice], compared: [choice], selections: [choice] },
+    drafts: styles.map((style,i) => ({style,body:bodies[i] || '지원 대상과 겹치는 군이 있는지 먼저 비교해 보세요.',sourceRefs:['S1','M01']})), checks: [],
+    evidence: { version:'written-reply-evidence-v2', draftPolicyVersion:5, scoreBasis:'unavailable', referenceYear:null, release:null, units:[], documents:[], catalogMatches:[], searchIncomplete:false,
+      uses:styles.map(style=>({style,claims:[],catalogMatchIds:[]})),questions:[{id:'Q1',kind:'admission_comparison',status:'source_unavailable',sourceRefs:['M01'],conditions:[],review:null,unitIds:[],catalogMatchIds:[],officialIndexes:[]}]} };
+  await enter(page,s,{desktop});
+  const p = panel(page);
+  if (desktop) await p.getByRole('button', { name: '최근 학생 질문 선택' }).click();
+  else await recent(page);
+  await p.getByText('전형 확인·교정',{exact:true}).click();
+  await p.getByRole('searchbox').fill('테스트대 경영');
+  await p.getByRole('button',{name:'전형 찾기'}).click();
+  const results=p.getByRole('list',{name:'전형 검색 결과'});
+  await results.getByRole('listitem').filter({hasText:choice.label}).getByRole('button',{name:'나군 고정'}).click();
+  await p.getByRole('button',{name:'가군 비우기'}).click();
+  await results.getByRole('listitem').filter({hasText:second.label}).getByRole('button',{name:'이 대학 제외'}).click();
+  await expect(p.getByText(/전형 확인·교정 · 고정 2 · 제외 1/)).toBeVisible();
+  await expect(p.getByRole('button',{name:'나군 고정 해제'})).toBeEnabled();
+  expect(await p.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await p.screenshot({path:testInfo.outputPath('board.png')});
+  await generate(page);
+  await expect(p.getByRole('tab')).toHaveCount(3);
+  expect(s.calls.find(x=>x.type==='counselor_create_written_reply').data.replyBoard).toEqual(controls);
+  await p.getByRole('button',{name:'선택과 교정 초기화'}).click();
+  await expect(p.getByRole('tab')).toHaveCount(0);
+  expect(sent(s)).toHaveLength(0);
 });

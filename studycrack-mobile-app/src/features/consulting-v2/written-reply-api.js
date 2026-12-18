@@ -1,3 +1,4 @@
+import { validBoardRow } from './written-reply-board.js';
 import { requestJson } from '../../shared/api/client.js';
 import { validReplyAvailability } from './written-reply-model.js';
 
@@ -29,4 +30,12 @@ export async function getActiveWrittenReply(binding, data, signal) {
   if (!signal?.aborted && (result.code === 'AUTH_RETRY_REQUIRED' || !result.ok && (!result.status || result.status >= 500))) result = await read();
   if (!result.ok || result.data?.success !== true || !validReplyAvailability(result.data.data)) return { ok: false, code: result.code || 'INVALID_RESPONSE', status: result.status, error: result.error || '진행 중인 추천을 확인하지 못했습니다.' };
   return { ok: true, data: result.data.data };
+}
+export async function searchReplyChoices(binding, data, signal) {
+  const result = await requestJson({ apiFetch: binding.apiFetch, url: binding.consultingApiUrl, timeoutMs: 10000,
+    fallbackError: '전형 목록을 확인하지 못했습니다.',
+    options: { method: 'POST', body: JSON.stringify({ type: 'counselor_get_active_written_reply', data }), signal } });
+  const rows = result.data?.data?.boardMatches;
+  if (!result.ok || result.data?.success !== true || !Array.isArray(rows) || rows.length > 60 || !rows.every(validBoardRow)) return null;
+  return rows;
 }
