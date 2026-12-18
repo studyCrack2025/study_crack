@@ -59,6 +59,16 @@ export function writtenReplyUnavailableReason(session, connection) {
   if (session.canSuggestReplies !== true) return 'AI 추천 연결이 활성화되지 않았습니다. 다시 확인해도 같다면 운영 설정을 확인해주세요.';
   return '';
 }
+export function priorReplyMessages(messages, range, sessionId) {
+  if (!range?.start) return [];
+  return messages.filter(row => row.messageId < range.start && row.sessionId === sessionId
+    && ['student', 'counselor'].includes(row.senderRole) && row.body?.trim()).slice(-18);
+}
+
+export function mentionedReplySchools(rows) {
+  return [...new Set(rows.flatMap(row => row.body.match(/[가-힣]{2,18}대학교/gu) ?? []))];
+}
+
 export function validReplyAvailability(value) {
   return Boolean(value && ['ready', 'running', 'cooldown'].includes(value.reason)
     && (value.replyContractVersion === undefined || value.replyContractVersion === 2)
@@ -66,6 +76,7 @@ export function validReplyAvailability(value) {
     && (value.supportsReplyOptions === undefined || value.supportsReplyOptions === true && value.supportsSingleDraft === true && value.replyContractVersion === 2)
     && (value.supportsSingleDraft === undefined || value.supportsSingleDraft === true && value.replyContractVersion === 2)
     && (value.replyTimingVersion === undefined || value.replyTimingVersion === WRITTEN_REPLY_TIMING_VERSION && value.replyContractVersion === 2)
+    && (value.supportsContextRange === undefined || value.supportsContextRange === true && value.supportsPreviousContext === true)
     && (value.supportsPreviousContext === undefined || value.supportsPreviousContext === true && value.replyContractVersion === 2)
     && Number.isFinite(value.retryAfterMs) && value.retryAfterMs >= 0
     && value.retryAfterMs <= (value.replyTimingVersion === WRITTEN_REPLY_TIMING_VERSION ? WRITTEN_REPLY_LIMITS.extendedBudgetMs : WRITTEN_REPLY_LIMITS.standardBudgetMs)

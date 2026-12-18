@@ -233,3 +233,11 @@ html.jungsi-app-root[data-written-chat="open"] { --consulting-page-height:100%; 
 .consulting-written[data-tab="reply"] { --consulting-chat-display:var(--consulting-mobile-chat-hidden,flex); --consulting-chat-materials-display:var(--consulting-mobile-materials-hidden,block); --consulting-chat-notes-display:var(--consulting-mobile-notes-hidden,grid); }
 @media (max-width:760px) { body[data-app-surface="consulting-2027"]:has(.consulting-written) { --consulting-chat-page-padding:8px; --consulting-written-heading-display:none; --consulting-manager-columns:minmax(0,1fr); --consulting-chat-tabs-display:flex; --consulting-chat-switcher-wrap:wrap; --consulting-mobile-tools-hidden:none; --consulting-mobile-chat-hidden:none; --consulting-mobile-notes-hidden:none; --consulting-mobile-materials-hidden:none; --consulting-mobile-reply-hidden:none; } }
 .consulting-written[data-compact="true"] { --consulting-chat-header-min:36px; --consulting-chat-meta-padding:6px 10px; --consulting-chat-meta-details-display:none; --consulting-chat-title-size:.9rem; --consulting-chat-textarea-min:48px; --consulting-chat-footer-padding:8px 10px; --consulting-chat-uploads-max:52px; --consulting-chat-log-padding:10px; --consulting-chat-privacy-display:none; --consulting-chat-label-display:none; }
+.consulting-reply-board > fieldset { display:flex; flex-direction:column; gap:8px; padding:10px; border:1px solid var(--sc-line-subtle); border-radius:10px; min-width:0; margin:0; max-height:min(55vh,420px); overflow:auto; overscroll-behavior:contain; }
+.consulting-reply-board > fieldset > * { flex:none; min-width:0; }
+.consulting-reply-board legend { padding:0 4px; font-weight:700; }
+.consulting-reply-slot { display:grid; gap:4px; padding-bottom:6px; border-bottom:1px solid var(--sc-line-subtle); }
+.consulting-reply-board input[type="search"] { width:100%; min-width:0; padding:8px; border:1px solid var(--sc-line-strong); border-radius:8px; background:var(--sc-surface-card); color:inherit; font:inherit; }
+.consulting-reply-board ul { display:grid; list-style:none; padding:0; margin:0; gap:10px; }
+.consulting-reply-board li { display:grid; gap:4px; }
+.consulting-reply-board .consulting-reply-hints button { max-width:100%; overflow-wrap:anywhere; white-space:normal; }
