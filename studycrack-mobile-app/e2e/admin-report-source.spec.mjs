@@ -173,6 +173,9 @@ async function prepare(page, options = {}) {
             let data = {};
             if (input.type === 'admin_list_consulting_students') data = { items: [{ applicationId, sourceResponseId: responseId, phase: 'report', studentNameMask: '합*생', phoneMask: '010-****-0000', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }], nextCursor: null };
             else if (input.type === 'admin_get_consulting_student') data = { application: { applicationId, applicationState: 'CLAIMED', revision: 0, expectedAmount: 300000 }, contact: { studentName: '합성 학생' },
+                profile: options.scoreReview ? { status:'ready', review:'approved', rankedChoices:[],
+                    scoreSource: state.ws.officialScore?.scores ? 'verified' : 'student',
+                    scores: state.ws.officialScore?.scores || { examYear:2026, examType:'csat', records:[] } } : null,
                 student: { applicationId, sourceResponseId: responseId, phase: 'report', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }, case: { caseId, workflowState: state.ws.workflowState }, permissions: { report: true, materials: Boolean(options.scoreReview) } };
             else if (input.type === 'admin_get_v2_material_detail') {
                 const scores = { examYear: 2026, examType: 'csat', records: [
@@ -340,10 +343,12 @@ async function prepare(page, options = {}) {
             return { json: async () => ({ success: true, data }) };
         };
     }, { caseId, options });
-    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-source.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
+    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
     await page.locator('a[onclick="showSection(\'consulting\')"]').click();
     await page.getByRole('button', { name: '학생 상세', exact: true }).click();
-    await page.locator('[data-student-tab="report"]').click();
+    const reportTab = page.locator('[data-student-tab="report"]');
+    if (['ended', 'external'].includes(options.completion)) await reportTab.click();
+    await expect(reportTab).toHaveAttribute('aria-current', 'page');
     if (!options.deferGet) {
         await expect(page.locator('#consultingReportSourceBody')).toBeVisible();
         if (options.withApprovals || options.withPdf) await openReportStage(page, 'review');
@@ -815,10 +820,16 @@ test('공통 PDF에서 나군 카드의 메모를 저장한 뒤 선택한 메모
     await edit.click();
     const composer=review.locator('#consultingReportRevisionComposer');
     await expect(composer).toHaveAttribute('open','');
+    await expect(composer.locator('summary').first()).toBeInViewport();
     await expect(composer.getByLabel('대상 문단')).toHaveValue('1');
     await composer.getByLabel('발견한 문제').fill('나군 후보를 선택한 근거가 읽기 어렵습니다.');
     await composer.getByLabel('원하는 수정 방향').fill('확정된 전공 조건과 나군의 역할을 한 문장으로 표현해주세요.');
-    await composer.getByRole('button',{name:'수정 메모 저장'}).click();
+    const saveMemo = composer.getByRole('button', { name:'수정 메모 저장', exact:true });
+    await expect(saveMemo).toBeEnabled();
+    await saveMemo.scrollIntoViewIfNeeded();
+    await expect(saveMemo).toBeInViewport({ ratio: 0.95 });
+    await saveMemo.click();
+    await expect.poll(() => page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_request_report_revision').length)).toBe(1);
     await expect(review.getByRole('list', { name:'보고서 수정 요청 이력' })).toContainText('4페이지 · A안 나군 카드 · 저장한 메모');
     const generate=review.getByRole('button',{name:'선택한 메모로 PDF 재생성'});
     await expect(generate).toBeEnabled();
@@ -1080,6 +1091,7 @@ test('시간만 끝난 상담과 완료 상태의 기록 불일치를 구분하�
 
 test('같은 보고서 화면에서 성적표를 열어 공식 성적을 저장하고 다음 작업을 확인한다', async ({ page }) => {
     await prepare(page, { scoreReview: true });
+    await expect(page.locator('#consultingStudentProfile')).toContainText('학생 입력');
     await expect(page.locator('#consultingReportNextTitle')).toHaveText('공식 성적을 확인해주세요');
     await page.getByRole('button', { name: '이 화면에서 성적 검수', exact: true }).click();
     await expect(page.locator('#consultingWorkspaceMaterials')).toBeHidden();
@@ -1088,6 +1100,8 @@ test('같은 보고서 화면에서 성적표를 열어 공식 성적을 저장�
     page.once('dialog', dialog => dialog.accept());
     await save.click();
     await expect(page.locator('#consultingReportScoreMeta')).toContainText('성적표 확인 완료');
+    await expect(page.locator('#consultingStudentProfile')).toContainText('성적표 검수');
+    await expect(page.locator('#consultingStudentProfile')).toContainText('126 / 91 / 2');
     await expect(page.locator('#consultingReportScoreTable')).toContainText('표준점수 126');
     await expect(page.locator('#consultingReportNextAction')).toHaveText('이 자료로 지원 플랜 계산');
 });
@@ -1180,7 +1194,7 @@ test('플랜 재추천은 본문을 생성하지 않고 확정 버튼만 최신 
 
 test('가군 고정 후 나군 후보만 검색·비교·교체하고 저장한 구성으로 초안을 요청한다', async ({ page }, testInfo) => {
     await prepare(page, { facts: true, withFactsResult: true, withContent: true, portfolio: true });
-    await expect(page.locator('#consultingStudentProgress')).toBeHidden();
+    await expect(page.locator('#consultingStudentProgress')).toBeVisible();
     const slot = page.locator('[data-portfolio-slot="A.ga"]');
     await slot.getByRole('button', { name: 'A안 가군 고정', exact: true }).click();
     await expect(slot).toContainText('고정됨');

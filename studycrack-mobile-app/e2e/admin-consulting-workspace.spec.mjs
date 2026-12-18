@@ -117,7 +117,7 @@ test('초대 취소 확인은 정확한 문구를 받고 취소된 신청을 별
 const applicationId = n => `APP_${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
 const caseId = 'CASE_22222222-2222-4222-8222-222222222222';
 const record = n => `RESPONSE_SYNTHETIC_${n}`;
-const scripts = ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/notices.js', 'js/admin/consulting.js', 'js/admin/consulting-supplements.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-scheduling.js', 'js/admin/consulting-operations.js', 'js/admin/consulting-workspace.js'];
+const scripts = ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/notices.js', 'js/admin/consulting.js', 'js/admin/consulting-supplements.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-scheduling.js', 'js/admin/consulting-operations.js', 'js/admin/directory-grid.js', 'js/admin/consulting-workspace.js'];
 async function prepare(page, hash = '', configure = () => {}) {
     const response = await page.request.get('/admin_index.html'); expect(response.ok()).toBe(true);
     const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
@@ -145,7 +145,7 @@ async function prepare(page, hash = '', configure = () => {}) {
         if (data.application.inviteRevoked) return { applicationId: applicationId(n), sourceResponseId: record(n), phase: 'attention', stateLabel: '초대 취소', nextAction: '초대 재발급', updatedAt: '2026-11-11T00:00:00.000Z' };
         const report = data.case?.workflowState === 'REPORT_REVIEW';
         return { applicationId: applicationId(n), sourceResponseId: record(n), applicationState: data.application.applicationState,
-            createdAt: data.application.createdAt, held: data.application.paymentReviewStatus === 'hold',
+            progress: data.progress, createdAt: data.application.createdAt, held: data.application.paymentReviewStatus === 'hold',
             caseId: data.case?.caseId || null, studentName: data.listStudentName, studentNameMask: n === 2 ? '둘*생' : '합*생', phoneMask: '010-****-0000', phase: report ? 'report' : data.case || data.application.applicationState === 'INVITED' ? 'onboarding' : 'intake', stateLabel: report ? '보고서 검수' : data.case ? '자료 검수' : data.application.applicationState === 'INVITED' ? '초대 발급·가입 대기' : data.application.inputReviewRequired ? '신청 정보 보완' : '입금 확인 대기', nextAction: report ? '보고서 검수·승인' : '신청 정보·입금 확인', updatedAt: data.application.updatedAt || '2026-11-04T00:00:00.000Z' };
     };
     const snapshot = {
@@ -172,6 +172,7 @@ async function prepare(page, hash = '', configure = () => {}) {
             const offset = request.data.cursor ? Number(request.data.cursor.slice('synthetic_'.length)) : 0;
             const end = state.emptyFirst && !request.data.cursor ? 0 : offset + (state.directoryPageSize || 20);
             data = {
+                ...(state.directoryPageSize === 80 ? {pageSize:80} : {}),
                 items: items.slice(offset, end),
                 nextCursor: end < items.length ? `synthetic_${end}` : null,
                 ...(state.directoryIssues ? { issueRows: state.directoryIssues, unavailableCount: state.unavailableCount ?? state.directoryIssues.length } : {}),
@@ -196,7 +197,10 @@ async function prepare(page, hash = '', configure = () => {}) {
             data = { items: state.supplementAlerts || [], nextCursor: null };
         } else if (request.type === 'admin_get_consulting_student') {
             const index = state.students.findIndex(item => request.data.caseId ? item.case?.caseId === request.data.caseId : item.application.applicationId === request.data.applicationId);
-            data = { ...structuredClone(state.students[index]), student: summary(state.students[index], index + 1) };
+            if (request.data.view === 'history') {
+                if (state.delayHistory) await new Promise(resolve => { state.releaseHistory = resolve; });
+                data = { applicationId: applicationId(index + 1), events: state.history };
+            } else data = { ...structuredClone(state.students[index]), student: summary(state.students[index], index + 1) };
         } else if (request.type === 'admin_preview_consulting_application_delete') {
             if (state.deletePreviewStatus) return route.fulfill({ status: state.deletePreviewStatus, json: { success: false, code: 'FORBIDDEN' } });
             const current = state.students.find(item => item.application.applicationId === request.data.applicationId);
@@ -605,6 +609,10 @@ test('권한과 인원 한도, 실패와 세션 종료는 CSV 발급과 선택 �
     await expect(page.locator('#consultingDirectoryBody').getByRole('checkbox')).toHaveCount(0);
     state.exportLimit = 1;
     await page.getByRole('combobox', { name: '컨설팅 진행 단계' }).selectOption('intake');
+    await expect(toolbar).toBeHidden();
+    await page.getByRole('button', { name: '목록 새로고침', exact: true }).click();
+    await expect(toolbar).toBeVisible();
+    await expect(page.locator('#consultingDirectoryBody').getByRole('checkbox')).toHaveCount(1);
     await toolbar.getByRole('button', { name: '현재 페이지 선택', exact: true }).click();
     await page.getByRole('combobox', { name: '컨설팅 진행 단계' }).selectOption('report');
     await toolbar.getByRole('button', { name: '현재 페이지 선택', exact: true }).click();
@@ -723,7 +731,7 @@ test('단계별 최소 목록에서 학생 상세로 이동하고 선택한 보�
     await expect(page.locator('#consultingServicePanel')).toBeHidden(); await expect(page.locator('#consultingOperationsPanel')).toBeHidden();
     expect(state.calls.some(call => call.type === 'admin_list_consulting_operations')).toBe(false);
     await page.getByRole('combobox', { name: '컨설팅 진행 단계' }).selectOption('onboarding'); await expect(page.locator('#consultingDirectoryBody')).not.toContainText('합*생'); await openStudent(page);
-    await expect(page.locator('#consultingStudentTitle')).toContainText('둘째 합성 학생'); await expect(page.locator('#consultingStudentProgress [aria-current="step"]')).toHaveText('가입·조사서');
+    await expect(page.locator('#consultingStudentTitle')).toContainText('둘째 합성 학생'); await expect(page.locator('#consultingStudentProgress [aria-current="step"] button')).toHaveAccessibleName('조사서·성적표');
     await expect(page.getByRole('button', { name: '조사서·성적표', exact: true })).toHaveAttribute('aria-current', 'page');
     const survey = page.locator('#consultingMaterialSurvey');
     for (const value of ['고3 재학생', '가상고', '서울 송파구', '서울 · 가상대학교 · 공학', '가상대학교 전자공학과 검토', '2시간 이상도 가능', '어려움', '고려 가능', '안정 중심', '1. 전공', '나군 질문', '분석 이용 동의']) await expect(survey).toContainText(value);
@@ -795,7 +803,12 @@ test('첫 응답이 비어도 뒤의 신청자를 모아 보여주며 필터 변
     await expect(page.locator('#consultingDirectoryPage')).toHaveText('1페이지 · 20명');
     await expect(page.locator('#consultingDirectoryPrevious')).toBeDisabled();
     await expect(page.locator('#consultingDirectoryBody')).not.toContainText('둘*생');
-    expect(state.calls.filter(call => call.type === 'admin_list_consulting_students').at(-1).data.cursor).toBeNull();
+    const requests = () => state.calls.filter(call => call.type === 'admin_list_consulting_students');
+    expect(requests()).toHaveLength(3);
+    await page.getByRole('button', { name: '목록 새로고침', exact: true }).click();
+    await expect(page.locator('#consultingDirectoryStatus')).toHaveAttribute('data-state', 'success');
+    expect(requests()).toHaveLength(4);
+    expect(requests().at(-1).data).toMatchObject({ cursor: null, phase: 'intake' });
 });
 test('다른 메뉴로 이동하면 늦은 상세 응답이 이름·연락처를 다시 채우지 않는다', async ({ page }) => {
     const state = await prepare(page); await enterConsulting(page); state.deferType = 'admin_get_consulting_student';
@@ -816,7 +829,7 @@ test('학생 목록에서 선택한 같은 신청을 보완하고 별도 승인 
     expect(state.calls.filter(call => call.type === 'admin_verify_manual_payment')).toHaveLength(1);
 });
 test('새 학생 또는 세션 종료 시 자료·수정 원본·개인정보를 지우고 늦은 자료 응답을 버린다', async ({ page }) => {
-    const state = await prepare(page); await enterConsulting(page); state.deferType = 'admin_get_v2_material_detail';
+    const state = await prepare(page); state.students[1].case.workflowState = 'MATERIAL_REVIEW'; await enterConsulting(page); state.deferType = 'admin_get_v2_material_detail';
     await page.locator('#consultingDirectoryBody').getByRole('button', { name: '학생 상세' }).nth(1).click(); await expect.poll(() => Boolean(state.resolve)).toBe(true);
     await page.evaluate(() => window.dispatchEvent(new Event('studycrack:session-ended')));
     const completed = page.waitForResponse(response => response.url().endsWith('/synthetic-api') && response.request().postDataJSON().type === 'admin_get_v2_material_detail'); state.resolve(); await completed;
@@ -826,6 +839,7 @@ test('새 학생 또는 세션 종료 시 자료·수정 원본·개인정보를
 });
 test('현재·최초·검수본을 전환하고 수정 이력을 확인한 뒤 최신 답변을 확인한다', async ({ page }) => {
     const state = await prepare(page); state.revisedMaterial = true;
+    state.students[1].progress = { current:'조사서 최신본 확인 필요', steps:{ survey:{ code:'review', label:'최신본 승인 확인 필요' } } };
     await page.setViewportSize({ width: 320, height: 900 });
     await enterConsulting(page); await openStudent(page, 1);
     const answers = page.locator('#consultingMaterialSurvey');
@@ -868,8 +882,8 @@ test('현재·최초·검수본을 전환하고 수정 이력을 확인한 뒤 �
 });
 test('제출 전·조회 실패·권한 부족을 구분하고 기존 제출본과 검수 성적을 읽는다', async ({ page }) => {
     const state = await prepare(page); state.students[1].case.workflowState = 'SURVEY_DRAFT'; await enterConsulting(page); await openStudent(page, 1);
-    await expect(page.locator('#consultingApplicationDetail')).toBeVisible();
-    await page.getByRole('button', { name: '조사서·성적표', exact: true }).click();
+    await expect(page.locator('#consultingApplicationDetail')).toBeHidden();
+    await expect(page.locator('[data-student-tab=materials]')).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('#consultingMaterialStatus')).toHaveAttribute('data-state', 'empty');
     state.students[1].case.workflowState = 'REPORT_REVIEW'; state.materialError = true;
     await page.getByRole('button', { name: '학생 정보 새로고침' }).click();
@@ -888,7 +902,7 @@ test('제출 전·조회 실패·권한 부족을 구분하고 기존 제출본�
     expect(state.calls.filter(call => call.type === 'admin_get_v2_material_detail')).toHaveLength(requests);
 });
 test('320px·390px·데스크톱에서 단계·목록·상세가 잘리지 않고 주요 버튼은44px 이상이다', async ({ page }, testInfo) => {
-    const state = await prepare(page); await enterConsulting(page);
+    const state = await prepare(page); state.students[1].case.workflowState = 'MATERIAL_REVIEW'; await enterConsulting(page);
     for (const width of [320, 390, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         expect(await page.locator('#section-consulting').evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
@@ -993,7 +1007,7 @@ test('서면상담 재진행 버튼은 새 회차가 종료되면 다시 표시�
         session: { sessionId, status: 'review', startAt: '2026-12-07T04:00:00.000Z', revision: 3 } };
     await enterConsulting(page);
     await openStudent(page, 1);
-    await page.locator('[data-student-tab="written"]').click();
+    await expect(page.locator('[data-student-tab="written"]')).toHaveAttribute('aria-current', 'page');
     const reopen = page.getByRole('button', { name: '서면상담 다시 진행', exact: true });
     await expect(reopen).toBeVisible();
     await expect(page.getByText('직접 다른 시간 선택', { exact: true })).toBeHidden();
@@ -1050,7 +1064,7 @@ test('학생과 직접 합의한 예외 변경은 확인과 사유를 입력한 
     state.scheduleCandidates = { caseId, candidates: [], session, canChange: true, changeRevision: 0, manualCandidates: [manual] };
     await enterConsulting(page);
     await openStudent(page, 1);
-    await page.locator('[data-student-tab="written"]').click();
+    await expect(page.locator('[data-student-tab="written"]')).toHaveAttribute('aria-current', 'page');
     await page.setViewportSize({ width: 320, height: 900 });
     await expect(page.locator('#consultingCurrentSession')).toBeVisible();
     await expectConsultingLayout(page);
@@ -1081,7 +1095,7 @@ test('관리자는 최초 선택 중 복수 후보를 골라 한 번에 변경 �
         canChange: true, changeRevision: 0 };
     await enterConsulting(page);
     await openStudent(page, 1);
-    await page.locator('[data-student-tab="written"]').click();
+    await expect(page.locator('[data-student-tab="written"]')).toHaveAttribute('aria-current', 'page');
     await page.getByRole('button', { name: '변경 시간 제안', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '학생별 일정 선택' });
     await expect(dialog.getByLabel('날짜', { exact: true })).toHaveCount(1);
@@ -1135,7 +1149,7 @@ test('공개 후 성적 재검수는 기존 검수값과 동시 편집 방지값
 
 
 test('검정고시 관리자 상세는 합격연도를 별도로 보여주고 보존된 학교정보를 혼동하지 않는다', async ({ page }) => {
-    const state = await prepare(page);
+    const state = await prepare(page); state.students[1].case.workflowState = 'MATERIAL_REVIEW';
     state.qualificationStatus = { applicantType: 'qualification_exam', qualificationExamYear: 2015 };
     await enterConsulting(page); await openStudent(page, 1);
     const panel = page.locator('#consultingSurveyPanel-studentStatus');
@@ -1148,7 +1162,7 @@ test('검정고시 관리자 상세는 합격연도를 별도로 보여주고 �
 
 test('조사서는 학생 화면과 같은7개 항목 중 하나만 보이며 키보드·이전 다음으로 이동한다', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await prepare(page); await enterConsulting(page); await openStudent(page, 1);
+    const state = await prepare(page); state.students[1].case.workflowState = 'MATERIAL_REVIEW'; await enterConsulting(page); await openStudent(page, 1);
     const nav = page.getByRole('tablist', { name: '기초조사서 항목' });
     await expect(nav.getByRole('tab')).toHaveCount(7);
     await expect(nav.getByRole('tab', { name: '학생 상태', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -1332,7 +1346,7 @@ test('학생 상세는 두 기준 추천만 표시하고 수동은 날짜·시�
     const candidates = ['2026-12-07', '2026-12-08'].flatMap(date => ['10:00', '10:30'].flatMap(time => ['CMO', 'CEO', 'CTO'].map(role => slot(date, time, role))));
     const a = { ...candidates[6], strategies: ['operator_first'] }, b = { ...candidates[1], strategies: ['earliest_first'] };
     state.scheduleCandidates = { caseId, candidates, recommendations: [a, b], recommendationVersion: 1, availabilityRevision: 2, canManage: true, session: null };
-    await enterConsulting(page); await openStudent(page, 1); await page.locator('[data-student-tab="written"]').click();
+    await enterConsulting(page); await openStudent(page, 1); await expect(page.locator('[data-student-tab="written"]')).toHaveAttribute('aria-current', 'page');
     const cards = page.locator('.consulting-schedule-card'); await expect(cards).toHaveCount(2);
     await expect(cards.first()).toContainText('담당 우선'); await expect(cards.nth(1)).toContainText('빠른 일정 우선');
     await expect(page.locator('#consultingScheduleManual')).not.toHaveAttribute('open', '');
@@ -1376,7 +1390,7 @@ test('날짜 조회 중 확정이 잠기고 닫은 뒤 늦은 응답은 다른 �
     const state = await prepare(page); state.students[1].case.workflowState = 'SCHEDULING';
     const candidates = ['07', '08'].map(day => ({ slotId: `WST_202612${day}_1000`, startAt: `2026-12-${day}T01:00:00Z`, counselorId: 'CMO', teamRole: 'CMO' }));
     state.scheduleCandidates = { caseId, candidates, recommendations: [candidates[0]], availabilityRevision: 2, session: null };
-    await enterConsulting(page); await openStudent(page, 1); await page.locator('[data-student-tab="written"]').click();
+    await enterConsulting(page); await openStudent(page, 1); await expect(page.locator('[data-student-tab="written"]')).toHaveAttribute('aria-current', 'page');
     await page.getByText('직접 다른 시간 선택', { exact: true }).click(); await page.getByRole('button', { name: '날짜와 시간 선택', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '학생별 일정 선택' });
     await dialog.getByLabel('가능한 시간').selectOption(candidates[0].slotId);
@@ -1412,11 +1426,11 @@ test('정시 신청자 전체 정렬과 입금 미확인 필터는 상세 복귀
     await sort.selectOption('created-desc');
     await expect(names).toHaveText(['김가상', '한가상']);
     expect(new URL(page.url()).hash).not.toContain('sort=');
-    await sort.selectOption('updated-asc');
-    await expect(names).toHaveText(['김가상', '한가상']);
-    await expect(panel.locator('#consultingDirectoryDate')).toHaveText('최근 변경');
-    await sort.selectOption('updated-desc');
-    await expect(names).toHaveText(['한가상', '김가상']);
+    await expect(sort.locator('option[value^="updated-"]')).toHaveCount(0);
+    await expect(panel.locator('#consultingGridHead')).not.toContainText('최근 변경');
+    await sort.selectOption('payment-asc');
+    await expect(sort).toHaveValue('payment-asc');
+    await expect(panel.locator('#consultingDirectoryDate')).toHaveText('신청일');
     await sort.selectOption('name-asc');
     await expect(names).toHaveText(['김가상', '한가상']);
     await sort.selectOption('name-desc');
@@ -1424,13 +1438,262 @@ test('정시 신청자 전체 정렬과 입금 미확인 필터는 상세 복귀
     await phase.selectOption('payment');
     await expect(names).toHaveText(['한가상']);
     await expect(panel.locator('#consultingDirectoryBody')).toContainText('입금 확인 대기 · 보류');
-    expect(state.calls.filter(call => call.type === 'admin_list_consulting_students').at(-1).data.phase).toBe('intake');
+    const listCalls = () => state.calls.filter(call => call.type === 'admin_list_consulting_students');
+    expect(listCalls()).toHaveLength(2);
+    expect(listCalls()[0].data).toMatchObject({ pageSize: 80, phase: 'all', productType: 'consulting' });
     await openStudent(page);
+    state.deferType = 'admin_list_consulting_students';
     await page.getByRole('button', { name: '← 학생 목록' }).click();
+    await expect.poll(() => Boolean(state.resolve)).toBe(true);
+    await expect(names).toHaveText(['한가상']);
+    await expect(panel).toHaveAttribute('aria-busy', 'true');
+    expect(listCalls().at(-1).data).toMatchObject({ phase: 'intake', cursor: null });
+    state.deferType = null;
+    state.resolve();
+    await expect(panel).toHaveAttribute('aria-busy', 'false');
     await expect(phase).toHaveValue('payment');
     await expect(sort).toHaveValue('name-desc');
     await expect(names).toHaveText(['한가상']);
     Object.assign(state.students[0].application, { applicationState: 'INVITED', paymentReviewStatus: 'verified' });
     await panel.getByRole('button', { name: '목록 새로고침', exact: true }).click();
     await expect(panel.locator('#consultingDirectoryBody')).toContainText('입금 미확인 신청이 없습니다.');
+});
+
+test('학생 제출과 운영팀 확정을 구분하고 상세를 펼칠 때만 한국시간 진행 이력을 읽는다', async ({ page }) => {
+    const state = await prepare(page);
+    await page.setViewportSize({ width: 320, height: 844 });
+    const at = '2026-12-17T15:01:00.000Z';
+    state.students[0].historyAvailable = true;
+    state.students[0].progress = { submittedAt: at, current: '학생 제출 완료 · 배정 대기', owner: '운영팀', action: '상담 일정 확정',
+        steps: { application: { label: '접수' }, survey: { label: '승인 완료' }, schedule: { label: '학생 제출 완료 · 배정 대기' } } };
+    state.history = [{ at, actor: '학생', label: '상담 가능 시간 제출' }];
+    const requests = () => state.calls.filter(call => call.data?.view === 'history');
+    await enterConsulting(page);
+    const row = page.locator('#consultingDirectoryBody tr').first();
+    await expect(row).toContainText('학생 제출 완료 · 배정 대기');
+    await expect(row).toContainText('운영팀 · 상담 일정 확정');
+    await openStudent(page);
+    expect(requests()).toHaveLength(0);
+    const details = page.locator('#consultingStudentHistory details');
+    await openNativeDisclosure(details);
+    await expect(details.locator('li')).toContainText('상담 가능 시간 제출');
+    await expect(details.locator('li time')).toContainText('2026. 12. 18. 00:01');
+    await expect(details).toContainText('승인 완료');
+    await expectConsultingLayout(page);
+    await details.locator('summary').click();
+    await openNativeDisclosure(details);
+    expect(requests()).toHaveLength(1);
+    expect(requests()[0].data).toMatchObject({ applicationId: applicationId(1), sourceResponseId: record(1), productType: 'consulting' });
+    await page.getByRole('button', { name: '← 학생 목록' }).click();
+    await openStudent(page, 1);
+    await expect(page.locator('#consultingStudentHistory')).toBeHidden();
+    await expect(page.locator('#consultingStudentHistory')).toHaveText('');
+});
+
+test('다른 학생으로 이동하면 늦게 도착한 이전 학생의 진행 이력을 버린다', async ({ page }) => {
+    const state = await prepare(page);
+    Object.assign(state.students[0], { historyAvailable: true, progress: { steps: {} } });
+    state.delayHistory = true;
+    state.history = [{ at: '2026-12-17T15:01:00.000Z', actor: '운영팀', label: '이전 신청 이벤트' }];
+    await enterConsulting(page); await openStudent(page);
+    await openNativeDisclosure(page.locator('#consultingStudentHistory details'));
+    await expect.poll(() => Boolean(state.releaseHistory)).toBe(true);
+    await page.getByRole('button', { name: '← 학생 목록' }).click();
+    await openStudent(page, 1);
+    state.releaseHistory();
+    await expect(page.locator('#consultingStudentTitle')).toContainText('둘째 합성 학생');
+    await expect(page.locator('#consultingStudentHistory')).toHaveText('');
+});
+
+test('명단 그리드에서 전체 조회 후 복수 조건과 숨긴 열을 유지하고 모바일로 전환한다', async ({page},testInfo) => {
+    await page.setViewportSize({width:1440,height:900});
+    const state = await prepare(page);
+    fillTwoDirectoryPages(state);
+    state.directoryPageSize = 5;
+    state.students.forEach((s,i) => {
+        const submitted = i === 0 || i >= 18;
+        s.listStudentName = '합성 학생 ' + (i+1);
+        s.progress = {
+            submittedAt:s.application.createdAt, current:submitted ? '시간 제출 · 배정 대기' : '시간 제출 대기',
+            owner:submitted ? '운영팀' : '학생', action:submitted ? '상담 일정 확정' : '가능 시간 제출',
+            channel:i%2 ? '홈페이지' : '구글폼',
+            steps:{
+                survey:i===18 ? {code:'review',label:'검수 중'} : i===20 ? {code:'resubmitted',label:'재제출'} : {code:'approved',label:'승인 완료'},
+                schedule:submitted ? {code:'submitted',label:'학생 제출·배정 대기'} : {code:'awaiting_student',label:'학생 제출 대기'},
+                payment:{code:'verified',label:'입금 확인'},activation:{code:'claimed',label:'인증 완료'}
+            }
+        };
+    });
+    await enterConsulting(page);
+    const head = page.locator('#consultingGridHead');
+    const names = page.locator('#consultingDirectoryBody .directory-person strong');
+    await expect(names).toHaveCount(20);
+    await head.getByRole('button',{name:'조사서 오름차순 정렬'}).click();
+    await expect(names.first()).toHaveText('합성 학생 21');
+    await expect(head.locator('[data-column="survey"]')).toHaveAttribute('aria-sort','ascending');
+    await page.screenshot({path:testInfo.outputPath('grid-desktop.png'),scale:'css',animations:'disabled'});
+    await head.getByRole('button',{name:'조사서 필터'}).click();
+    const dlg = page.locator('#consultingGridDialog');
+    const apply = dlg.getByRole('button',{name:'적용',exact:true});
+    for (const name of ['승인 완료','재제출']) await dlg.getByRole('checkbox',{name,exact:true}).check();
+    await dlg.locator('summary').filter({hasText:'서면 일정'}).click();
+    await dlg.getByRole('checkbox',{name:'학생 제출·배정 대기',exact:true}).check();
+    await apply.click();
+    await expect(names).toHaveText(['합성 학생 21','합성 학생 1','합성 학생 20']);
+    await page.locator('#consultingGridColumns').click();
+    await dlg.getByRole('checkbox',{name:'조사서',exact:true}).uncheck();
+    await dlg.getByRole('checkbox',{name:'신청 경로',exact:true}).check();
+    await apply.click();
+    await expect(head.locator('[data-column="survey"]')).toHaveCount(0);
+    await expect(page.locator('#consultingGridChips')).toContainText('조사서');
+    await expect(page.locator('#consultingDirectoryBody [data-column="channel"]')).toHaveText(['구글폼','구글폼','홈페이지']);
+    expect(state.calls.filter(call => call.type === 'admin_list_consulting_students')).toHaveLength(5);
+    await openStudent(page,1);
+    await page.getByRole('button',{name:'← 학생 목록'}).click();
+    await expect(page.locator('#consultingDirectoryPanel')).toHaveAttribute('aria-busy','false');
+    await expect(names).toHaveText(['합성 학생 21','합성 학생 1','합성 학생 20']);
+    await page.setViewportSize({width:320,height:740});
+    const first = page.locator('#consultingDirectoryBody tr').first();
+    await first.getByRole('button',{name:'단계별 정보'}).click();
+    await expect(first.locator('[data-column="channel"]')).toBeVisible();
+    await expectConsultingLayout(page);
+    await page.locator('#consultingGridChips').getByRole('button',{name:'필터 초기화'}).click();
+    await expect(names).toHaveCount(20);
+});
+
+test('명단 그리드는 80건 이후의 동명이인과 날짜 미상 신청을 구분하고 권한 변경 시 검색을 지운다', async ({page},testInfo) => {
+    const state = await prepare(page);
+    await page.setViewportSize({width:390,height:844});
+    state.directoryPageSize = 80;
+    const sample = state.students[0];
+    state.students = Array.from({length:82},(_,i) => ({
+        ...structuredClone(sample), listStudentName:i >= 80 ? '동명 학생' : '가상 학생 '+(i+1),
+        application:{...sample.application,applicationId:applicationId(i+1),createdAt:i===81 ? null : i===80 ? '2026-11-10T10:00:00Z' : '2026-11-09T10:00:00Z'},
+        sourceResponseId:record(i+1),progress:{current:'입금 확인 대기',owner:'운영팀',action:'입금 대조',steps:{payment:{code:'pending',label:'확인 대기'}}}
+    }));
+    await enterConsulting(page);
+    const names = page.locator('#consultingDirectoryBody .directory-person strong');
+    await expect(names.first()).toHaveText('동명 학생');
+    expect(state.calls.filter(call => call.type === 'admin_list_consulting_students')).toHaveLength(2);
+    for (const id of ['consultingDirectoryFilter','consultingDirectorySort']) {
+        expect(await page.locator('#'+id).evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    }
+    await expect(page.locator('#consultingDirectoryBody tr').nth(2)).toBeInViewport({ratio:0.95});
+    await page.screenshot({path:testInfo.outputPath('consulting-mobile.png'),scale:'css',animations:'disabled'});
+    const search = page.locator('#consultingGridSearch');
+    await search.fill('동명학생');
+    await expect(names).toHaveText(['동명 학생','동명 학생']);
+    await page.locator('#consultingDirectorySort').selectOption('created-asc');
+    await expect(page.locator('#consultingDirectoryBody [data-column="created"]').last()).toHaveText('—');
+    await page.evaluate(() => {
+        localStorage.setItem('userId','another-admin');
+        window.dispatchEvent(new StorageEvent('storage',{key:'userId'}));
+    });
+    await expect(search).toHaveValue('');
+    await expect(names).toHaveCount(0);
+});
+
+test('상단 성적·지망은 실제 제출 순위를 유지하고 모바일에서도 고정되며 학생 변경 시 사라진다', async ({ page }, testInfo) => {
+    const state = await prepare(page);
+    const detail = state.students[1];
+    detail.case.workflowState = 'FINAL_CALL_BOOKED';
+    state.students[0].application.createdAt = '2026-12-12T09:15:00Z';
+    detail.application.createdAt = '2026-12-11T09:15:00Z';
+    detail.milestones = { payment: '2026-12-12T15:03:00Z', report: '2026-12-17T01:10:00Z' };
+    detail.progress = { current: '파이널 콜 확정', owner: '운영팀', action: '파이널 콜 진행', steps: { survey: { code:'approved', label:'승인 완료' } } };
+    detail.historyAvailable = true;
+    detail.profile = { status: 'ready', review: 'approved', scoreSource: 'verified',
+        scores: { examYear: 2026, examType: 'csat', records: [
+            { area: 'korean', selection: '언어와매체', standardScore: 129, percentile: 94, grade: 2 },
+            { area: 'math', selection: '확률과통계', standardScore: 133, percentile: 97, grade: 1 },
+            { area: 'english', grade: 2 }, { area: 'inquiry', subject: '사회문화', standardScore: 64, percentile: 92, grade: 2 },
+            { area: 'inquiry', subject: '생활과윤리', standardScore: 67, percentile: 98, grade: 1 }, { area: 'korean_history', grade: 1 }
+        ] }, rankedChoices: [{ university: '가상대학교', track: '인문계열' }, {}, { university: '예시대학교', track: '사회과학' }] };
+    await page.setViewportSize({ width: 1440, height: 940 });
+    await enterConsulting(page);
+    const target = page.locator('#consultingDirectoryBody tr').filter({hasText:'둘*생'});
+    await target.getByRole('button', { name:'학생 상세', exact:true }).click();
+    await expect(page.locator('#consultingStudentStatus')).toHaveAttribute('data-state','success');
+    const dock = page.locator('#consultingStudentDock'), profile = page.locator('#consultingStudentProfile');
+    await expect(page.locator('#consultingWorkspaceFinal')).toBeVisible();
+    await expect(page.locator('[data-journey="final"]')).toHaveAttribute('aria-current', 'step');
+    await expect(page.locator('[data-journey="overview"] small')).toContainText('12. 13.');
+    await expect(dock).toContainText('운영팀 · 파이널 콜 진행');
+    await expect(profile).toBeVisible();
+    await expect(profile).toContainText('2027학년도 수능 · 승인본 · 성적표 검수');
+    await expect(profile.locator('.consulting-score-strip > div')).toHaveCount(6);
+    await expect(profile).toContainText('129 / 94 / 2');
+    await expect(profile.locator('li').nth(1)).toContainText('미기재');
+    await expect(profile.locator('li').nth(2)).toContainText('예시대학교');
+    await expectConsultingLayout(page);
+    await page.screenshot({ path: testInfo.outputPath('detail-wide.png'), scale:'css' });
+    await page.locator('#consultingStepPrev').click();
+    await expect(page.locator('#consultingWorkspaceReport')).toBeVisible();
+    await page.locator('#consultingStepCurrent').click();
+    await expect(page.locator('#consultingWorkspaceFinal')).toBeVisible();
+    await page.locator('[data-student-tab="overview"]').click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    detail.profile.rankedChoices[2].university = '예시대학교';
+    await page.getByRole('button', { name:'학생 정보 새로고침' }).click();
+    await expect(page.locator('#consultingApplicationDetail')).toBeVisible();
+    await expect(profile).toBeHidden();
+    await page.locator('#consultingProfileToggle').click();
+    await expect(profile).toBeVisible();
+    await expectConsultingLayout(page);
+    await page.screenshot({ path: testInfo.outputPath('detail-phone-expanded.png'), scale:'css' });
+    await page.locator('#consultingProfileToggle').click();
+    await page.locator('#consultingWorkspaceOverview').getByText('관리 식별정보', { exact:true }).scrollIntoViewIfNeeded();
+    await expect.poll(() => dock.evaluate(el => Math.abs(el.getBoundingClientRect().top))).toBeLessThan(3);
+    await expect(dock).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('detail-phone.png'), scale:'css' });
+    await page.setViewportSize({ width: 740, height: 340 });
+    await expectConsultingLayout(page);
+    await page.setViewportSize({ width: 320, height: 660 });
+    detail.profile.rankedChoices[2].university = '가상'.repeat(32);
+    await page.getByRole('button', { name:'학생 정보 새로고침' }).click();
+    await expect(profile).toContainText('가상'.repeat(32));
+    await page.locator('#consultingProfileToggle').click();
+    await expectConsultingLayout(page);
+    await page.locator('#consultingProfileToggle').click();
+    await page.getByRole('button', { name: '← 학생 목록' }).click();
+    await page.locator('#consultingDirectoryBody tr').filter({hasText:'합*생'}).getByRole('button', { name:'학생 상세', exact:true }).click();
+    await expect(page.locator('#consultingStudentStatus')).toHaveAttribute('data-state','success');
+    await expect(profile).toBeEmpty();
+    await expect(page.locator('#consultingProfileToggle')).toBeHidden();
+});
+
+test('보류와 권한 제한에서는 개요가 먼저 열리고 추정 성적과 미기재 지망은 구분된다', async ({ page }) => {
+    const state = await prepare(page);
+    const detail = state.students[1];
+    detail.case.serviceHold = true;
+    detail.profile = { status:'ready', review:'resubmitted', scoreSource:'student', scores:{ examType:'csat', examYear:2026, records:[
+        { area:'korean', rawScore:0 }, { area:'math', rawScore:90, converted:true, conversionYear:2026, standardScore:130, grade:2 }
+    ] }, rankedChoices:[] };
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await enterConsulting(page); await openStudent(page,1);
+    const profile = page.locator('#consultingStudentProfile');
+    await expect(page.locator('#consultingApplicationDetail')).toBeVisible();
+    for (const label of ['최신 재제출본 · 학생 입력', '원점수 0', '2026 환산 추정']) await expect(profile).toContainText(label);
+    await expect(profile.locator('li').filter({ hasText:'미기재' })).toHaveCount(3);
+    await page.getByRole('button', { name:'← 학생 목록' }).click();
+    detail.case.serviceHold = false; detail.permissions = {};
+    await openStudent(page,1);
+    await expect(page.locator('#consultingApplicationDetail')).toBeVisible();
+    await expect(page.locator('#consultingProfileToggle')).toBeHidden();
+    await expect(profile).toBeEmpty();
+    await expect(page.locator('[data-student-tab="report"]')).toBeDisabled();
+});
+
+test('인증 대기와 서비스 완료는 해당 단계가 자동으로 열린다', async ({page}) => {
+    const state = await prepare(page);
+    state.students[0].application.applicationState = 'INVITED';
+    state.students[1].case.workflowState = 'SERVICE_COMPLETED';
+    state.students[1].milestones = { completed:'2026-12-18T15:30:00Z' };
+    await enterConsulting(page); await openStudent(page);
+    await expect(page.locator('[data-student-tab="activation"]')).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#consultingDetailTitle')).toContainText('인증·동의');
+    await page.getByRole('button', {name:'← 학생 목록'}).click();
+    await openStudent(page,1);
+    await expect(page.locator('#consultingWorkspaceCompleted')).toBeVisible();
+    await expect(page.locator('#consultingCompletionSummary')).toContainText('2026. 12. 19.');
 });
