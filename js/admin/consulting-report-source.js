@@ -86,6 +86,10 @@ function currentReportStep(source) {
     };
     const facts = source.reportFacts, content = typeof consultingReportContent === 'undefined' ? source.reportContent : consultingReportContent;
     const waiting = typeof reportFactsWaitingCodes === 'function' ? reportFactsWaitingCodes(facts) : [];
+    if (waiting.includes('REPORT_ADMISSION_STATUS_UNAVAILABLE')) return {
+        title: '입시자료 연결을 다시 확인해주세요', text: '저장된 상담 정리와 계산 결과는 유지됩니다. 다시 확인해도 같으면 운영팀에 연결 상태 점검을 요청해주세요.',
+        action: 'recheck', label: '입시자료 다시 확인'
+    };
     if (waiting.length) return { title: '입시자료 확인 후 계산할 수 있어요', text: reportFactsDataMessages[waiting[0]] };
     if (facts?.status === 'running' || typeof consultingReportFactsBusy !== 'undefined' && consultingReportFactsBusy) {
         return { title: '지원 플랜 계산 중', text: '검수 성적과 지원 조건으로 가·나·다군 조합을 계산하고 있습니다.' };
@@ -98,6 +102,10 @@ function currentReportStep(source) {
         return { title: '새 대학별 한도로 다시 계산해주세요', text: '같은 대학에 지원이 몰리지 않도록 가·나·다군 조합을 다시 확인합니다.', action: 'calculate', label: '이 자료로 지원 플랜 다시 계산' };
     }
     if (source.sourceStatus.status === 'current' && facts?.status === 'current') {
+        if (content?.shared && content.status === 'stale' && content.canGenerateReview) return {
+            title: '최신 계산 결과로 보고서를 다시 만들어주세요', text: '지원 플랜을 확인한 뒤 검수용 PDF를 새로 생성할 수 있습니다.',
+            action: 'review', label: '검수용 PDF 준비'
+        };
         if (content?.shared) return { title: '검수용 보고서 상태', text: 'PDF를 열어 페이지별로 확인하고 수정 요청과 역할별 승인을 남깁니다.', action: 'review', label: 'PDF 검수 보기' };
         if (consultingReportStage === 'preview' && content?.status === 'completed') {
             return { title: '보고서 초안이 준비됐어요', text: '아래에서 초안을 확인한 뒤 관리자 검수로 이동하세요.', action: 'review', label: '관리자 검수 보기' };
@@ -112,7 +120,7 @@ function currentReportStep(source) {
     if (facts?.canCalculate || source.readiness.canFreeze && source.sourceStatus.status !== 'current') {
         const changed = source.sourceStatus.status === 'stale';
         return { title: '지원 플랜을 계산해주세요', text: changed
-            ? '성적이나 상담 자료가 바뀌었습니다. 최신 자료를 작성 기준으로 저장하고 다시 계산합니다.'
+            ? '작성 기준이 바뀌었습니다. 최신 자료를 작성 기준으로 저장하고 다시 계산합니다.'
             : '저장한 상담 정리와 검수 성적으로 가·나·다군 플랜 A와 B를 계산합니다.', action: 'calculate', label: '이 자료로 지원 플랜 계산' };
     }
     return { title: '계산 준비 상태를 확인해주세요', text: '작성 자료 상태에서 검수 항목과 저장된 기준을 확인할 수 있습니다.' };
@@ -150,15 +158,16 @@ function renderConsultingReportStages(source, content) {
     const pdf = consultingReportPdf?.view || content?.pdf;
     const strategyReady = reportReadiness(source, 'summary') && reportReadiness(source, 'consultation');
     const scoresReady = reportReadiness(source, 'score');
-    const currentFacts = facts?.status === 'current';
+    const unavailable = reportAdmissionUnavailable(facts);
+    const currentFacts = facts?.status === 'current' && !unavailable;
     const reportReady = content?.status === 'completed';
     if (!consultingReportStage) consultingReportStage = !strategyReady ? 'strategy' : !scoresReady ? 'scores'
-        : content?.shared ? 'review' : reportReady ? 'preview' : 'portfolio';
+        : unavailable || facts?.status === 'stale' ? 'portfolio' : content?.shared ? 'review' : reportReady ? 'preview' : 'portfolio';
     const stages = {
         strategy: strategyReady ? '확인 완료' : '확인 필요',
         scores: scoresReady ? '검수 완료' : '검수 필요',
-        portfolio: facts?.status === 'running' || consultingReportFactsBusy ? '계산 중' : currentFacts ? '조합 확인' : '계산 대기',
-        preview: reportReady ? '생성 완료' : ['pending', 'processing'].includes(content?.status) ? '생성 중' : content?.status === 'stale' ? '다시 생성' : '생성 대기',
+        portfolio: unavailable ? '자료 확인 필요' : facts?.status === 'running' || consultingReportFactsBusy ? '계산 중' : currentFacts ? '조합 확인' : '계산 대기',
+        preview: unavailable ? '자료 확인 대기' : reportReady ? '생성 완료' : ['pending', 'processing'].includes(content?.status) ? '생성 중' : content?.status === 'stale' ? '다시 생성' : '생성 대기',
         review: pdf?.approval?.status === 'published' ? '전송 완료' : pdf?.approval?.count === 3 ? '검수 완료' : reportReady ? '검수 진행' : '검수 대기'
     };
     const nav = consultingReportNode('consultingReportSteps');
@@ -309,6 +318,7 @@ async function followConsultingReportNextStep() {
     if (!source || consultingReportNode('consultingReportNextAction').disabled) return;
     const { action } = currentReportStep(source);
     if (action === 'edit') return openConsultingReportSummaryEditor();
+    if (action === 'recheck') return reloadConsultingReportSource();
     if (action === 'current') {
         if (await loadConsultingReportSource(source.caseId) && !consultingReportNode('consultingWorkspaceReport').hidden) {
             consultingReportNode('consultingReportSummaryEditor').open = false;
@@ -340,7 +350,7 @@ function updateConsultingReportSourceButtons() {
     consultingReportNode('consultingReportSummaryFields').disabled = !editable;
     consultingReportNode('consultingReportSaveSummary').disabled = !editable;
     consultingReportNode('consultingReportSummaryVersion').disabled = consultingReportSourceBusy || calculating;
-    consultingReportNode('consultingReportFreezeSource').disabled = !editable || consultingReportSourceDirty || !consultingReportSource?.readiness?.canFreeze || !consultingReportSource?.currentSummaryRevision;
+    consultingReportNode('consultingReportFreezeSource').disabled = !editable || consultingReportSourceDirty || !consultingReportSource?.readiness?.canFreeze || !consultingReportSource?.currentSummaryRevision || reportAdmissionUnavailable(consultingReportSource?.reportFacts);
     consultingReportNode('consultingReportDirty').textContent = consultingReportSourceDirty ? '저장하지 않은 변경사항이 있습니다.' : '';
     const draftStart = consultingReportNode('consultingReportDraftStart');
     draftStart.disabled = !editable || !consultingReportSource?.canDraftConsultation || consultingReportDraftBusy;
@@ -637,6 +647,7 @@ function setConsultingReportNoRequiredConditions() {
 }
 
 function renderConsultingReportSource(data, revision) {
+    if (reportAdmissionUnavailable(data.reportFacts) && ['preview', 'review'].includes(consultingReportStage)) consultingReportStage = 'portfolio';
     consultingReportSource = data; consultingReportSourceDirty = false; consultingReportDraftJobId = null;
     const form = consultingReportNode('consultingReportSummaryForm'), content = data.summary?.content || data.emptySummary;
     form.reset();

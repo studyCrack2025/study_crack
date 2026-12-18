@@ -168,6 +168,10 @@ async function prepare(page, options = {}) {
                 plan.paragraphs = plan.candidates.map(fact => ({ text:'해당 전형의 기준선과 상담 조건을 연결한 카드입니다.', role:'rationale', sourceRefs:['S001'], factRefs:[fact.reference] }));
             }
         }
+        window.__reportSource.admissionOffline = options.admissionOffline;
+        if (options.admissionOffline) {
+            for (const key of ['score','consultation','summary']) ws.readiness.items.push({ key, label:key, ready:true, blocking:true, detail:'확인 완료' });
+        }
         window.apiFetch = async (_url, request) => {
             const input = JSON.parse(request.body), state = window.__reportSource; state.calls.push(input);
             let data = {};
@@ -200,6 +204,7 @@ async function prepare(page, options = {}) {
             } else if (input.type === 'admin_preview_report_pdf') {
                 data = { caseId, artifactId: input.data.artifactId, pdfSha256: state.pdfFile.pdfSha256, current: state.pdf.status === 'ready', expiresIn: 60, url: state.badPdfUrl || `https://synthetic.s3.ap-northeast-2.amazonaws.com/generated_reports/synthetic-student/DEV-${input.data.artifactId}.pdf?signed=1` };
             } else if (input.type === 'admin_preview_report_pdf_page' && options.sharedReview) {
+                if (state.admissionOffline) throw Object.assign(new Error('서버 내부 오류가 발생했습니다.'), { status: 500, code: 'INTERNAL_SERVER_ERROR' });
                 data = { caseId, artifactId: state.pdfFile.artifactId, pdfSha256: state.pdfFile.pdfSha256, page: input.data.page, pdf: btoa('%PDF-1.4\n% synthetic transport only\n%%EOF') };
             } else if (input.type === 'admin_change_report_review_lock' && options.sharedReview) {
                 const owned = input.data.action === 'start' && !state.reviewLockedElsewhere;
@@ -221,6 +226,13 @@ async function prepare(page, options = {}) {
                 if (state.deferGet) await new Promise(resolve => { state.resolveGet = () => { state.deferGet = false; resolve(); }; });
                 if (state.failGet) throw Object.assign(new Error('자료를 다시 불러오지 못했습니다.'), { status: 503 });
                 data = structuredClone(state.ws);
+                if (state.admissionOffline) {
+                    data.sourceStatus.status = 'unverified';
+                    Object.assign(data.reportFacts, { status:'stale', canCalculate:false, calculationBlockers:['REPORT_ADMISSION_STATUS_UNAVAILABLE'] });
+                    Object.assign(data.reportContent, { status:'stale', record:null, canGenerate:false, canGenerateReview:false });
+                    const pdf = data.reportContent.pdf;
+                    Object.assign(pdf, { status:'stale', lastArtifact:{ ...pdf.current, current:false }, current:null });
+                }
                 if (input.data.summaryRevision) { data.summary = structuredClone(state.versions.find(v => v.revision === input.data.summaryRevision)); data.canEdit = false; }
             } else if (input.type === 'admin_queue_report_consultation_draft') {
                 state.draftRequested = true;
@@ -260,7 +272,7 @@ async function prepare(page, options = {}) {
                 if (state.deferRevisionList) await new Promise(resolve => { state.resolveRevisionList = resolve; });
                 if (state.failRevisionList) throw Object.assign(new Error('수정 요청을 조회하지 못했습니다.'), { status: 503 });
                 const items = options.sharedReview ? state.revisions : input.data.cursor ? state.revisions.slice(1) : state.revisions.slice(0, 1);
-                data = { caseId, caseRevision: state.ws.caseRevision, currentContentRevision: state.ws.reportContent.record.revision, openCount: state.openCount, items: structuredClone(items), nextCursor: !input.data.cursor && state.revisions.length > 1 ? state.revisions[0].requestKey : null, hasPending: items.some(r => ['pending', 'processing'].includes(r.status)) };
+                data = { caseId, caseRevision: state.ws.caseRevision, currentContentRevision: state.ws.reportContent.record?.revision ?? state.lastContentRevision ?? 0, openCount: state.openCount, items: structuredClone(items), nextCursor: !input.data.cursor && state.revisions.length > 1 ? state.revisions[0].requestKey : null, hasPending: items.some(r => ['pending', 'processing'].includes(r.status)) };
             } else if (input.type === 'admin_request_report_revision') {
                 if (state.deferRevisionSubmit) await new Promise(resolve => { state.resolveRevisionSubmit = resolve; });
                 let row = state.revisions.find(r => r.idempotencyKey === input.data.idempotencyKey), unchanged = Boolean(row);
@@ -351,6 +363,7 @@ async function prepare(page, options = {}) {
     await expect(reportTab).toHaveAttribute('aria-current', 'page');
     if (!options.deferGet) {
         await expect(page.locator('#consultingReportSourceBody')).toBeVisible();
+        if (options.admissionOffline) return;
         if (options.withApprovals || options.withPdf) await openReportStage(page, 'review');
         else if (options.withContent && !options.planReview && !options.portfolio) await openReportStage(page, 'preview');
         else if (options.facts && !options.draft) await openReportStage(page, 'portfolio');
@@ -781,6 +794,55 @@ test('승인자 이외의 계정은 세 명의 상태를 조회하며 승인·�
 });
 
 const pdfOptions = { facts: true, withFactsResult: true, withContent: true, contentStatus: 'completed', withApprovals: true, approvedRoles: ['CEO', 'CTO', 'CMO'], withPdf: true };
+
+test('입시자료 연결이 복구되면 저장된 플랜과 검수판을 새로 생성하지 않고 다시 연다', async ({ page }) => {
+    await prepare(page, { ...pdfOptions, withRevisions:true, sharedReview:true, pdfStatus:'ready', admissionOffline:true });
+    const next = page.locator('#consultingReportNextAction');
+    await expect(page.locator('#consultingReportSteps [data-stage="portfolio"]')).toHaveAttribute('aria-current', 'step');
+    await expect(page.locator('#consultingReportSteps [data-stage="preview"]')).toBeHidden();
+    await expect(page.locator('#consultingReportPortfolioSummary')).toContainText('이전 계산 결과');
+    await expect(page.locator('#consultingReportFreezeSource')).toBeDisabled();
+    await expect(page.locator('#consultingReportGenerateContent')).toBeDisabled();
+    await expect(page.locator('#consultingReportReviewStart')).toBeDisabled();
+    await expect(next).toHaveText('입시자료 다시 확인');
+    const reads = () => page.evaluate(() => window.__reportSource.calls.map(c => c.type).filter(t => t.includes('report')));
+    expect(await reads()).not.toContain('admin_preview_report_pdf_page');
+    await openReportStage(page, 'review');
+    await expect(page.locator('#consultingReportPageStatus')).toContainText('이전 PDF 페이지를 열지 못했습니다');
+    await expect(page.locator('#consultingReportPageItems')).toContainText('열람 전용');
+    await expect(page.locator('#consultingReportContentStatus')).toContainText('입시자료를 다시 확인');
+    const before = await reads();
+    await page.evaluate(() => { window.__reportSource.admissionOffline = false; });
+    await next.click();
+    await expect(page.locator('#consultingReportNextTitle')).toHaveText('검수용 보고서 상태');
+    await expect(page.locator('#consultingReportPortfolioSummary')).not.toContainText('이전 계산 결과');
+    await next.click();
+    await expect(page.locator('#consultingReportPageStatus')).toContainText('현재 검수판');
+    const recovery = (await reads()).slice(before.length);
+    expect(recovery.filter(t => t !== 'admin_get_report_revision_workspace')).toEqual(['admin_get_report_source_workspace','admin_preview_report_pdf_page']);
+});
+
+test('입시자료를 재확인해 작성 기준이 달라진 경우에는 재계산을 기다린다', async ({ page }) => {
+    await prepare(page, { ...pdfOptions, withRevisions:true, sharedReview:true, pdfStatus:'ready', admissionOffline:true });
+    const next = page.locator('#consultingReportNextAction');
+    await expect(next).toHaveText('입시자료 다시 확인');
+    await page.evaluate(() => {
+        const state = window.__reportSource, ws = state.ws;
+        state.admissionOffline = false;
+        state.lastContentRevision = ws.reportContent.record.revision;
+        ws.sourceStatus = { status:'stale', reasons:['입시자료·예측 모델'] };
+        Object.assign(ws.reportFacts, { status:'stale', canCalculate:false, calculationBlockers:[] });
+        Object.assign(ws.reportContent, { status:'stale', canGenerateReview:false, record:null });
+        Object.assign(ws.reportContent.pdf, { status:'stale', current:null });
+        state.calls = [];
+    });
+    await next.click();
+    await expect(next).toHaveText('이 자료로 지원 플랜 계산');
+    await expect(page.locator('#consultingReportGenerateContent')).toBeDisabled();
+    await expect(page.locator('#consultingReportPortfolioSummary')).toContainText('이전 계산 결과');
+    const writes = await page.evaluate(() => window.__reportSource.calls.filter(c => !c.type.startsWith('admin_get_')));
+    expect(writes).toEqual([]);
+});
 test('승인 PDF의 대기부터 완료까지 조회하며 추가 제작이나 학생 발송을 하지 않는다', async ({ page }) => {
     await page.clock.install(); await prepare(page, pdfOptions);
     await expect(page.locator('#consultingReportPdfStatus')).toContainText('대기 중');

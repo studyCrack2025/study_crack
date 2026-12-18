@@ -51,8 +51,9 @@ function renderConsultingReportReviewControls(workspace) {
     const own = Boolean(consultingReportReviewSession());
     const start = reportContentNode('consultingReportReviewStart');
     start.textContent = own ? '검수 종료' : '검수 시작';
-    start.disabled = consultingReportReview.renewing;
-    reportContentNode('consultingReportReviewHolder').textContent = own ? '내가 검수 중' : online ? `${lock.owner}님이 검수 중 · 읽기 전용` : '검수를 시작하면 수정하고 승인할 수 있습니다.';
+    const waiting = reportAdmissionUnavailable(consultingReportSource?.reportFacts);
+    start.disabled = consultingReportReview.renewing || waiting && !own;
+    reportContentNode('consultingReportReviewHolder').textContent = waiting ? '입시자료를 다시 확인한 뒤 검수할 수 있습니다.' : own ? '내가 검수 중' : online ? `${lock.owner}님이 검수 중 · 읽기 전용` : '검수를 시작하면 수정하고 승인할 수 있습니다.';
     const options = workspace?.planC || [], choices = reportContentNode('consultingReportReviewPlanCChoices');
     reportContentNode('consultingReportReviewPlanC').hidden = !enabled || !options.length;
     const key = JSON.stringify([caseId,workspace?.factsDigest,workspace?.job?.jobId,options.map(x => x.id)]);
@@ -68,6 +69,7 @@ function renderConsultingReportReviewControls(workspace) {
 async function changeConsultingReportReviewLock(action = consultingReportReviewSession() ? 'end' : 'start', quiet = false) {
     const state = consultingReportReview, caseId = consultingReportSource?.caseId;
     if (!caseId || state.caseId !== caseId || state.renewing) return false;
+    if (action === 'start' && reportAdmissionUnavailable(consultingReportSource.reportFacts)) return false;
     state.session ||= crypto.randomUUID();
     state.renewing = true; state.lastTouch = Date.now();
     try {
@@ -100,7 +102,8 @@ function updateConsultingReportContentButtons() {
     if (!reportContentNode('consultingReportGenerateContent')) return;
     const blocked = (typeof consultingReportPdfBusy !== 'undefined' && consultingReportPdfBusy) || (typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || (typeof consultingReportRevisionBusy !== 'undefined' && consultingReportRevisionBusy) || consultingReportContentBusy || consultingReportSourceBusy || consultingReportSourceDirty || consultingReportFactsBusy;
     const review = consultingReportContent?.reviewWorkflow === true;
-    reportContentNode('consultingReportGenerateContent').disabled = blocked || (review ? consultingReportContent.canGenerateReview !== true || consultingReportReview.renewing : consultingReportContent?.canGenerate !== true);
+    reportContentNode('consultingReportGenerateContent').disabled = blocked || reportAdmissionUnavailable(consultingReportSource?.reportFacts)
+        || (review ? consultingReportContent.canGenerateReview !== true || consultingReportReview.renewing : consultingReportContent?.canGenerate !== true);
     reportContentNode('consultingReportRefreshContent').disabled = (typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || consultingReportContentBusy || (typeof consultingReportRevisionBusy !== 'undefined' && consultingReportRevisionBusy) || !consultingReportSource?.caseId;
     const currentPlan = consultingReportSource?.reportFacts?.status === 'current' && typeof consultingReportSource.reportFacts.canRegenerate === 'boolean';
     reportContentNode('consultingReportGenerateContent').textContent = review ? '검수용 PDF 생성' : currentPlan ? '이 플랜으로 보고서 생성'
@@ -128,7 +131,9 @@ function renderConsultingReportContent(workspace) {
     if (!workspace) { reportContentMessage('최신 본문 생성 기능이 적용됐는지 확인해주세요.'); updateConsultingReportContentButtons(); return; }
     const failure = reportContentErrors[workspace.job?.lastErrorCode] || '생성을 완료하지 못했습니다. 작성 자료와 AI 연결을 확인해주세요.';
     const labels = { not_generated: workspace.canGenerate ? '준비된 자료로 본문을 생성할 수 있습니다.' : '작성 기준 고정과 점수·지원 플랜 계산을 먼저 마쳐주세요.', pending: workspace.job?.lastErrorCode ? failure + ' 잠시 후 다시 확인합니다.' : '생성 대기 중입니다. 잠시 후 자동으로 상태를 확인합니다.', processing: '조사서·상담 내용과 플랜을 반영해 본문을 작성하고 있습니다.', failed: failure, stale: '현재 자료와 다른 기준의 작업입니다. 최신 작성 기준과 계산 결과를 확인해주세요.', completed: `본문 ${workspace.record?.revision || ''} · 내부 검수 필요` };
-    reportContentMessage(labels[workspace.status] || '본문 상태를 확인해주세요.', ['failed', 'stale'].includes(workspace.status) ? 'error' : workspace.status === 'completed' ? 'success' : '');
+    const unverified = workspace.status === 'stale' && reportAdmissionUnavailable(consultingReportSource?.reportFacts);
+    if (unverified) reportContentMessage('입시자료를 다시 확인한 뒤 본문을 생성할 수 있습니다.');
+    else reportContentMessage(labels[workspace.status] || '본문 상태를 확인해주세요.', ['failed', 'stale'].includes(workspace.status) ? 'error' : workspace.status === 'completed' ? 'success' : '');
     if (typeof bindConsultingReportRevisions === 'function') bindConsultingReportRevisions(workspace);
     if (typeof bindConsultingReportApprovals === 'function') bindConsultingReportApprovals(workspace);
     if (workspace.shared) reportContentNode('consultingReportApprovalPanel').hidden = true;
@@ -154,6 +159,7 @@ function renderConsultingReportContent(workspace) {
     if (consultingReportContentPolls >= 30 && ['pending', 'processing'].includes(workspace.status)) reportContentMessage('아직 처리 중입니다. 잠시 후 생성 상태 확인을 눌러주세요.');
 }
 function scheduleConsultingReportContentPoll() {
+    if (reportAdmissionUnavailable(consultingReportSource?.reportFacts)) return;
     const workspace = consultingReportContent;
     const running = ['pending', 'processing'].includes(workspace?.status)
         || workspace?.shared && ['pending', 'processing'].includes(workspace.pdf?.status);
@@ -176,6 +182,10 @@ document.addEventListener('visibilitychange', () => {
         && reportContentNode('consultingWorkspaceReport')?.getClientRects().length) void refreshConsultingReportContent();
 });
 async function refreshConsultingReportContent(automatic = false) {
+    if (reportAdmissionUnavailable(consultingReportSource?.reportFacts)) {
+        if (!automatic) return reloadConsultingReportSource();
+        return;
+    }
     const source = consultingReportSource; if (!source?.caseId || (typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || consultingReportContentBusy || (typeof consultingReportRevisionBusy !== 'undefined' && consultingReportRevisionBusy)) return;
     const currentPdfView = consultingReportContent?.shared ? consultingReportPdf.view : null;
     if (currentPdfView && consultingReportPdfBusy) return;
@@ -202,6 +212,7 @@ async function refreshConsultingReportContent(automatic = false) {
 }
 async function queueConsultingReportContent() {
     const current = consultingReportContent, source = consultingReportSource;
+    if (reportAdmissionUnavailable(source?.reportFacts)) return;
     const review = current?.reviewWorkflow === true;
     if ((typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || consultingReportPortfolioBusy || consultingReportContentBusy || consultingReportSourceBusy || consultingReportSourceDirty || consultingReportFactsBusy || !(review ? current.canGenerateReview : current?.canGenerate) || !source) return;
     const generation = consultingReportContentGeneration; consultingReportContentBusy = true; updateConsultingReportSourceButtons(); reportContentNode('consultingReportContentPanel').setAttribute('aria-busy', 'true');

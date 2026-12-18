@@ -1632,6 +1632,10 @@ test('상단 성적·지망은 실제 제출 순위를 유지하고 모바일에
     await page.locator('#consultingStepCurrent').click();
     await expect(page.locator('#consultingWorkspaceFinal')).toBeVisible();
     await page.locator('[data-student-tab="overview"]').click();
+    const scrolling = page.locator('.main-content');
+    await scrolling.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect.poll(() => dock.evaluate(el => Math.abs(el.getBoundingClientRect().top))).toBeLessThan(2);
+    await scrolling.evaluate(el => { el.scrollTop = 0; });
     await page.setViewportSize({ width: 390, height: 844 });
     detail.profile.rankedChoices[2].university = '예시대학교';
     await page.getByRole('button', { name:'학생 정보 새로고침' }).click();

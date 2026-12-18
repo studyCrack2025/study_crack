@@ -12,7 +12,7 @@ async function prepare(page, options = {}) {
         localStorage.setItem('userId','synthetic-admin'); localStorage.setItem('userRole','admin');
         window.CONFIG={api:{consulting:'/synthetic-api',noti:'/synthetic-api',qna:'/synthetic-api',file:'/synthetic-api'}};
         window.ADMIN_API_URL='/synthetic-api'; window.Store={get:()=>null};
-        window.apiFetch=async(_url, options)=>{const response=await fetch('/synthetic-api',options);if(!response.ok)throw Object.assign(new Error('Synthetic failure'),{status:response.status});return response;};
+        window.apiFetch=async(_url, options)=>{const response=await fetch('/synthetic-api',options);if(!response.ok)throw Object.assign(new Error('Synthetic failure'),{status:response.status,code:(await response.json().catch(()=>({}))).code});return response;};
         window.__ancillary=[];
         for(const name of ['loadAdminStats','populateTutorFilter','searchStudents','fetchUnreadNotiCount','fetchQnaBadgeCount','loadMatchingData','clearStudentJoinDateRange','loadTutorStats','loadAllQna'])window[name]=()=>window.__ancillary.push(name);
     </script>`;
@@ -30,6 +30,9 @@ async function prepare(page, options = {}) {
     await page.route('**/synthetic-api', async route => {
         const request = route.request().postDataJSON(); state.calls.push(request);
         const { type, data: input } = request; let data;
+        if (type === 'admin_list_calculator_applications' && input.pageSize && state.batchError) {
+            return route.fulfill({status:state.batchError.status,json:{success:false,code:state.batchError.code}});
+        }
         if (type === 'admin_get_notifications') return route.fulfill({ json: { notifications: [], sentNotices: [] } });
         if (['admin_list_v2_material_review', 'admin_list_written_unread'].includes(type)) data = { items: [], hasMore: false, nextCursor: null };
         else if (type === 'admin_list_calculator_applications' && state.pages) data = {
@@ -397,16 +400,46 @@ test('계산기 이력의 신청 연결을 검증하고 조회 실패 후 승인
     await expect(page.locator('#calculatorAdminPaidAmount')).toBeEditable();
 });
 
-function gridPages() {
-    const items = Array.from({length:22}, (_,i) => ({
+function gridPages(count = 22, size = 20) {
+    const items = Array.from({length:count}, (_,i) => ({
         applicationId:'APP_'+String(i).padStart(8,'0')+'-1111-4111-8111-111111111111', sourceResponseId:'SYNTHETIC_'+i,
         productType:'calculator', studentName:'가상 이용자 '+(i+1), phoneMask:'010-****-0000', phase:'completed',
         stateLabel:'이용권 활성', nextAction:'저장 자료 확인', submittedAt:'2026-11-01T00:00:00Z',
         approvedAt: i===21 ? '2026-11-22T15:00:00Z' : i===20 ? '2026-11-22T14:59:59Z' : null,
         progress:{steps:{access:{code:'active', label:'이용권 활성'},saved:{code:'saved',label:'저장 완료'}}}
     }));
-    return { first:{items:items.slice(0,20),nextCursor:'cursor2'},cursor2:{items:items.slice(20),nextCursor:null} };
+    const batch = size === 80 ? {pageSize:size} : {};
+    return { first:{...batch,items:items.slice(0,size),nextCursor:'cursor2'},cursor2:{...batch,items:items.slice(size),nextCursor:null} };
 }
+test('계산기 80건 묶음은 끝까지 읽고 20명씩 표시하며 마지막 신청도 바로 검색한다', async ({page}) => {
+    const state = await prepare(page,{pages:gridPages(82,80)});
+    const names = page.locator('#calculatorAdminListBody .directory-person strong');
+    await expect(names).toHaveCount(20);
+    await expect(page.locator('#calculatorAdminListStatus')).toContainText('총 82명');
+    await page.locator('#calculatorAdminNext').click();
+    await expect(page.locator('#calculatorAdminPage')).toContainText('2페이지 · 20명');
+    await page.locator('#calculatorGridSearch').fill('이용자82');
+    await expect(names).toHaveText(['가상 이용자 82']);
+    const calls = state.calls.filter(c=>c.type==='admin_list_calculator_applications');
+    expect(calls.map(c=>[c.data.pageSize,c.data.cursor])).toEqual([[80,null],[80,'cursor2']]);
+});
+test('계산기 구버전이 묶음 요청을 거절하면 처음 한 번만 일반 조회로 전환한다', async ({page}) => {
+    const state = await prepare(page,{pages:gridPages(),batchError:{status:400,code:'INVALID_INPUT'}});
+    await expect(page.locator('#calculatorAdminListStatus')).toContainText('총 22명');
+    const calls = state.calls.filter(c=>c.type==='admin_list_calculator_applications');
+    expect(calls.map(c=>[c.data.pageSize,c.data.cursor])).toEqual([[80,null],[undefined,null],[undefined,'cursor2']]);
+});
+test('계산기 명단의 권한 오류는 일반 조회로 다시 요청하지 않는다', async ({page}) => {
+    const state = await prepare(page,{batchError:{status:403,code:'FORBIDDEN'}});
+    await expect(page.locator('#calculatorAdminListStatus')).toHaveAttribute('data-state','error');
+    await expect(page.locator('#calculatorAdminListBody tr')).toHaveCount(0);
+    expect(state.calls.filter(c=>c.type==='admin_list_calculator_applications')).toHaveLength(1);
+});
+test('계산기 명단의 묶음 크기 확인 없이 온 대량 응답은 표시하지 않는다', async ({page}) => {
+    await prepare(page,{pages:gridPages(22,21)});
+    await expect(page.locator('#calculatorAdminListStatus')).toHaveAttribute('data-state','error');
+    await expect(page.locator('#calculatorAdminListBody tr')).toHaveCount(0);
+});
 test('계산기 명단 그리드에서 전체 승인일 정렬·한국시간 범위·모바일 검색과 펼침', async ({page},testInfo) => {
     await page.setViewportSize({width:390,height:844});
     const state = await prepare(page,{pages:gridPages()});
