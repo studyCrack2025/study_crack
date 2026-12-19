@@ -1,4 +1,5 @@
 import React from 'react';
+import { ReportReferenceId } from '../components/ReportReferenceId.jsx';
 import { ConsultingBrand } from '../ConsultingBrand.jsx';
 import { useConsultingHome } from '../use-consulting-home.js';
 import { actionPathForState, formatConsultingDueAt, HOME_GUIDANCE } from '../progress-model.js';
@@ -21,6 +22,7 @@ export function ConsultingHomeScreen({ binding }) {
   const held = serviceHold === true;
   const completed = workflowState === 'SERVICE_COMPLETED';
   const writtenEnded = !held && workflowState === 'WRITTEN_SESSION_BOOKED' && resource.data.writtenSessionEnded;
+  const preparingReport = writtenEnded || ['WRITTEN_SESSION_COMPLETED', 'REPORT_GENERATING', 'REPORT_REVIEW', 'REPORT_SCHEDULED'].includes(workflowState);
   const writtenBooked = !held && workflowState === 'WRITTEN_SESSION_BOOKED' && !writtenEnded;
   const writtenStart = writtenBooked ? formatWrittenSessionStart(writtenSessionStartAt) : '';
   const actionPath = held ? '' : actionPathForState(workflowState);
@@ -58,6 +60,13 @@ export function ConsultingHomeScreen({ binding }) {
         <button className="consulting-v2-secondary" type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.finalCall)}>통화 완료 확인</button>
       </div> : null}
     </section>
+    {!held && (preparingReport || resource.data.writtenHistoryAvailable && ['FINAL_CALL_SCHEDULING', 'FINAL_CALL_BOOKED', 'SERVICE_COMPLETED'].includes(workflowState)) &&
+      <section className="consulting-reference-card" aria-label="진학사 아이디 관리">
+        <div><h2>진학사 아이디 <small>선택</small></h2>
+          <p>{preparingReport ? '보고서 준비에 참고할 수 있도록 진학사 아이디를 남길 수 있어요. 입력하지 않아도 보고서를 받을 수 있어요.' : '이전에 등록한 진학사 아이디를 확인하거나 삭제할 수 있어요.'}</p>
+        </div>
+        <ReportReferenceId binding={binding} />
+      </section>}
     {!held && !writtenEnded && (resource.data.writtenUnread || (resource.data.writtenHistoryAvailable && !writtenBooked)) ? <section className="consulting-v2-home-help" aria-label="서면상담 대화">
       <a href={CONSULTING_ROUTES.writtenSession} onClick={event => { event.preventDefault(); navigateConsulting(CONSULTING_ROUTES.writtenSession); }}><span><strong>{resource.data.writtenUnread ? '새 상담 메시지가 도착했어요' : '상담 대화 내역 보기'}</strong><small>서면상담에서 나눈 대화를 확인할 수 있어요.</small></span><span aria-hidden="true">→</span></a>
     </section> : null}

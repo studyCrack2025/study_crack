@@ -1408,7 +1408,7 @@ test('학생이 마이페이지에서 변경 제안을 수락하고 남은 시�
   await fits(page);
 });
 
-test('학생 홈은 종료된 서면상담의 다음 단계와 대화 내역을 보여준다', async ({ page }) => {
+test('학생 홈은 종료된 서면상담의 다음 단계와 대화 내역을 보여준다', async ({ page }, testInfo) => {
   const fixture = await prepare(page);
   fixture.home = { ...homeFor(states.find(([state]) => state === 'WRITTEN_SESSION_BOOKED')), writtenSessionEnded: true, writtenHistoryAvailable: true };
   await page.goto('/2027-jungsi-consulting/home');
@@ -1416,6 +1416,9 @@ test('학생 홈은 종료된 서면상담의 다음 단계와 대화 내역을 
   await expect(page.getByText('다음 단계가 준비되면 이 화면에서 확인할 수 있어요.', { exact: false })).toBeVisible();
   await expect(page.getByRole('link', { name: /상담 일정 확인·변경/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /상담 대화 내역 보기/ })).toBeVisible();
+  await expect(page.getByRole('button',{name:'진학사 아이디 등록·수정'})).toBeVisible();
+  await expect(page.getByRole('region',{name:'진학사 아이디 관리'})).toContainText('입력하지 않아도 보고서를 받을 수 있어요.');
+  await page.screenshot({path:testInfo.outputPath('reference-home.png'),fullPage:true});
   fixture.home = { ...homeFor(states.find(([state]) => state === 'WRITTEN_SESSION_COMPLETED')), writtenHistoryAvailable: true };
   await page.reload();
   await expect(page.getByRole('button', { name: /보고서 상태 보기/ })).toBeVisible();

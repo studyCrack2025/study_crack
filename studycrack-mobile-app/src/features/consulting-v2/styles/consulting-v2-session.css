@@ -52,7 +52,7 @@ html.jungsi-app-root[data-written-chat="open"] { --consulting-page-height:100%; 
 .consulting-written[data-composer-expanded="true"] { --consulting-composer-height:min(142px,max(48px,calc(var(--consulting-chat-height,100dvh) - 190px))); --consulting-composer-max:142px; }
 .consulting-chat-compose-actions { margin-top:6px; display:flex; align-items:center; gap:clamp(2px,calc(10vw - 30px),10px); white-space:nowrap; }
 .consulting-chat-compose-actions small { margin-left:auto; font-size:clamp(.64rem,3vw,.72rem); color:var(--sc-ink-muted); }
-.consulting-written-chat footer button,.consulting-written-tools button:not(:where(.consulting-written-calculator *)),.consulting-chat-finished button { min-height:42px; padding:8px 14px; border:1px solid transparent; border-radius:8px; background:var(--sc-brand-navy); color:var(--sc-on-brand); font:inherit; font-size:.85rem; font-weight:700; cursor:pointer; }
+.consulting-written-chat footer button,.consulting-written-tools button:not(:where(.consulting-written-calculator *)) { min-height:42px; padding:8px 14px; border:1px solid transparent; border-radius:8px; background:var(--sc-brand-navy); color:var(--sc-on-brand); font:inherit; font-size:.85rem; font-weight:700; cursor:pointer; }
 .consulting-chat-compose-actions .consulting-chat-attach { padding-inline:3px; background:transparent; color:var(--sc-brand-navy); }
 .consulting-written-chat footer :is(.consulting-chat-expand,.consulting-chat-suggest) { flex-shrink:0; min-width:44px; padding:8px clamp(3px,calc(5vw - 13px),8px); font-size:.78rem; background:var(--sc-surface-subtle); color:var(--sc-brand-navy); border-color:var(--sc-line-subtle); }
 .consulting-chat-compose-actions button:last-child { min-width:44px; padding-inline:clamp(6px,calc(10vw - 26px),14px); }
@@ -107,8 +107,8 @@ html.jungsi-app-root[data-written-chat="open"] { --consulting-page-height:100%; 
 .consulting-chat-photo-dialog::backdrop { background:var(--sc-overlay-bg); }
 .consulting-chat-photo-dialog > button { display:block; margin:0 0 10px auto; min-height:44px; padding:8px 20px; border:0; border-radius:8px; background:var(--sc-brand-navy); color:var(--sc-on-brand); font:inherit; }
 .consulting-chat-photo-dialog > img { max-width:100%; max-height:78dvh; margin:auto; object-fit:contain; }
-.consulting-chat-finished { padding:16px; color:var(--sc-brand-navy); background:var(--sc-surface-positive); font-size:.82rem; line-height:1.6; }
-.consulting-chat-finished p { margin:8px 0; }
+.consulting-chat-finished { max-height:48%; overflow:auto; flex-shrink:0; padding:12px 16px; color:var(--sc-brand-navy); background:var(--sc-surface-positive); font-size:.82rem; line-height:1.6; }
+.consulting-chat-finished > p { margin:8px 0; }
 .consulting-reply-toolbar { flex-shrink:0; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 16px; border-bottom:1px solid var(--sc-line-subtle); font-size:.78rem; }
 .consulting-reply-toolbar button { min-height:40px; padding:6px 10px; border:1px solid var(--sc-line-strong); border-radius:8px; background:var(--sc-surface-card); color:var(--sc-brand-navy); font:inherit; cursor:pointer; }
 .consulting-reply-pick { display:block; min-height:36px; margin:0 0 8px; padding:6px 10px; border:1px solid currentColor; border-radius:6px; background:transparent; color:inherit; font:inherit; font-size:.74rem; cursor:pointer; }

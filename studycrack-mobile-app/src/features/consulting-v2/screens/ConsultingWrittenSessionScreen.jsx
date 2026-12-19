@@ -1,4 +1,5 @@
 import React from 'react';
+import { ReportReferenceId } from '../components/ReportReferenceId.jsx';
 import { getBrowser } from '../../../shared/browser/mobile-runtime.js';
 import { completeCounselorWrittenSession, listCounselorWrittenSessions, saveCounselorSessionNote } from '../written-session-api.js';
 import { formatWrittenMessageTime } from '../message-model.js';
@@ -179,7 +180,14 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
         <p className="consulting-chat-privacy">JPEG·PNG 3장까지 · 사진의 수험번호 등 불필요한 개인정보는 가려주세요.</p>
       </footer> : null}
       {feedback ? <p className="consulting-written-feedback" role="status">{feedback}</p> : null}
-      {finished && !manager ? <div className="consulting-chat-finished"><strong>상담을 마쳤어요</strong><p>이 대화는 언제든 다시 볼 수 있어요. 확인한 내용을 바탕으로 보고서를 준비하겠습니다.</p><button type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.home)}>나의 컨설팅</button></div> : null}
+      {studentHistory && connection !== 'changed' && (finished || session.status === 'review' || serverTime >= Date.parse(session.endAt)) ? <div className="consulting-chat-finished">
+        <strong>상담을 마쳤어요</strong>
+        <p>나눈 내용을 바탕으로 보고서를 준비할게요. 진학사 아이디는 원하실 때만 남겨 주세요. 입력하지 않아도 보고서를 받을 수 있어요.</p>
+        <div className="consulting-reference-actions">
+          <ReportReferenceId binding={binding} caseId={session.caseId} />
+          <button className="consulting-v2-primary" type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.home)}>나의 컨설팅</button>
+        </div>
+      </div> : null}
     </section>
     {manager ? <aside ref={tools} className="consulting-written-tools">
       <WrittenReplySuggestions suggestion={suggestion} draft={draft} onSelectRange={selectReplyRange} onApply={applyReply} unavailable={replyUnavailable} onReconnect={chat.refresh} />
