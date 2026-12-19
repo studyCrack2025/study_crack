@@ -26,26 +26,13 @@ function consultingPaymentIsEditable(application) {
 }
 
 function consultingCampaignNeedsRecovery(data) {
-    return data?.campaignReady === false || !Number.isSafeInteger(data?.application?.expectedAmount) || data.application.expectedAmount <= 0;
+    return !data?.application || data.campaignReady === false;
 }
 
 function consultingWonInput(id) {
     const value = document.getElementById(id).value;
     const amount = Number(value);
     return /^[0-9]+$/.test(value) && Number.isSafeInteger(amount) && amount > 0 ? amount : null;
-}
-
-function updateConsultingPaymentDifference() {
-    const application = currentConsultingApplication?.application;
-    const actual = consultingWonInput('consultingPaidAmount');
-    const visible = Boolean(application && application.productType !== 'calculator' && !consultingCampaignNeedsRecovery(currentConsultingApplication)
-        && actual !== null && actual !== application.expectedAmount);
-    const summary = document.getElementById('consultingPaymentDifference');
-    const reason = document.getElementById('consultingPaymentDifferenceReason');
-    document.getElementById('consultingPaymentDifferenceField').hidden = !visible;
-    summary.hidden = !visible;
-    summary.textContent = visible ? `예정 ${formatConsultingMoney(application.expectedAmount)} · 실제 ${formatConsultingMoney(actual)} · 차액 ${formatConsultingMoney(actual - application.expectedAmount)}` : '';
-    if (!visible) reason.value = '';
 }
 
 function renderConsultingInputReview(data) {
@@ -113,7 +100,7 @@ function renderConsultingApplication(applicationId, data) {
     if (data.readOnly === true) {
         appendConsultingRecord(summary, '학생·신청 정보', createConsultingFacts([
             ['접수번호', application.applicationId], ['학생 이름', contact.studentName], ['전화번호', contact.phone],
-            ['접수 시각', formatConsultingDate(application.createdAt)], ['예정 금액', formatConsultingMoney(application.expectedAmount)]
+            ['접수 시각', formatConsultingDate(application.createdAt)]
         ]));
         document.getElementById('consultingApplicationDetail').hidden = false;
         return;
@@ -133,7 +120,7 @@ function renderConsultingApplication(applicationId, data) {
         ['신청 경로', application.intakeSource === 'website' ? '사이트 신청' : '구글폼'],
         ['입금자명', contact.payerName],
         ...(!calculator ? [['입금자와의 관계', [consultingOptionLabel(data.payerRelationship, { self: '본인', parent: '부모님', family: '학부모 및 가족', other: '기타' }), data.payerRelationshipDetail].filter(Boolean).join(' · ')]] : []),
-        ['예정 금액', formatConsultingMoney(payment ? payment.expectedAmount : application.expectedAmount)],
+        ...(application.productType === 'calculator' ? [['신청 금액', formatConsultingMoney(application.expectedAmount)]] : []),
         ...(payment ? [['실제 입금액', formatConsultingMoney(payment.paidAmount)]] : []),
         ...(payment?.confirmedQuotedAmount ? [['확인된 안내 금액', formatConsultingMoney(payment.confirmedQuotedAmount)]] : []),
         ...(payment?.differenceReason ? [['금액 차이 사유', consultingPaymentReasonLabels[payment.differenceReason]]] : []),
@@ -142,7 +129,7 @@ function renderConsultingApplication(applicationId, data) {
     ]));
     if (data.campaignReady === false) appendConsultingRecord(summary, '캠페인 설정 확인 필요', createConsultingFacts([
         ['조회 상태', '신청 내용은 정상적으로 조회했습니다.'],
-        ['입금 승인', '캠페인 기본 설정과 금액을 복구한 뒤 상세를 새로고침해주세요. 복구 전에는 승인할 수 없습니다.']
+        ['입금 승인', '캠페인 설정을 복구한 뒤 신청 상세를 새로고침해주세요.']
     ]));
     const history = [
         ['접수번호', application.applicationId],
@@ -203,7 +190,6 @@ function closeConsultingDetail() {
     }
     for (const id of ['consultingPayerConfirmed', 'consultingCorrectionConfirmed']) document.getElementById(id).checked = false;
     document.getElementById('consultingPaymentCorrection').open = false;
-    updateConsultingPaymentDifference();
     for (const id of ['consultingApplicationDetail', 'consultingPaymentActions', 'consultingPaymentCorrection', 'consultingInviteActions', 'consultingInputEditor']) {
         const element = document.getElementById(id);
         if (element) element.hidden = true;
@@ -331,17 +317,12 @@ async function approveConsultingPayment() {
     const paidAt = new Date(paidAtValue);
     const paidAmount = consultingWonInput('consultingPaidAmount');
     if (paidAmount === null || !payerNameConfirmed || !paidAtValue || Number.isNaN(paidAt.getTime())) return setConsultingStatus('실제 입금액·입금 시각을 입력하고 입금자명 대조를 확인해주세요.', 'error');
-    if (consultingCampaignNeedsRecovery(currentConsultingApplication)) return setConsultingStatus('예정 금액을 다시 확인해주세요.', 'error');
-    const differs = application.productType !== 'calculator' && paidAmount !== application.expectedAmount;
-    const amountDifferenceReason = document.getElementById('consultingPaymentDifferenceReason').value;
-    if (differs && !amountDifferenceReason) return setConsultingStatus('계좌 내역을 대조하고 금액 차이 사유를 선택해주세요.', 'error');
-    const difference = differs ? `\n차액 ${formatConsultingMoney(paidAmount - application.expectedAmount)} · ${consultingPaymentReasonLabels[amountDifferenceReason]}` : '';
-    if (!confirm(`신청 ${application.applicationId}\n예정 금액 ${formatConsultingMoney(application.expectedAmount)}\n실제 입금액 ${formatConsultingMoney(paidAmount)}${difference}\n입금 시각 ${formatConsultingDate(paidAt.toISOString())}\n\n계좌 내역을 대조했고 수신 연락처도 확인했습니까? 승인하면 실제 초대 링크·인증코드 발송이 예약됩니다.`)) return;
+    if (consultingCampaignNeedsRecovery(currentConsultingApplication)) return setConsultingStatus('캠페인 설정을 확인해주세요.', 'error');
+    if (!confirm(`신청 ${application.applicationId}\n실제 입금액 ${formatConsultingMoney(paidAmount)}\n입금 시각 ${formatConsultingDate(paidAt.toISOString())}\n\n계좌 내역과 수신 연락처를 확인했습니까? 승인하면 초대 링크와 인증코드 발송이 예약됩니다.`)) return;
     await runConsultingMutation('admin_verify_manual_payment', {
         applicationId: application.applicationId, expectedRevision: application.revision,
         idempotencyKey: currentConsultingMutationKeys.payment, paidAmount,
-        paidAt: paidAt.toISOString(), payerNameConfirmed: true, reasonCode: 'MANUAL_BANK_MATCH',
-        ...(differs ? { amountDifferenceReason } : {})
+        paidAt: paidAt.toISOString(), payerNameConfirmed: true, reasonCode: 'MANUAL_BANK_MATCH'
     }, '입금 승인 및 초대 발송 예약 완료. 실제 발송·수신 성공은 별도 확인이 필요합니다.');
 }
 
