@@ -169,6 +169,7 @@ function clearConsultingWorkspaceStudent() {
     consultingWorkspaceReference = null;
     consultingWorkspaceLoadedTabs.clear();
     consultingSelectedStep = '';
+    delete document.getElementById('consultingStudentDock').dataset.reviewProfile;
     document.getElementById('consultingProfileToggle').hidden = true;
     setConsultingProfileExpanded(false);
     document.querySelectorAll('#consultingStudentProgress [data-journey]').forEach(item => {
@@ -767,6 +768,18 @@ function setConsultingProfileExpanded(expanded) {
 function toggleConsultingProfile() {
     setConsultingProfileExpanded(document.getElementById('consultingStudentProfile').hidden);
 }
+function syncConsultingReviewDock() {
+    const dock = document.getElementById('consultingStudentDock');
+    const reviewing = consultingSelectedStep === 'report' && document.getElementById('consultingReportWorkspace')?.hasAttribute('data-shared-review');
+    if (reviewing && dock.dataset.reviewProfile === undefined) {
+        dock.dataset.reviewProfile = document.getElementById('consultingStudentProfile').hidden ? 'closed' : 'open';
+        setConsultingProfileExpanded(false);
+    } else if (!reviewing && dock.dataset.reviewProfile !== undefined) {
+        const restore = dock.dataset.reviewProfile === 'open' && !document.getElementById('consultingProfileToggle').hidden;
+        delete dock.dataset.reviewProfile;
+        setConsultingProfileExpanded(restore);
+    }
+}
 async function refreshConsultingProfileAfterReview(caseId) {
     const student = consultingWorkspaceStudent;
     if (student?.case?.caseId !== caseId || !student.profile || student.readOnly || !student.permissions?.materials) return;
@@ -881,6 +894,7 @@ async function showConsultingStudentTab(requested) {
     const target = requested || current;
     const tab = allowed[target] === true ? target : 'overview';
     consultingSelectedStep = tab;
+    syncConsultingReviewDock();
     renderConsultingSteps(data, tab, allowed, current);
     document.getElementById('consultingMaterialAccess').hidden = !canWork || allowed.materials;
     document.querySelectorAll('[data-student-tab]').forEach(button => {

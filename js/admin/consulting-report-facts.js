@@ -373,9 +373,13 @@ function updateConsultingReportPortfolioButtons() {
     next.disabled = !reportPortfolioWritable();
     const generate = reportFactsNode('consultingReportGenerateFromPortfolio');
     const sharedReview = consultingReportContent?.reviewWorkflow === true;
-    generate.hidden = !(sharedReview ? consultingReportContent.canGenerateReview : consultingReportContent?.canGenerate);
-    generate.textContent = sharedReview ? '검수용 PDF 준비' : '이 포트폴리오로 보고서 생성';
-    generate.disabled = consultingReportPortfolioBusy || reportFactsNode('consultingReportGenerateContent').disabled;
+    const action = sharedReview ? reportReviewGeneration(consultingReportContent) : null;
+    generate.hidden = !(sharedReview ? action.canPrepare : consultingReportContent?.canGenerate);
+    generate.textContent = !sharedReview ? '이 포트폴리오로 보고서 생성' : action.mode === 'existing' ? '플랜 C 변경'
+        : action.mode === 'initial' ? '첫 검수용 PDF 준비' : action.mode === 'retry' ? '본문 재시도 준비' : '변경한 기준 확인';
+    generate.disabled = sharedReview ? consultingReportPortfolioBusy || consultingReportContentBusy || consultingReportSourceBusy
+        || consultingReportSourceDirty || consultingReportFactsBusy || reportAdmissionUnavailable(consultingReportSource?.reportFacts)
+        || Boolean(reportFactsNode('consultingReportSummaryVersion')?.value) : consultingReportPortfolioBusy || reportFactsNode('consultingReportGenerateContent').disabled;
 }
 
 function reportPortfolioSlotActions(container, plan, group, fact) {
@@ -614,8 +618,8 @@ async function editConsultingReportPortfolio(action, unitId, excludePrevious = f
 
 async function generateConsultingReportFromPortfolio() {
     const sharedReview = consultingReportContent?.reviewWorkflow === true;
-    if (reportFactsNode('consultingReportGenerateFromPortfolio').disabled || !(sharedReview ? consultingReportContent.canGenerateReview : consultingReportContent?.canGenerate)) return;
-    if (sharedReview) return selectConsultingReportStage(consultingReportContent.shared ? 'review' : 'preview',true);
+    if (reportFactsNode('consultingReportGenerateFromPortfolio').disabled || !(sharedReview ? reportReviewGeneration(consultingReportContent).canPrepare : consultingReportContent?.canGenerate)) return;
+    if (sharedReview) return selectConsultingReportStage('preview', true);
     selectConsultingReportStage('preview', true);
     await queueConsultingReportContent();
 }
