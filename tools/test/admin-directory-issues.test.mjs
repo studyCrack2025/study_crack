@@ -51,7 +51,7 @@ test('issue display uses literal text, offers inspection only and never selects 
     const row = body.children[0];
     assert.equal(row.children[0].children[0].textContent, '<img src=x onerror=bad>');
     assert.equal(row.children[1].textContent, '연결 확인 필요');
-    assert.equal(row.children.at(-1).children[0].children[0].textContent, '점검 정보');
+    assert.equal(row.children[4].children[0].children[0].textContent, '점검 정보');
     assert.equal(JSON.stringify(body).includes('innerHTML'), false);
     assert.equal(h.run('consultingExportPage.length'), 0);
     assert.equal(row.children.some(cell => cell.children.some(child => child.type === 'checkbox' || child.type === 'button')), false);

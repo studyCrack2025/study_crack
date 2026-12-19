@@ -7,7 +7,6 @@ const html = await readFile(new URL('../../admin_index.html', import.meta.url), 
 const config = await readFile(new URL('../../js/config.js', import.meta.url), 'utf8');
 const helpers = await readFile(new URL('../../js/admin/consulting.js', import.meta.url), 'utf8');
 const intake = await readFile(new URL('../../js/admin/consulting-intake.js', import.meta.url), 'utf8');
-const grid = await readFile(new URL('../../js/admin/directory-grid.js', import.meta.url), 'utf8');
 const workspace = await readFile(new URL('../../js/admin/consulting-workspace.js', import.meta.url), 'utf8');
 const policy = JSON.parse(await readFile(new URL('../public-site-files.json', import.meta.url), 'utf8'));
 
@@ -77,8 +76,7 @@ function setup() {
             querySelector: selector => selector === '#contactRecoveryPanel summary' ? get('contactRecoveryPanelSummary') : null
         },
         CONFIG: { api: { consulting: '/synthetic/consulting' } },
-        ADMIN_CONSULTING_PHASES: ['all', 'intake', 'onboarding', 'payment', 'attention'],
-        ADMIN_CONSULTING_SORTS: ['created-desc', 'name-asc'], ADMIN_CONSULTING_DEFAULT_SORT: 'created-desc', AbortController,
+        ADMIN_CONSULTING_PHASES: ['all', 'intake', 'onboarding'],
         Intl, Date, console, setTimeout, clearTimeout,
         confirm: () => true, prompt: () => '',
         apiFetch: async (url, options) => {
@@ -90,8 +88,8 @@ function setup() {
     });
     context.respond = request => request.type === 'admin_get_consulting_student' ? detail(request.data.applicationId) : { items: [] };
     context.readAdminLocation = () => context.route;
-    context.window = { localStorage: { getItem: key => key === 'userId' ? 'synthetic' : 'admin' }, crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' }, addEventListener: (name, handler) => events.set(name, handler) };
-    vm.runInContext([helpers, intake, grid, workspace].join('\n'), context);
+    context.window = { crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' }, addEventListener: (name, handler) => events.set(name, handler) };
+    vm.runInContext([helpers, intake, workspace].join('\n'), context);
     const run = code => vm.runInContext(code, context);
     const open = (id = applicationId) => {
         context.route = { applicationId: id, sourceResponseId: record, tab: 'overview' };
@@ -540,11 +538,11 @@ test('정렬은 빈 중간 페이지까지 읽고 20명씩 표시하며 새로�
     const { context, run, calls, get } = setup();
     const items = Array.from({ length: 21 }, (_, i) => ({
         ...student('APP_' + String(i).padStart(8, '0') + '-1111-4111-8111-111111111111'),
-        sourceResponseId: 'RECORD_' + i, studentName: '학생' + (i + 1), createdAt: new Date(2026, 10, i + 1).toISOString()
+        sourceResponseId: 'RECORD_' + i, studentName: '학생' + (i + 1), updatedAt: new Date(2026, 10, i + 1).toISOString()
     }));
     context.respond = ({ data }) => data.cursor === 'empty' ? { items: [], nextCursor: 'end' }
         : data.cursor === 'end' ? { items: items.slice(20) } : { items: items.slice(0, 20), nextCursor: 'empty' };
-    await run("consultingDirectorySort = 'created-desc'; loadConsultingDirectory()");
+    await run("consultingDirectorySort = 'updated-desc'; loadConsultingDirectory()");
     assert.deepEqual(calls.map(call => call.data.cursor), [null, 'empty', 'end']);
     const rows = () => get('consultingDirectoryBody').children;
     assert.equal(rows().length, 20);
@@ -585,118 +583,4 @@ test('전체 정렬 중 커서가 반복되면 일부 결과를 전체처럼 보
     assert.equal(get('consultingDirectoryStatus').dataset.state, 'error');
     assert.equal(get('consultingDirectoryNext').disabled, true);
     assert.doesNotMatch(get('consultingDirectoryBody').textContent, /S\*\*\*/);
-});
-
-test('완료된 전체 명단만 재사용하고 보류·거절·취소·삭제와 입금 조건을 구분한다', async () => {
-    const { context, run, get, calls } = setup();
-    const states = [{ held:true }, { rejected:true }, { inviteRevoked:true }, { deleting:true }, { phase:'attention' }, {}, { phase:'onboarding' }];
-    context.respond = () => ({ pageSize:80, items:states.map((row,i) => ({
-        ...student(applicationId), studentName:'합성'+i, applicationState:'PAYMENT_REVIEW', ...row
-    })) });
-    await run('activateConsultingWorkspace({phase:"all"})');
-    await run('activateConsultingWorkspace({phase:"attention",sort:"name-asc"})');
-    const body = () => get('consultingDirectoryBody').textContent;
-    assert.match(body(),/합성0.*합성1.*합성2.*합성3.*합성4/);
-    assert.doesNotMatch(body(),/합성[56]/);
-    await run('activateConsultingWorkspace({phase:"payment"})');
-    assert.match(body(),/합성0.*합성5/);
-    assert.doesNotMatch(body(),/합성[12346]/);
-    await run('activateConsultingWorkspace({phase:"onboarding"})');
-    assert.equal(get('consultingDirectoryBody').children.length,1);
-    assert.match(body(),/합성6/);
-    assert.equal(calls.length,1);
-    await run('markConsultingDirectoryChanged(); activateConsultingWorkspace({phase:"intake"})');
-    assert.equal(calls[1].data.phase,'intake');
-    await run('activateConsultingWorkspace({phase:"all"})');
-    assert.equal(calls[2].data.phase,'all');
-    await run('consultingDirectoryResults.at -= 30000; activateConsultingWorkspace({phase:"all"})');
-    assert.equal(calls.length,4);
-});
-
-test('새 응답의 크기 제한, 이전 형식의 제한과 권한 회수 후 선택 초기화', async () => {
-    const { context, run, get } = setup();
-    const items = Array.from({length:80}, (_,i) => ({...student(applicationId), studentName:'합성'+i}));
-    context.respond = () => ({items,pageSize:80,exportLimit:2});
-    await run('loadConsultingDirectory()');
-    assert.match(get('consultingDirectoryStatus').textContent,/총 80명/);
-    assert.equal(get('consultingDirectoryBody').children.length,20);
-    run('selectConsultingExportStudent(consultingExportPage[0],true)');
-    assert.equal(run('consultingExportStudents.size'),1);
-    context.respond = () => ({items,pageSize:80,exportLimit:null});
-    await run('loadConsultingDirectory()');
-    assert.equal(run('consultingExportStudents.size'),0);
-    assert.equal(get('consultingDirectoryExportTools').hidden,true);
-    for (const bad of [{items}, {items:items.concat(items[0]),pageSize:80}, {items,pageSize:81}, {items,pageSize:80,productType:'calculator'}]) {
-        context.respond = () => bad;
-        await run('loadConsultingDirectory()');
-        assert.equal(get('consultingDirectoryStatus').dataset.state,'error');
-        assert.equal(run('consultingDirectoryResults'),null);
-    }
-});
-
-test('상세 복귀 시 즉시 표시하고 다시 확인하며 실패·세션 변경 시 이전 이름과 선택을 지운다', async () => {
-    const { context, run, get, open, events } = setup();
-    const rows = name => ({items:[{...student(applicationId),studentName:name}]});
-    const body = () => get('consultingDirectoryBody').textContent;
-    context.respond = request => request.type === 'admin_get_consulting_student' ? detail() : rows('이전합성');
-    await run('loadConsultingDirectory()');
-    await open();
-    const change = deferred();
-    context.respond = () => change.promise;
-    const returning = run('activateConsultingWorkspace({phase:"all"})');
-    assert.match(body(),/이전합성/);
-    change.resolve(rows('다음합성'));
-    await returning;
-    assert.match(body(),/다음합성/);
-    const failed = deferred();
-    context.respond = () => failed.promise;
-    const refreshing = run('loadConsultingDirectory()');
-    assert.match(body(),/다음합성/);
-    failed.reject(new Error('permission denied'));
-    await refreshing;
-    assert.doesNotMatch(body(),/합성/);
-    assert.equal(run('consultingDirectoryResults'),null);
-    context.respond = () => rows('새합성');
-    await run('loadConsultingDirectory()');
-    context.window.localStorage.getItem = () => 'other';
-    events.get('storage')({key:'userId'});
-    assert.equal(run('consultingDirectoryResults'),null);
-    assert.equal(body(),'');
-    const late = deferred();
-    context.respond = () => late.promise;
-    const loading = run('loadConsultingDirectory()');
-    const signal = run('consultingDirectoryRequest.signal');
-    events.get('studycrack:session-ended')();
-    assert.equal(signal.aborted,true);
-    late.resolve(rows('노출금지'));
-    await loading;
-    assert.equal(body(),'');
-});
-
-test('student detail opens the current task and prioritizes holds, resubmissions and published corrections', () => {
-    const { context, run } = setup();
-    const step = (workflowState, patch = {}) => {
-        context.studentDetail = { application: {}, student: {}, case: { workflowState }, ...patch };
-        return run('currentConsultingStep(studentDetail)');
-    };
-    const states = {
-        activation: ['ONBOARDING'],
-        materials: ['SURVEY_DRAFT', 'MATERIAL_REVIEW', 'SUPPLEMENT_REQUIRED'],
-        written: ['AVAILABILITY_REQUIRED', 'SCHEDULING', 'WRITTEN_SESSION_BOOKED'],
-        report: ['WRITTEN_SESSION_COMPLETED', 'REPORT_GENERATING', 'REPORT_REVIEW', 'REPORT_SCHEDULED'],
-        final: ['FINAL_CALL_SCHEDULING', 'FINAL_CALL_BOOKED'],
-        completed: ['SERVICE_COMPLETED']
-    };
-    for (const [tab, workflows] of Object.entries(states)) {
-        for (const state of workflows) assert.equal(step(state), tab, state);
-    }
-    assert.equal(step('UNKNOWN'), 'overview');
-    assert.equal(step(null, { application: { applicationState: 'INVITED' }, case: null }), 'activation');
-    const progress = steps => ({ student: { progress: { steps } } });
-    assert.equal(step('REPORT_REVIEW', progress({survey:{code:'review'}})), 'materials');
-    assert.equal(step('SERVICE_COMPLETED', progress({report:{code:'correcting'}})), 'report');
-    for (const patch of [{readOnly:true}, {student:{held:true}}, {student:{phase:'attention'}}, {application:{inviteRevoked:true}},
-        {application:{inputReviewRequired:true}}, progress({payment:{code:'unknown'}})]) {
-        assert.equal(step('REPORT_REVIEW', patch), 'overview');
-    }
 });

@@ -29,12 +29,11 @@ function reportFactProbability(fact) {
 }
 const reportFactGroups = { ga: '가군', na: '나군', da: '다군', other: '별도 지원 제도' };
 const reportFactsDataMessages = {
-    REPORT_ADMISSION_STATUS_UNAVAILABLE: '입시자료 상태를 확인하지 못했습니다.',
+    REPORT_ADMISSION_STATUS_UNAVAILABLE: '입시자료 상태를 확인하지 못했습니다. 운영 도구에서 준비 상태를 확인한 뒤 작성 자료를 새로고침해주세요.',
     REPORT_DATA_RELEASE_NOT_READY: '승인된 입시자료가 아직 연결되지 않아 계산을 기다리고 있습니다. 상담 정리는 계속 저장할 수 있습니다.',
     REPORT_NUMERICAL_BACKEND_UPDATE_REQUIRED: '보고서 공통 계산 기준을 확인하지 못했습니다. 기능 적용 상태를 확인해주세요.'
 };
 const reportFactsWaitingCodes = workspace => Array.isArray(workspace?.calculationBlockers) ? workspace.calculationBlockers.filter(code => Object.hasOwn(reportFactsDataMessages, code)) : [];
-const reportAdmissionUnavailable = workspace => reportFactsWaitingCodes(workspace).includes('REPORT_ADMISSION_STATUS_UNAVAILABLE');
 const reportFactReasons = {
     ADMISSION_DATA_NOT_CONFIGURED: '활성 입시자료 연결이 필요합니다.', ACTIVE_DATA_RELEASE_NOT_FOUND: '해당 학년도의 승인된 입시자료가 없습니다.',
     KOREAN_HISTORY_GRADE_REQUIRED: '한국사 등급 검수가 필요합니다.', OFFICIAL_GRADE_MISSING: '영어·한국사·선택 외국어 등급을 확인해주세요.',
@@ -271,14 +270,11 @@ function renderConsultingReportFacts(workspace) {
     const result = workspace.record?.result;
     const hasVacancies = result?.facts.length && (!result.planA.complete || !result.planB.complete);
     reportFactsNode('consultingReportCalculateFacts').textContent = hasVacancies ? '빈 자리 다시 계산' : '점수·지원 플랜 계산';
-    const unavailable = reportAdmissionUnavailable(workspace);
-    const stateText = unavailable ? (workspace.record ? '이전 기준으로 계산한 결과를 참고용으로 표시합니다.' : '')
-        : workspace.status === 'running' ? '계산이 진행 중입니다. 잠시 후 작성 자료를 새로고침해주세요.' : workspace.status === 'stale' ? '이전 기준의 계산 결과입니다. 현재 자료로 작성 기준을 다시 고정하고 계산해주세요.'
+    const stateText = workspace.status === 'running' ? '계산이 진행 중입니다. 잠시 후 작성 자료를 새로고침해주세요.' : workspace.status === 'stale' ? '이전 기준의 계산 결과입니다. 현재 자료로 작성 기준을 다시 고정하고 계산해주세요.'
         : cleared.length ? '이전 조합의 중복을 정리했습니다. 빈 자리에서 후보를 고르거나 한 번에 다시 계산하세요.'
         : workspace.universityPolicyUpdateNeeded ? '현재 조합에 대학별 지원 한도를 적용하려면 지원 플랜을 다시 계산해주세요.'
         : workspace.record ? `계산 결과 ${workspace.revision} · 기준 ${workspace.record.sourceRevision} · ${formatConsultingDate(workspace.record.calculatedAt)}` : waitingText ? '' : workspace.canCalculate ? '고정한 기준으로 계산할 수 있습니다. 계산은 학생에게 전송되지 않습니다.' : '현재 작성 기준과 계산 실행 권한을 확인해주세요.';
-    const needsCorrection = !unavailable && (workspace.status === 'stale' || waiting.includes('REPORT_NUMERICAL_BACKEND_UPDATE_REQUIRED'));
-    reportFactStatus([stateText, waitingText].filter(Boolean).join(' '), needsCorrection ? 'error' : '');
+    reportFactStatus([stateText, waitingText].filter(Boolean).join(' '), workspace.status === 'stale' || waiting.includes('REPORT_ADMISSION_STATUS_UNAVAILABLE') || waiting.includes('REPORT_NUMERICAL_BACKEND_UPDATE_REQUIRED') ? 'error' : '');
     updateConsultingReportFactsButton(); if (!result) { closeConsultingReportPortfolio(); return; }
     const facts = new Map(result.facts.map(f => [f.admissionUnitId, f]));
     renderReportPortfolioChecks(root, result, facts, cleared);
@@ -373,13 +369,9 @@ function updateConsultingReportPortfolioButtons() {
     next.disabled = !reportPortfolioWritable();
     const generate = reportFactsNode('consultingReportGenerateFromPortfolio');
     const sharedReview = consultingReportContent?.reviewWorkflow === true;
-    const action = sharedReview ? reportReviewGeneration(consultingReportContent) : null;
-    generate.hidden = !(sharedReview ? action.canPrepare : consultingReportContent?.canGenerate);
-    generate.textContent = !sharedReview ? '이 포트폴리오로 보고서 생성' : action.mode === 'existing' ? '플랜 C 변경'
-        : action.mode === 'initial' ? '첫 검수용 PDF 준비' : action.mode === 'retry' ? '본문 재시도 준비' : '변경한 기준 확인';
-    generate.disabled = sharedReview ? consultingReportPortfolioBusy || consultingReportContentBusy || consultingReportSourceBusy
-        || consultingReportSourceDirty || consultingReportFactsBusy || reportAdmissionUnavailable(consultingReportSource?.reportFacts)
-        || Boolean(reportFactsNode('consultingReportSummaryVersion')?.value) : consultingReportPortfolioBusy || reportFactsNode('consultingReportGenerateContent').disabled;
+    generate.hidden = !(sharedReview ? consultingReportContent.canGenerateReview : consultingReportContent?.canGenerate);
+    generate.textContent = sharedReview ? '검수용 PDF 준비' : '이 포트폴리오로 보고서 생성';
+    generate.disabled = consultingReportPortfolioBusy || reportFactsNode('consultingReportGenerateContent').disabled;
 }
 
 function reportPortfolioSlotActions(container, plan, group, fact) {
@@ -618,8 +610,8 @@ async function editConsultingReportPortfolio(action, unitId, excludePrevious = f
 
 async function generateConsultingReportFromPortfolio() {
     const sharedReview = consultingReportContent?.reviewWorkflow === true;
-    if (reportFactsNode('consultingReportGenerateFromPortfolio').disabled || !(sharedReview ? reportReviewGeneration(consultingReportContent).canPrepare : consultingReportContent?.canGenerate)) return;
-    if (sharedReview) return selectConsultingReportStage('preview', true);
+    if (reportFactsNode('consultingReportGenerateFromPortfolio').disabled || !(sharedReview ? consultingReportContent.canGenerateReview : consultingReportContent?.canGenerate)) return;
+    if (sharedReview) return selectConsultingReportStage(consultingReportContent.shared ? 'review' : 'preview',true);
     selectConsultingReportStage('preview', true);
     await queueConsultingReportContent();
 }

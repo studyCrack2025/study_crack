@@ -818,7 +818,6 @@ async function verifyConsultingMaterials() {
         if (inline && !document.getElementById('consultingWorkspaceReport').hidden) {
             closeConsultingReportScoreReview();
             consultingWorkspaceLoadedTabs.delete('materials');
-            void refreshConsultingProfileAfterReview(data.case.caseId);
             await loadConsultingReportSource(data.case.caseId, undefined, '공식 성적을 저장했습니다.', true);
             return;
         }
