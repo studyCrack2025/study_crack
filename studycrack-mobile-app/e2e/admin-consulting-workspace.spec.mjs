@@ -290,13 +290,14 @@ async function prepare(page, hash = '', configure = () => {}) {
             data = { caseId, notificationQueued: true };
         } else if (request.type === 'admin_get_written_schedule_board') {
             if (state.boardError) return route.fulfill({ status: state.boardError, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'FORBIDDEN', error: 'Synthetic unavailable' }) });
-            data = state.board;
+            data = { selfId: 'synthetic-admin', ...state.board };
         } else if (request.type === 'admin_save_own_written_unavailability') {
             state.board.team.revision++;
             state.board.team.self.blockedSlots = request.data.blockedSlots;
             data = { revision: state.board.team.revision };
         } else if (request.type === 'admin_list_schedule_candidates') {
-            data = { ...state.scheduleCandidates };
+            if (state.delaySchedule) await new Promise(resolve => { state.releaseSchedule = resolve; });
+            data = { selfId: 'synthetic-admin', canManage: true, ...state.scheduleCandidates };
             if (request.data.view === 'manual') {
                 if (state.deferScheduleDate && state.deferScheduleDate === request.data.date) await new Promise(resolve => { state.releaseScheduleDate = resolve; });
                 const choices = (request.data.includeManual ? data.manualCandidates : data.candidates) || [];
@@ -926,7 +927,7 @@ test('전체 서면상담 추천을 자동 갱신하고 학생이 고른 다른 
     await page.clock.install();
     const state = await prepare(page);
     const settings = { startDate: '2026-12-07', endDate: '2026-12-20', lunchStart: '12:00', lunchEnd: '13:00', lunchMode: 'avoid', compactDays: true, revision: 0 };
-    const slot = (time, utc) => ({ slotId: 'WST_20261207_' + time.replace(':', ''), startAt: '2026-12-07T' + utc + ':00.000Z', counselorId: 'tutor-synthetic', lunch: false });
+    const slot = (time, utc) => ({ slotId: 'WST_20261207_' + time.replace(':', ''), startAt: '2026-12-07T' + utc + ':00.000Z', counselorId: 'synthetic-admin', lunch: false });
     const first = slot('10:00', '01:00'), updated = slot('10:30', '01:30'), alternate = slot('11:00', '02:00');
     const student = { caseId, studentName: '합*생', availabilityRevision: 1, sessionRevision: null, changeKind: null };
     state.board = { settings, placements: [{ ...student, ...first }], unassigned: [], confirmed: [], hasOpenTimes: true };
@@ -948,7 +949,7 @@ test('전체 서면상담 추천을 자동 갱신하고 학생이 고른 다른 
     await expect(choice).not.toBeVisible();
     await expect(board).toContainText('11:00');
     expect(state.calls.find(call => call.type === 'admin_confirm_written_assignment').data).toEqual({
-        caseId, counselorId: 'tutor-synthetic', slotId: alternate.slotId, expectedAvailabilityRevision: 2
+        caseId, counselorId: 'synthetic-admin', slotId: alternate.slotId, expectedAvailabilityRevision: 2
     });
     await page.getByText('배정 옵션·나의 불가 시간', { exact: true }).click();
     await page.getByLabel('점심 배정').selectOption('block');
@@ -1059,8 +1060,8 @@ test('서면상담 재진행 버튼은 새 회차가 종료되면 다시 표시�
 test('학생과 직접 합의한 예외 변경은 확인과 사유를 입력한 뒤에만 전송한다', async ({ page }) => {
     const state = await prepare(page);
     state.students[1].case.workflowState = 'WRITTEN_SESSION_BOOKED';
-    const session = { startAt: '2026-12-07T01:00:00.000Z', counselorId: 'tutor-synthetic', revision: 1 };
-    const manual = { slotId: 'WST_20261208_1030', startAt: '2026-12-08T01:30:00.000Z', counselorId: 'tutor-synthetic' };
+    const session = { startAt: '2026-12-07T01:00:00.000Z', counselorId: 'synthetic-admin', revision: 1 };
+    const manual = { slotId: 'WST_20261208_1030', startAt: '2026-12-08T01:30:00.000Z', counselorId: 'synthetic-admin' };
     state.scheduleCandidates = { caseId, candidates: [], session, canChange: true, changeRevision: 0, manualCandidates: [manual] };
     await enterConsulting(page);
     await openStudent(page, 1);
@@ -1085,13 +1086,15 @@ test('학생과 직접 합의한 예외 변경은 확인과 사유를 입력한 
 });
 
 test('관리자는 최초 선택 중 복수 후보를 골라 한 번에 변경 제안을 보낸다', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
     const state = await prepare(page);
     state.students[1].case.workflowState = 'WRITTEN_SESSION_BOOKED';
     const candidates = Array.from({ length: 6 }, (_, index) => ({
         slotId: 'WST_20261208_' + String(10 + index).padStart(2, '0') + '00', startAt: '2026-12-08T' + String(1 + index).padStart(2, '0') + ':00:00.000Z',
-        counselorId: 'tutor-synthetic'
+        counselorId: 'synthetic-admin'
     }));
-    state.scheduleCandidates = { caseId, candidates, session: { startAt: '2026-12-07T01:00:00.000Z', counselorId: 'tutor-synthetic', revision: 2 },
+    state.scheduleCandidates = { caseId, candidates, session: { startAt: '2026-12-07T01:00:00.000Z', counselorId: 'synthetic-admin', revision: 2 },
         canChange: true, changeRevision: 0 };
     await enterConsulting(page);
     await openStudent(page, 1);
@@ -1115,6 +1118,7 @@ test('관리자는 최초 선택 중 복수 후보를 골라 한 번에 변경 �
         caseId, expectedSessionRevision: 2, expectedChangeRevision: 0,
         offers: candidates.slice(0, 2).map(({ slotId, counselorId }) => ({ slotId, counselorId }))
     });
+    expect(errors).toEqual([]);
 });
 
 
@@ -1338,23 +1342,51 @@ test('새 상담 메시지는 목록에서 바로 열고 학생 상세에서도 
 });
 
 
-test('학생 상세는 두 기준 추천만 표시하고 수동은 날짜·시간·담당으로 접어 두며 공통 추천은 한 장이다', async ({ page }, testInfo) => {
+test('학생 상세 시간표에 내 예약·불가, 팀 예약과 학생 희망 시간을 함께 표시하고 본인만 배정한다', async ({ page }, testInfo) => {
     const state = await prepare(page);
     state.students[1].case.workflowState = 'SCHEDULING';
-    const slot = (date, time, role) => ({ slotId: 'WST_' + date.replaceAll('-', '') + '_' + time.replace(':', ''), localDate: date,
-        startAt: date + 'T' + time + ':00+09:00', counselorId: role, teamRole: role });
-    const candidates = ['2026-12-07', '2026-12-08'].flatMap(date => ['10:00', '10:30'].flatMap(time => ['CMO', 'CEO', 'CTO'].map(role => slot(date, time, role))));
-    const a = { ...candidates[6], strategies: ['operator_first'] }, b = { ...candidates[1], strategies: ['earliest_first'] };
-    state.scheduleCandidates = { caseId, candidates, recommendations: [a, b], recommendationVersion: 1, availabilityRevision: 2, canManage: true, session: null };
-    await enterConsulting(page); await openStudent(page, 1); await expect(page.locator('[data-student-tab="written"]')).toHaveAttribute('aria-current', 'page');
-    const cards = page.locator('.consulting-schedule-card'); await expect(cards).toHaveCount(2);
-    await expect(cards.first()).toContainText('담당 우선'); await expect(cards.nth(1)).toContainText('빠른 일정 우선');
+    state.students[1].progress = { current: '서면상담 배정 대기', owner: '운영팀', action: '상담 일정 확정',
+        steps: { survey: { code: 'approved', label: '승인 완료' } } };
+    const slots = Array.from({ length: 156 }, (_, index) => {
+        const date = '2026-12-' + (19 + Math.floor(index / 12));
+        const time = (14 + Math.floor(index % 12 / 2)) + (index % 2 ? ':30' : ':00');
+        return { slotId: 'WST_' + date.replaceAll('-', '') + '_' + time.replace(':', ''), localDate: date, localTime: time,
+            startAt: date + 'T' + time + ':00+09:00', selected: [0, 1, 3, 4, 155].includes(index), selectable: [3, 4, 155].includes(index),
+            mine: index === 0 ? 'booked' : index === 1 ? 'blocked' : null, busyRoles: index === 3 ? ['CEO', 'CTO'] : index % 7 === 0 ? ['CEO'] : [] };
+    });
+    const candidates = slots.filter(row => row.selectable).map(row => ({ ...row, counselorId: 'synthetic-admin', teamRole: 'CMO' }));
+    state.board = { placements: [] };
+    state.scheduleCandidates = { caseId, candidates, recommendations: [candidates[0]], scheduleGrid: { selfRole: 'CMO', slots },
+        recommendationStatus: 'ready', availabilityRevision: 2, canManage: true, session: null };
+    await enterConsulting(page);
+    await openStudent(page, 1);
+    await expect(page.locator('[data-student-tab="written"]')).toHaveAttribute('aria-current', 'page');
+    const table = page.getByRole('table', { name: /서면상담 시간표/ });
+    await expect(page.locator('#consultingStudentDock')).toContainText('서면상담 배정 대기');
+    await expect(table.locator('td')).toHaveCount(156);
+    await expect(table.getByRole('button')).toHaveCount(3);
+    const recommended = table.getByRole('button', { name: /15:30.*추천/ });
+    await expect(recommended).toContainText('CEO · CTO');
+    await expect(table.locator('td').first()).toContainText('학생 가능');
+    await expect(table.locator('td').first()).toContainText('내 예약');
+    await expect(table.locator('td').first().getByRole('button')).toHaveCount(0);
+    await expect(table.getByText('내 불가', { exact: true })).toHaveCount(1);
     await expect(page.locator('#consultingScheduleManual')).not.toHaveAttribute('open', '');
     await expect(page.getByRole('button', { name: '날짜와 시간 선택', exact: true })).toBeHidden();
-    for (const width of [1280, 375, 320]) {
+    for (const width of [1440, 375, 320]) {
         await page.setViewportSize({ width, height: 900 });
+        await page.getByRole('button', { name: /추천 위치 보기/ }).click();
+        await expect(recommended).toBeFocused();
+        await expect(recommended).toBeInViewport();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-        await cards.first().scrollIntoViewIfNeeded(); await page.screenshot({ path: testInfo.outputPath(`two-schedule-cards-${width}.png`) });
+        const dock = page.locator('#consultingStudentDock');
+        const box = await dock.boundingBox();
+        expect((await recommended.boundingBox()).y).toBeGreaterThanOrEqual(box.y + box.height);
+        expect(await dock.evaluate(node => getComputedStyle(node).position)).toBe('sticky');
+        if (width === 1440) {
+            expect(await table.evaluate(el => el.scrollWidth <= el.parentElement.clientWidth + 1)).toBe(true);
+        }
+        await page.screenshot({ path: testInfo.outputPath('written-grid-' + width + '.png'), scale: 'css' });
     }
     await page.getByText('직접 다른 시간 선택', { exact: true }).click();
     await page.getByRole('button', { name: '날짜와 시간 선택', exact: true }).click();
@@ -1362,33 +1394,102 @@ test('학생 상세는 두 기준 추천만 표시하고 수동은 날짜·시�
     await expect(dialog.getByLabel('날짜', { exact: true }).locator('option')).toHaveCount(2);
     await expect(dialog.getByLabel('가능한 시간').locator('option')).toHaveCount(3);
     await dialog.getByLabel('가능한 시간').selectOption(candidates[0].slotId);
-    await expect(dialog.getByLabel('담당자', { exact: true })).toHaveValue('CMO');
-    await dialog.getByLabel('날짜', { exact: true }).selectOption('2026-12-08');
-    await expect(dialog.getByLabel('가능한 시간').locator('option').nth(1)).toHaveAttribute('value', candidates[6].slotId);
+    await expect(dialog.getByLabel('담당자', { exact: true })).toHaveCount(0);
+    await dialog.getByLabel('날짜', { exact: true }).selectOption('2026-12-31');
+    await expect(dialog.getByLabel('가능한 시간').locator('option').nth(1)).toHaveAttribute('value', candidates[2].slotId);
     expect(state.calls.filter(call => /confirm|reschedule/.test(call.type))).toHaveLength(0);
     await dialog.getByRole('button', { name: '닫기', exact: true }).click();
-    state.scheduleCandidates.recommendations = [{ ...a, strategies: ['operator_first', 'earliest_first'] }];
-    await page.getByRole('button', { name: '후보 조회', exact: true }).click();
-    await expect(cards).toHaveCount(1); await expect(cards.first()).toContainText('두 기준 공통 추천');
+    slots[3].selectable = false;
+    slots[3].mine = 'booked';
+    state.scheduleCandidates.recommendations = [candidates[1]];
+    await page.getByRole('button', { name: '시간표 새로고침', exact: true }).click();
+    await expect(table.getByRole('button')).toHaveCount(2);
+    await expect(table.getByRole('button', { name: /16:00.*추천/ })).toHaveCount(1);
+    page.once('dialog', dialog => dialog.accept());
+    await table.getByRole('button', { name: /31일 19:30.*학생 가능/ }).click();
+    await expect.poll(() => state.calls.filter(call => call.type === 'admin_confirm_written_assignment').map(call => call.data)).toEqual([
+        { caseId, counselorId: 'synthetic-admin', slotId: 'WST_20261231_1930', expectedAvailabilityRevision: 2 }
+    ]);
+});
+
+test('서버의 다음 상담 시작 시각에 맞춰 지난 칸을 제외하고 표를 다시 읽는다', async ({ page }) => {
+    await page.clock.install();
+    const state = await prepare(page);
+    state.students[1].case.workflowState = 'SCHEDULING';
+    const slot = { slotId: 'WST_20261231_1930', localDate: '2026-12-31', localTime: '19:30',
+        startAt: '2026-12-31T19:30:00+09:00', selected: false, selectable: false, busyRoles: [] };
+    state.scheduleCandidates = { caseId, serverTime: '2026-12-31T19:29:00+09:00', recommendationStatus: 'no_submission',
+        scheduleGrid: { selfRole: 'CMO', slots: [slot] }, candidates: [] };
+    await enterConsulting(page);
+    await openStudent(page, 1);
+    const table = page.getByRole('table', { name: /서면상담 시간표/ });
+    await expect(table).toContainText('19:30');
+    state.scheduleCandidates.serverTime = slot.startAt;
+    state.scheduleCandidates.scheduleGrid.slots = [];
+    await page.clock.runFor(61000);
+    await expect(page.locator('#consultingScheduleStatus')).toContainText('남은 상담 운영 시간이 없습니다');
+    await expect(table).toHaveCount(0);
+    expect(state.calls.filter(item => item.type === 'admin_list_schedule_candidates')).toHaveLength(2);
+});
+
+test('서면상담 시간표가 지연돼도 재시도가 열리고 늦은 응답이 새 시간표를 덮지 않는다', async ({ page }) => {
+    await page.clock.install();
+    const state = await prepare(page);
+    state.students[1].case.workflowState = 'SCHEDULING';
+    state.delaySchedule = true;
+    await enterConsulting(page);
+    await openStudent(page, 1);
+    await expect.poll(() => Boolean(state.releaseSchedule)).toBe(true);
+    const reload = page.getByRole('button', { name: '시간표 새로고침' });
+    await expect(reload).toBeDisabled();
+    await page.clock.runFor(15100);
+    await expect(reload).toBeEnabled();
+    await expect(page.locator('#consultingScheduleStatus')).toContainText('지연');
+    state.delaySchedule = false;
+    state.scheduleCandidates = { caseId, recommendationStatus: 'no_submission', scheduleGrid: { slots: [] } };
+    await reload.click();
+    await expect(page.locator('#consultingScheduleStatus')).toContainText('남은 상담 운영 시간이 없습니다');
+    state.scheduleCandidates = { caseId, recommendationStatus: 'session_ended' };
+    state.releaseSchedule();
+    await expect(reload).toBeEnabled();
+    await expect(page.locator('#consultingScheduleStatus')).toContainText('남은 상담 운영 시간이 없습니다');
+});
+
+test('다른 담당자의 예약과 학생의 선택은 보이지만 변경·취소·제안은 열리지 않는다', async ({ page }) => {
+    const state = await prepare(page);
+    state.students[1].case.workflowState = 'WRITTEN_SESSION_BOOKED';
+    state.scheduleCandidates = { caseId, canManage: false, canChange: false, recommendationStatus: 'other_owner', recommendations: [],
+        session: { counselorId: 'other', teamRole: 'CEO', startAt: '2026-12-22T14:00:00+09:00', revision: 1 },
+        scheduleGrid: { selfRole: 'CMO', slots: [{ slotId: 'WST_20261222_1400', localDate: '2026-12-22', localTime: '14:00',
+            startAt: '2026-12-22T14:00:00+09:00', selected: true, selectable: false, busyRoles: ['CEO'] }] } };
+    await enterConsulting(page);
+    await openStudent(page, 1);
+    const table = page.getByRole('table', { name: /서면상담 시간표/ });
+    await expect(table).toContainText('학생 가능');
+    await expect(table).toContainText('CEO');
+    await expect(table.getByRole('button')).toHaveCount(0);
+    await expect(page.locator('#consultingScheduleStatus')).toContainText('다른 담당자');
+    await expect(page.locator('#consultingScheduleManual')).toBeHidden();
+    await expect(page.locator('#consultingCurrentSession button:visible')).toHaveCount(0);
 });
 
 test('전체 시간표는 두 전체 배치안을 전환해도 학생 행을 늘리거나 추가 조회하지 않는다', async ({ page }) => {
     const state = await prepare(page);
-    const base = { caseId, studentName: '합*생', availabilityRevision: 2, sessionRevision: null, changeKind: null, counselorId: 'CMO', teamRole: 'CMO', slotId: 'WST_20261208_1000', startAt: '2026-12-08T01:00:00Z' };
+    const base = { caseId, studentName: '합*생', availabilityRevision: 2, sessionRevision: null, changeKind: null, counselorId: 'synthetic-admin', teamRole: 'CMO', slotId: 'WST_20261208_1000', startAt: '2026-12-08T01:00:00Z' };
     state.board = { settings: { startDate: '2026-12-07', endDate: '2026-12-20', lunchStart: '12:00', lunchEnd: '13:00', lunchMode: 'avoid', compactDays: true, revision: 0 },
-        placements: [base], unassigned: [], confirmed: [], plans: [{ policy: 'operator_first', placements: [base], unassigned: [] }, { policy: 'earliest_first', placements: [{ ...base, startAt: '2026-12-07T01:00:00Z', counselorId: 'CEO', teamRole: 'CEO' }], unassigned: [] }], hasOpenTimes: true };
+        placements: [base], unassigned: [], confirmed: [], plans: [{ policy: 'operator_first', placements: [base], unassigned: [] }, { policy: 'earliest_first', placements: [{ ...base, startAt: '2026-12-07T01:00:00Z' }], unassigned: [] }], hasOpenTimes: true };
     await enterConsulting(page); await page.getByText('서면상담 전체 시간표', { exact: true }).click();
     const body = page.locator('#consultingScheduleBoardBody'); await expect(body).toContainText('CMO');
     const calls = state.calls.filter(call => call.type === 'admin_get_written_schedule_board').length;
     await page.getByRole('button', { name: '빠른 일정 우선', exact: true }).click();
-    await expect(body).toContainText('CEO'); await expect(body).not.toContainText('CMO');
+    await expect(body).toContainText('CMO'); await expect(body).not.toContainText('CEO'); await expect(body).toContainText('7일');
     await expect(body.getByRole('button', { name: '다른 시간 보기' })).toHaveCount(1);
     expect(state.calls.filter(call => call.type === 'admin_get_written_schedule_board')).toHaveLength(calls);
 });
 
 test('날짜 조회 중 확정이 잠기고 닫은 뒤 늦은 응답은 다른 학생 화면을 복원하지 않는다', async ({ page }) => {
     const state = await prepare(page); state.students[1].case.workflowState = 'SCHEDULING';
-    const candidates = ['07', '08'].map(day => ({ slotId: `WST_202612${day}_1000`, startAt: `2026-12-${day}T01:00:00Z`, counselorId: 'CMO', teamRole: 'CMO' }));
+    const candidates = ['07', '08'].map(day => ({ slotId: `WST_202612${day}_1000`, startAt: `2026-12-${day}T01:00:00Z`, counselorId: 'synthetic-admin', teamRole: 'CMO' }));
     state.scheduleCandidates = { caseId, candidates, recommendations: [candidates[0]], availabilityRevision: 2, session: null };
     await enterConsulting(page); await openStudent(page, 1); await expect(page.locator('[data-student-tab="written"]')).toHaveAttribute('aria-current', 'page');
     await page.getByText('직접 다른 시간 선택', { exact: true }).click(); await page.getByRole('button', { name: '날짜와 시간 선택', exact: true }).click();
