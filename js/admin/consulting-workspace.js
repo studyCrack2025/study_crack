@@ -4,6 +4,9 @@ let consultingWorkspaceReference = null;
 let consultingWorkspacePhase = 'all';
 let consultingDirectorySort = 'created-desc';
 let consultingDirectoryResults = null;
+let consultingDirectoryRequest = null;
+const consultingDirectoryFreshMs = 30_000;
+const consultingDirectoryFetchSize = 80;
 let consultingDirectoryCursor = null;
 let consultingDirectoryNextCursor = null;
 let consultingDirectoryPreviousCursors = [];
@@ -27,10 +30,10 @@ const consultingDirectoryIssueLabels = {
     INVALID_V2_SCHEMA: '신청 상태나 필수 정보의 형식을 확인해주세요.'
 };
 
-function consultingDirectoryIssueRows(data) {
+function consultingDirectoryIssueRows(data, maximum = 20) {
     const rows = data.issueRows === undefined ? [] : data.issueRows;
     const unavailable = data.unavailableCount === undefined ? 0 : data.unavailableCount;
-    if (!Array.isArray(rows) || rows.length > 20 || data.items.length + rows.length > 20
+    if (!Array.isArray(rows) || rows.length > maximum || data.items.length + rows.length > maximum
         || !Number.isSafeInteger(unavailable) || unavailable < rows.length || unavailable > 100
         || rows.some(row => !/^APP_[0-9a-f-]{36}$/i.test(row?.applicationId || '')
             || !/^[A-Za-z0-9_-]{8,200}$/.test(row?.sourceResponseId || '')
@@ -40,15 +43,15 @@ function consultingDirectoryIssueRows(data) {
     return rows;
 }
 
-function appendConsultingDirectoryIssues(body, issues) {
+function appendConsultingDirectoryIssues(body, issues, width = 5) {
     for (const item of issues) {
         const row = document.createElement('tr'); row.dataset.directoryIssue = item.issueCode;
         const student = createConsultingCell(''), name = document.createElement('strong'), contact = document.createElement('span');
         name.textContent = item.studentNameMask || '신청 정보 확인 필요'; contact.textContent = item.phoneMask || '연락처 확인 전';
         student.append(name, contact);
-        row.append(student, createConsultingCell('연결 확인 필요'), createConsultingCell(consultingDirectoryIssueLabels[item.issueCode]), createConsultingCell('—'));
-        const calculator = body.id === 'calculatorAdminListBody';
-        if (calculator) row.append(createConsultingCell('—'));
+        const reason = createConsultingCell(consultingDirectoryIssueLabels[item.issueCode]);
+        reason.colSpan = Math.max(1, width - 3);
+        row.append(student, createConsultingCell('연결 확인 필요'), reason);
         const cell = createConsultingCell(''), details = document.createElement('details'), summary = document.createElement('summary');
         summary.textContent = '점검 정보';
         details.append(summary, createConsultingFacts([
@@ -57,7 +60,11 @@ function appendConsultingDirectoryIssues(body, issues) {
             ['확인할 내용', consultingDirectoryIssueLabels[item.issueCode]]
         ]));
         cell.append(details); row.append(cell);
-        [...row.children].forEach((node, index) => { node.dataset.label = (calculator ? ['이용자', '신청 상태', '확인할 내용', '신청일', '승인일', '점검 정보'] : ['학생', '현재 상태', '확인할 내용', '최근 변경', '점검 정보'])[index]; });
+        if (width < 4) {
+            student.append(row.children[1].textContent + ' · ', reason.textContent, details);
+            row.replaceChildren(student);
+            student.colSpan = width;
+        }
         body.append(row);
     }
 }
@@ -66,35 +73,152 @@ function consultingWorkspaceStatus(id, message, state = '') {
     const node = document.getElementById(id);
     if (node) { node.textContent = message; node.dataset.state = state; }
 }
+const directoryProgressTime = new Intl.DateTimeFormat('ko-KR', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Seoul'
+});
+function progressDate(value) {
+    return value && Number.isFinite(Date.parse(value)) ? directoryProgressTime.format(new Date(value)) : '기록 없음';
+}
+function progressAction(progress, fallback) {
+    return progress?.action ? [progress.owner, progress.action].filter(Boolean).join(' · ') : fallback;
+}
+function progressSchedule(schedule) {
+    return schedule?.startAt ? [progressDate(schedule.startAt), schedule.teamRole].filter(Boolean).join(' · ') : '';
+}
+function clearAdminProgress(id) {
+    const panel = document.getElementById(id);
+    if (!panel) return;
+    panel.cancelHistory?.();
+    panel.cancelHistory = null;
+    panel.replaceChildren();
+    panel.hidden = true;
+}
+function showAdminProgress(id, data, reference, type) {
+    const panel = document.getElementById(id);
+    const progress = data.student?.progress || data.progress;
+    if (!panel || !progress?.steps || data.readOnly || data.historyAvailable !== true) return;
+    const details = document.createElement('details'), summary = document.createElement('summary');
+    details.className = 'consulting-admin-card consulting-admin-disclosure';
+    summary.textContent = '단계별 상태 및 진행 이력';
+    const labels = { application: '신청', payment: '입금', activation: '이용 인증', survey: '기초조사서', scores: '성적표',
+        schedule: '서면 일정', change: '일정 변경', written: '서면상담', report: '보고서', final: '파이널 콜', access: '계산기 이용', saved: '저장 자료' };
+    const entries = [['신청일', progressDate(progress.submittedAt)]];
+    for (const [key, title] of Object.entries(labels)) {
+        const item = progress.steps[key];
+        if (item?.label) entries.push([title, [item.label, progressSchedule(item)].filter(Boolean).join(' · ')]);
+    }
+    const heading = document.createElement('h3'), status = document.createElement('p'), list = document.createElement('ol');
+    heading.textContent = '진행 이력 · 한국시간';
+    list.className = 'consulting-notice-history';
+    status.setAttribute('role', 'status');
+    status.className = 'consulting-caption';
+    const retry = document.createElement('button');
+    retry.type = 'button'; retry.className = 'consulting-btn consulting-btn-secondary'; retry.hidden = true;
+    retry.textContent = '이력 다시 불러오기';
+    details.append(summary, createConsultingFacts(entries), heading, status, list, retry);
+    panel.replaceChildren(details);
+    panel.hidden = false;
+    let controller, loaded = false;
+    const applicationId = data.application.applicationId;
+    async function load() {
+        if (loaded || controller || !details.open) return;
+        const request = new AbortController();
+        controller = request;
+        retry.hidden = true;
+        status.textContent = '진행 이력을 불러오고 있습니다.';
+        try {
+            const result = await requestConsultingAdmin(type, { ...reference, view: 'history' }, request.signal);
+            if (request.signal.aborted || !details.isConnected) return;
+            if (result.applicationId !== applicationId || !Array.isArray(result.events)) throw new Error();
+            const rows = result.events.map(event => {
+                if (!Number.isFinite(Date.parse(event.at)) || typeof event.label !== 'string' || typeof event.actor !== 'string') throw new Error();
+                const row = document.createElement('li'), line = document.createElement('div'), title = document.createElement('strong');
+                const time = document.createElement('time');
+                title.textContent = event.label;
+                time.dateTime = event.at;
+                time.textContent = event.actor + ' · ' + progressDate(event.at);
+                line.append(title, time); row.append(line);
+                return row;
+            });
+            list.replaceChildren(...rows);
+            status.textContent = result.partial ? '기록이 많아 일부 이력만 표시합니다.'
+                : rows.length ? '처리 시각이 기록된 항목만 시간순으로 표시합니다.' : '기록된 처리 이력이 없습니다.';
+            loaded = true;
+        } catch {
+            if (request.signal.aborted || !details.isConnected) return;
+            status.textContent = '진행 이력을 불러오지 못했습니다. 다시 시도해주세요.';
+            retry.hidden = false;
+        } finally {
+            if (controller === request) controller = null;
+        }
+    }
+    panel.cancelHistory = () => controller?.abort();
+    retry.addEventListener('click', load);
+    details.addEventListener('toggle', () => {
+        if (details.open) load();
+        else { controller?.abort(); controller = null; }
+    });
+}
+
 function clearConsultingWorkspaceStudent() {
+    clearAdminProgress('consultingStudentHistory');
     clearTimeout(consultingWrittenUnreadTimer);
     const chatLink = document.getElementById('consultingWrittenChatLink');
     if (chatLink) { chatLink.hidden = true; chatLink.removeAttribute('href'); }
     consultingWorkspaceStudent = null;
     consultingWorkspaceReference = null;
     consultingWorkspaceLoadedTabs.clear();
+    consultingSelectedStep = '';
+    delete document.getElementById('consultingStudentDock').dataset.reviewProfile;
+    document.getElementById('consultingProfileToggle').hidden = true;
+    setConsultingProfileExpanded(false);
+    document.querySelectorAll('#consultingStudentProgress [data-journey]').forEach(item => {
+        item.removeAttribute('aria-current');
+        item.removeAttribute('data-progress');
+        const time = item.querySelector('small');
+        time.textContent = ''; time.title = '';
+    });
+    document.querySelectorAll('.consulting-step-actions button').forEach(button => { button.disabled = true; });
     resetConsultingIntake();
     if (typeof resetConsultingMaterial === 'function') resetConsultingMaterial();
     if (typeof resetConsultingSchedule === 'function') resetConsultingSchedule();
     if (typeof resetConsultingServiceControl === 'function') resetConsultingServiceControl();
     if (typeof resetConsultingReportSource === 'function') resetConsultingReportSource();
-    for (const id of ['consultingStudentState', 'consultingStudentStage', 'consultingStudentProgress', 'consultingStudentNextAction', 'consultingStudentIdentifiers']) document.getElementById(id)?.replaceChildren();
+    for (const id of ['consultingStudentState', 'consultingStudentStage', 'consultingStudentPhone', 'consultingStudentProfile', 'consultingActivationInfo', 'consultingCompletionSummary', 'consultingStudentNextAction', 'consultingStudentIdentifiers']) document.getElementById(id)?.replaceChildren();
     document.getElementById('consultingMaterialAccess').hidden = true;
     document.getElementById('consultingStudentTitle').textContent = '학생 상세';
     document.getElementById('consultingStudentPanel').hidden = true;
     document.getElementById('consultingStudentPanel').setAttribute('aria-busy', 'false');
     document.getElementById('consultingReportCaseId').value = '';
     document.querySelectorAll('[data-workspace-pane]').forEach(pane => { pane.hidden = pane.dataset.workspacePane !== 'overview'; });
-    document.querySelectorAll('[data-student-tab]').forEach(button => { button.disabled = true; });
+    document.querySelectorAll('[data-student-tab]').forEach(button => { button.disabled = true; button.removeAttribute('aria-current'); });
     consultingWorkspaceStatus('consultingStudentStatus', '');
 }
-function resetConsultingWorkspace() {
+function cancelConsultingDirectoryRequest() {
+    consultingDirectoryRequest?.abort();
+    consultingDirectoryRequest = null;
+}
+
+function markConsultingDirectoryChanged() {
+    if (consultingDirectoryResults) consultingDirectoryResults.at = 0;
+}
+
+function invalidateConsultingDirectory() {
+    cancelConsultingDirectoryRequest();
     consultingDirectoryResults = null;
+    consultingExportPage = [];
+    document.getElementById('consultingDirectoryBody')?.replaceChildren();
+}
+
+function resetConsultingWorkspace() {
+    directoryGrid.reset('consulting');
+    invalidateConsultingDirectory();
+    consultingDirectoryCursor = consultingDirectoryNextCursor = null;
+    consultingDirectoryPreviousCursors = [];
     document.getElementById('contactRecoveryPanel').open = false;
     consultingWorkspaceGeneration++;
     resetConsultingExport();
     clearConsultingWorkspaceStudent();
-    document.getElementById('consultingDirectoryBody')?.replaceChildren();
     document.getElementById('consultingWrittenUnread')?.replaceChildren();
     if (document.getElementById('consultingWrittenUnread')) document.getElementById('consultingWrittenUnread').hidden = true;
     consultingWorkspaceStatus('consultingDirectoryStatus', '');
@@ -122,13 +246,16 @@ function openConsultingStudent(item) {
     return consultingWorkspaceNavigate({ applicationId: item.applicationId, sourceResponseId: item.sourceResponseId });
 }
 function invalidateConsultingWorkspaceStudent() {
+    invalidateConsultingDirectory();
     const reference = consultingWorkspaceReference; consultingWorkspaceGeneration++; clearConsultingWorkspaceStudent();
     consultingWorkspaceReference = reference; document.getElementById('consultingStudentPanel').hidden = false;
 }
 function consultingWorkspaceHasStudent() { return Boolean(consultingWorkspaceReference); }
 async function refreshConsultingWorkspaceStudent() {
     if (!consultingWorkspaceReference) return false;
+    invalidateConsultingDirectory();
     const route = { ...readAdminLocation(), ...consultingWorkspaceReference };
+    if (!route.tab && consultingSelectedStep) route.tab = consultingSelectedStep;
     const refresh = loadConsultingWorkspaceStudent(route);
     const generation = consultingWorkspaceGeneration;
     await refresh;
@@ -138,9 +265,11 @@ function activateConsultingWorkspace(route) {
     const phase = ADMIN_CONSULTING_PHASES.includes(route.phase) ? route.phase : 'all';
     const sort = ADMIN_CONSULTING_SORTS.includes(route.sort) ? route.sort : ADMIN_CONSULTING_DEFAULT_SORT;
     if (phase !== consultingWorkspacePhase || sort !== consultingDirectorySort) { consultingDirectoryCursor = null; consultingDirectoryNextCursor = null; consultingDirectoryPreviousCursors = []; }
-    consultingDirectoryResults = null;
-    consultingDirectorySort = sort;
-    document.getElementById('consultingDirectorySort').value = sort;
+    const returning = Boolean(consultingWorkspaceReference);
+    const grid = directoryGrid.view('consulting');
+    if (!returning && !route.caseId && !route.applicationId) grid.position = null;
+    consultingDirectorySort = grid.sort = sort;
+    grid.sortBox.value = sort;
     consultingWorkspacePhase = phase;
     document.getElementById('consultingDirectoryFilter').value = phase;
     if (route.caseId || route.applicationId && route.sourceResponseId) {
@@ -157,141 +286,178 @@ function activateConsultingWorkspace(route) {
     clearConsultingWorkspaceStudent();
     document.getElementById('consultingDirectoryPanel').hidden = false;
     if (document.getElementById('consultingScheduleBoard').open) loadConsultingScheduleBoard();
-    document.getElementById('consultingDirectoryTitle').scrollIntoView({ block: 'start' });
-    return loadConsultingDirectory();
+    if (!returning && !grid.position && !document.getElementById('consultingDirectoryPanel').contains?.(document.activeElement)) {
+        document.getElementById('consultingDirectoryTitle').scrollIntoView({ block: 'start' });
+    }
+    return loadConsultingDirectory(returning ? 'return' : 'navigate');
 }
 function renderConsultingDirectory(items, empty = '해당 단계의 학생이 없습니다.', issues = []) {
     const body = document.getElementById('consultingDirectoryBody'); body.replaceChildren();
-    const byApplication = consultingDirectorySort.startsWith('created-');
-    const dateLabel = byApplication ? '신청일' : '최근 변경';
-    document.getElementById('consultingDirectoryDate').textContent = dateLabel;
     consultingExportPage = items.filter(item => item.readOnly !== true);
     for (const item of items) if (item.readOnly === true) consultingExportStudents.delete(item.applicationId);
     updateConsultingExportSelection();
-    if (!items.length && !issues.length) { const row = document.createElement('tr'), cell = createConsultingCell(empty); cell.colSpan = 5; cell.className = 'empty-msg'; row.appendChild(cell); body.appendChild(row); return; }
-    for (const item of items) {
-        const row = document.createElement('tr');
-        const student = createConsultingCell(''), name = document.createElement('strong'), contact = document.createElement('span');
-        name.textContent = item.studentName || item.studentNameMask || '이름 확인 필요'; contact.textContent = item.phoneMask;
-        if (consultingExportLimit && item.readOnly !== true) {
-            const label = document.createElement('label'), checkbox = document.createElement('input'), identity = document.createElement('div');
-            label.className = 'consulting-export-person';
-            checkbox.type = 'checkbox';
-            checkbox.dataset.exportStudent = item.applicationId;
-            checkbox.setAttribute('aria-label', `${consultingExportStudentLabel(item)} 선택`);
-            checkbox.checked = consultingExportStudents.has(item.applicationId);
-            checkbox.addEventListener('change', () => selectConsultingExportStudent(item, checkbox.checked));
-            identity.append(name, contact); label.append(checkbox, identity); student.appendChild(label);
-        } else { const identity = document.createElement('div'); identity.append(name, contact); student.append(identity); }
-        const stateCell = createConsultingCell(''), badge = document.createElement('span');
-        badge.className = 'consulting-admin-badge'; badge.textContent = `${item.stateLabel}${item.held ? ' · 보류' : ''}${item.readOnly && item.managementAvailable !== true ? ' · 조회 전용' : ''}`;
-        badge.dataset.phase = item.held ? 'attention' : Object.hasOwn(consultingPhaseTitles, item.phase) ? item.phase : '';
-        stateCell.append(badge);
-        row.append(student, stateCell, createConsultingCell(item.nextAction), createConsultingCell(formatConsultingDate(byApplication ? item.createdAt : item.updatedAt)));
-        const cell = createConsultingCell(''), button = document.createElement('button'); cell.className = 'consulting-admin-row-action'; button.type = 'button'; button.className = 'consulting-btn consulting-btn-primary'; button.textContent = '학생 상세'; button.addEventListener('click', () => openConsultingStudent(item)); cell.appendChild(button); row.appendChild(cell);
-        [...row.children].forEach((node, index) => { node.dataset.label = ['학생', '현재 상태', '다음 할 일', dateLabel, '관리 액션'][index]; });
-        body.appendChild(row);
-    }
-    appendConsultingDirectoryIssues(body, issues);
-}
-function sortConsultingApplicants(items, sort) {
-    const direction = sort.endsWith('-asc') ? 1 : -1;
-    if (sort.startsWith('name-')) {
-        const collator = new Intl.Collator('ko', { numeric: true });
-        const name = item => item.studentName || item.studentNameMask || '';
-        items.sort((a, b) => direction * collator.compare(name(a), name(b)));
-        return;
-    }
-    const field = sort.startsWith('created-') ? 'createdAt' : 'updatedAt';
-    items.sort((a, b) => {
-        const left = Date.parse(a[field]), right = Date.parse(b[field]);
-        if (!Number.isFinite(left) || !Number.isFinite(right)) return Number.isFinite(right) - Number.isFinite(left);
-        return direction * (left - right);
+    directoryGrid.render(directoryGrid.view('consulting'), body, items, empty, issues, openConsultingStudent, item => {
+        if (!consultingExportLimit || item.readOnly) return null;
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.dataset.exportStudent = item.applicationId;
+        checkbox.setAttribute('aria-label', consultingExportStudentLabel(item) + ' 선택');
+        checkbox.checked = consultingExportStudents.has(item.applicationId);
+        checkbox.addEventListener('change', () => selectConsultingExportStudent(item, checkbox.checked));
+        return checkbox;
     });
 }
 
-async function readConsultingDirectory(generation, phase, sort, cached) {
-    const payment = phase === 'payment';
+function consultingDirectoryOwner() {
+    try {
+        const id = window.localStorage?.getItem('userId'), role = window.localStorage?.getItem('userRole');
+        return id && role ? JSON.stringify([id, role, CONFIG.api.consulting]) : null;
+    } catch { return null; }
+}
+
+function consultingDirectoryMatches(item, phase) {
+    if (phase === 'all') return true;
+    if (phase === 'payment') return item.phase === 'intake' && item.applicationState === 'PAYMENT_REVIEW'
+        && !item.caseId && !item.rejected && !item.inviteRevoked && !item.deleting;
+    if (phase === 'attention') return item.phase === 'attention' || item.held || item.rejected || item.inviteRevoked || item.deleting === true;
+    return item.phase === phase;
+}
+
+async function readConsultingDirectory(generation, phase, signal) {
     const items = [], issues = [], seen = new Set();
     let cursor = null, unavailableCount = 0, recoveryPending = false, exportLimit;
-    if (cached) return consultingDirectorySlice(cached);
     do {
-        const data = await requestConsultingAdmin('admin_list_consulting_students', { phase: payment ? 'intake' : phase, cursor, productType: 'consulting' });
+        const data = await requestConsultingAdmin('admin_list_consulting_students', {
+            phase, cursor, productType: 'consulting', pageSize: consultingDirectoryFetchSize
+        }, signal);
         if (generation !== consultingWorkspaceGeneration) return;
-        if (!Array.isArray(data.items) || data.items.length > 20 || data.items.some(item => !/^APP_[0-9a-f-]{36}$/i.test(item?.applicationId || '') || !/^[A-Za-z0-9_-]{8,200}$/.test(item?.sourceResponseId || '')) || data.nextCursor && (typeof data.nextCursor !== 'string' || data.nextCursor.length > 1600)) throw new Error('목록 형식을 확인할 수 없습니다.');
-        const rows = consultingDirectoryIssueRows(data);
+        const maximum = data.pageSize === consultingDirectoryFetchSize ? consultingDirectoryFetchSize : 20;
+        if (data.phase != null && data.phase !== phase || data.productType != null && data.productType !== 'consulting'
+            || !Array.isArray(data.items) || data.items.length > maximum || data.items.some(item => !/^APP_[0-9a-f-]{36}$/i.test(item?.applicationId || '') || !/^[A-Za-z0-9_-]{8,200}$/.test(item?.sourceResponseId || '')) || data.nextCursor && (typeof data.nextCursor !== 'string' || data.nextCursor.length > 1600)) throw new Error('목록 형식을 확인할 수 없습니다.');
+        const rows = consultingDirectoryIssueRows(data, maximum);
         issues.push(...rows);
         unavailableCount += data.unavailableCount || 0;
         recoveryPending ||= Boolean(data.recoveryPending);
         const limit = Number.isSafeInteger(data.exportLimit) && data.exportLimit > 0 ? data.exportLimit : 0;
         exportLimit = Math.min(exportLimit ?? limit, limit);
-        for (const item of data.items) {
-            if (payment && (item.phase !== 'intake' || item.applicationState !== 'PAYMENT_REVIEW' || item.caseId || item.rejected || item.inviteRevoked || item.deleting)) continue;
-            items.push(item);
-        }
+        items.push(...data.items);
         cursor = data.nextCursor || null;
         if (!cursor) break;
         if (seen.has(cursor)) throw new Error('목록 페이지가 반복됩니다.');
         seen.add(cursor);
         consultingWorkspaceStatus('consultingDirectoryStatus', `전체 목록을 확인하고 있습니다. · ${items.length}명`);
     } while (cursor);
-    const meta = { unavailableCount, unidentifiedCount: unavailableCount - issues.length, recoveryPending, exportLimit };
-    sortConsultingApplicants(items, sort);
-    consultingDirectoryResults = { ...meta, items, issueRows: payment ? [] : issues };
-    return consultingDirectorySlice(consultingDirectoryResults);
+    return { phase, items, issues, unavailableCount, recoveryPending, exportLimit };
 }
 
-function consultingDirectorySlice({ items, issueRows, ...meta }) {
+function consultingDirectorySlice(source, phase, sort) {
+    const { unavailableCount, recoveryPending, exportLimit } = source;
+    const meta = { unavailableCount, unidentifiedCount: unavailableCount - source.issues.length, recoveryPending, exportLimit };
+    const grid = directoryGrid.view('consulting');
+    const scope = source.items.filter(item => consultingDirectoryMatches(item, phase));
+    const items = directoryGrid.select(grid,scope,sort);
+    const issueRows = phase === 'payment' || directoryGrid.filtering(grid) ? [] : source.issues;
+
     const total = items.length, size = total + issueRows.length;
     const offset = Math.min(consultingDirectoryCursor || 0, Math.max(0, Math.ceil(size / 20) - 1) * 20);
     consultingDirectoryCursor = offset;
     consultingDirectoryPreviousCursors.length = offset / 20;
-    return { ...meta, total, items: items.slice(offset, offset + 20),
+    return { ...meta, total, scope: scope.length, items: items.slice(offset, offset + 20),
         issueRows: issueRows.slice(Math.max(0, offset - total), Math.max(0, offset + 20 - total)),
         nextCursor: offset + 20 < size ? offset + 20 : null };
 }
 
-async function loadConsultingDirectory(cached = null) {
-    if (!cached) consultingDirectoryResults = null;
+function showConsultingDirectory(source, phase) {
+    const data = consultingDirectorySlice(source, phase, consultingDirectorySort);
+    const grid = directoryGrid.view('consulting');
+    const recoveryLabel = document.querySelector('#contactRecoveryPanel summary');
+    if (recoveryLabel) recoveryLabel.textContent = data.recoveryPending ? '연락처 정정 대기 · 확인하기' : '연락처 정정 요청';
+    const issues = data.issueRows;
+    consultingExportLimit = data.exportLimit;
+    if (!consultingExportLimit) resetConsultingExport();
+    consultingDirectoryNextCursor = data.nextCursor || null;
+    renderConsultingDirectory(data.items, directoryGrid.filtering(grid) ? '해당 조건의 학생이 없습니다.' : phase === 'payment' ? '입금 미확인 신청이 없습니다.' : undefined, issues);
+    document.getElementById('consultingDirectoryPage').textContent = `${consultingDirectoryPreviousCursors.length + 1}페이지 · ${data.items.length}명`;
+    const title = { payment: '입금 미확인 (보류·정보 보완 포함)', all: '전체 신청', attention: '보류·거절·초대 취소' }[phase] || consultingPhaseTitles[phase];
+    const { unavailableCount: unavailable, unidentifiedCount: unidentified, total } = data;
+    const count = data.scope === total ? `총 ${total}명` : `결과 ${total}명 / 총 ${data.scope}명`;
+    const warning = unavailable ? ` · 확인 필요 ${unavailable}건${unidentified ? ` · 개별 정보 확인 전 ${unidentified}건` : ''}${directoryGrid.filtering(grid) ? ' (필터 초기화 후 확인)' : phase === 'payment' ? ' (전체 목록에서 확인)' : ''}` : '';
+    consultingWorkspaceStatus('consultingDirectoryStatus', `${title} · ${count}${warning}${consultingDirectoryNextCursor ? ' · 다음 페이지가 있습니다.' : ''}`, unavailable ? 'error' : 'success');
+    if (grid.position) directoryGrid.restore(grid,document.getElementById('consultingDirectoryBody'));
+    return data.items;
+}
+
+async function loadConsultingDirectory(mode = 'refresh') {
     clearTimeout(consultingWrittenUnreadTimer);
+    cancelConsultingDirectoryRequest();
     const generation = ++consultingWorkspaceGeneration, phase = consultingWorkspacePhase;
-    const panel = document.getElementById('consultingDirectoryPanel'); panel.setAttribute('aria-busy', 'true');
+    const grid = directoryGrid.view('consulting');
+    if (mode !== 'return') grid.position = null;
+    if (mode === 'page') directoryGrid.firstRow(grid);
+    const serverPhase = phase === 'payment' ? 'intake' : phase;
+    const owner = consultingDirectoryOwner(), cached = consultingDirectoryResults;
+    const reusable = owner && cached && cached.owner === owner
+        && (cached.phase === 'all' || cached.phase === serverPhase)
+        && Date.now() >= cached.at && Date.now() - cached.at < consultingDirectoryFreshMs;
+    const panel = document.getElementById('consultingDirectoryPanel');
+    panel.setAttribute('aria-busy', 'true');
     document.getElementById('consultingDirectoryPrevious').disabled = true;
     document.getElementById('consultingDirectoryNext').disabled = true;
-    document.getElementById('consultingDirectoryPage').textContent = '';
-    renderConsultingDirectory([], '학생 목록을 불러오고 있습니다.');
-    consultingWorkspaceStatus('consultingDirectoryStatus', '학생 목록을 불러오고 있습니다.');
     try {
-        const data = await readConsultingDirectory(generation, phase, consultingDirectorySort, cached);
+        if (reusable) {
+            const visible = mode === 'refresh' ? null : showConsultingDirectory(cached, phase);
+            if ((mode === 'navigate' || mode === 'page') && !cached.refreshing) {
+                void loadConsultingWrittenUnread(generation, visible);
+                return;
+            }
+            cached.refreshing = true;
+            consultingWorkspaceStatus('consultingDirectoryStatus', '최신 신청 내역을 확인하고 있습니다.');
+        } else {
+            if (cached && cached.owner !== owner) resetConsultingExport();
+            consultingDirectoryResults = null;
+            grid.options.clear();
+            document.getElementById('consultingDirectoryPage').textContent = '';
+            renderConsultingDirectory([], '학생 목록을 불러오고 있습니다.');
+            consultingWorkspaceStatus('consultingDirectoryStatus', '학생 목록을 불러오고 있습니다.');
+        }
+        consultingDirectoryRequest = typeof AbortController === 'function' ? new AbortController() : null;
+        const source = await readConsultingDirectory(generation, serverPhase, consultingDirectoryRequest?.signal);
         if (generation !== consultingWorkspaceGeneration) return;
-        const recoveryLabel = document.querySelector('#contactRecoveryPanel summary');
-        if (recoveryLabel) recoveryLabel.textContent = data.recoveryPending ? '연락처 정정 대기 · 확인하기' : '연락처 정정 요청';
-        const issues = data.issueRows;
-        consultingExportLimit = data.exportLimit;
-        if (!consultingExportLimit) resetConsultingExport();
-        consultingDirectoryNextCursor = data.nextCursor || null;
-        renderConsultingDirectory(data.items, phase === 'payment' ? '입금 미확인 신청이 없습니다.' : undefined, issues);
-        void loadConsultingWrittenUnread(generation, data.items);
-        document.getElementById('consultingDirectoryPage').textContent = `${consultingDirectoryPreviousCursors.length + 1}페이지 · ${data.items.length}명`;
-        const title = { payment: '입금 미확인 (보류·정보 보완 포함)', all: '전체 신청', attention: '보류·거절·초대 취소' }[phase] || consultingPhaseTitles[phase];
-        const { unavailableCount: unavailable, unidentifiedCount: unidentified, total } = data;
-        const count = `총 ${total}명`;
-        const warning = unavailable ? ` · 확인 필요 ${unavailable}건${unidentified ? ` · 개별 정보 확인 전 ${unidentified}건` : ''}${phase === 'payment' ? ' (전체 목록에서 확인)' : ''}` : '';
-        consultingWorkspaceStatus('consultingDirectoryStatus', `${title} · ${count}${warning}${consultingDirectoryNextCursor ? ' · 다음 페이지가 있습니다.' : ''}`, unavailable ? 'error' : 'success');
+        if (owner !== consultingDirectoryOwner()) { resetConsultingWorkspace(); return; }
+        consultingDirectoryResults = { ...source, owner, at: Date.now() };
+        const visible = showConsultingDirectory(consultingDirectoryResults, phase);
+        if (grid.position && !visible.some(item => item.applicationId === grid.position.id && item.sourceResponseId === grid.position.record)) {
+            document.getElementById('consultingDirectoryStatus').textContent += ' · 이전 신청이 현재 페이지에 없습니다.';
+        }
+        grid.position = null;
+        void loadConsultingWrittenUnread(generation, visible);
     } catch (_error) {
         if (generation !== consultingWorkspaceGeneration) return;
+        invalidateConsultingDirectory();
         resetConsultingExport();
+        document.getElementById('consultingDirectoryPage').textContent = '';
+        document.getElementById('consultingWrittenUnread')?.replaceChildren();
+        grid.options.clear();
+        consultingDirectoryPreviousCursors = [];
         consultingDirectoryNextCursor = null; renderConsultingDirectory([], '학생 목록을 불러오지 못했습니다.');
         consultingWorkspaceStatus('consultingDirectoryStatus', '학생 목록을 불러오지 못했습니다. 최신 서버 적용·권한·접수 설정을 확인한 뒤 목록을 새로고침해주세요.', 'error');
     } finally {
-        if (generation === consultingWorkspaceGeneration) { panel.setAttribute('aria-busy', 'false'); document.getElementById('consultingDirectoryPrevious').disabled = !consultingDirectoryPreviousCursors.length; document.getElementById('consultingDirectoryNext').disabled = !consultingDirectoryNextCursor; }
+        if (generation === consultingWorkspaceGeneration) {
+            consultingDirectoryRequest = null;
+            panel.setAttribute('aria-busy', 'false');
+            document.getElementById('consultingDirectoryPrevious').disabled = !consultingDirectoryPreviousCursors.length;
+            document.getElementById('consultingDirectoryNext').disabled = !consultingDirectoryNextCursor;
+        }
     }
 }
 async function loadConsultingWrittenUnread(generation, students) {
     const panel = document.getElementById('consultingWrittenUnread');
     if (!panel || generation !== consultingWorkspaceGeneration || document.hidden || document.getElementById('consultingDirectoryPanel').hidden || !document.getElementById('section-consulting')?.offsetParent) return;
     try {
-        const data = await requestConsultingAdmin('admin_list_written_unread', {});
+        const source = consultingDirectoryResults;
+        const unread = source?.unread || { at: Date.now(), request: requestConsultingAdmin('admin_list_written_unread', {}) };
+        if (source) source.unread = unread;
+        const data = await unread.request;
         if (generation !== consultingWorkspaceGeneration) return;
         if (!Array.isArray(data.items) || data.items.length > 25 || data.items.some(row => !/^CASE_[0-9a-f-]{36}$/i.test(row?.caseId || ''))) return;
         panel.replaceChildren(); panel.hidden = !data.items.length;
@@ -303,16 +469,26 @@ async function loadConsultingWrittenUnread(generation, students) {
                 link.href = `/2027-jungsi-consulting/written-session?caseId=${encodeURIComponent(row.caseId)}`; panel.append(link);
             });
         }
-        consultingWrittenUnreadTimer = setTimeout(() => loadConsultingWrittenUnread(generation, students), 30000);
-    } catch (_error) { if (generation === consultingWorkspaceGeneration) panel.hidden = true; }
+        const delay = Math.max(0, Math.min(30000, unread.at + 30000 - Date.now()));
+        consultingWrittenUnreadTimer = setTimeout(() => {
+            if (generation !== consultingWorkspaceGeneration) return;
+            if (source) source.unread = null;
+            void loadConsultingWrittenUnread(generation, students);
+        }, delay);
+    } catch (_error) {
+        if (generation === consultingWorkspaceGeneration) {
+            if (consultingDirectoryResults) consultingDirectoryResults.unread = null;
+            panel.hidden = true;
+        }
+    }
 }
 function nextConsultingDirectoryPage() {
     if (!consultingDirectoryNextCursor) return;
-    consultingDirectoryPreviousCursors.push(consultingDirectoryCursor); consultingDirectoryCursor = consultingDirectoryNextCursor; return loadConsultingDirectory(consultingDirectoryResults);
+    consultingDirectoryPreviousCursors.push(consultingDirectoryCursor); consultingDirectoryCursor = consultingDirectoryNextCursor; return loadConsultingDirectory('page');
 }
 function previousConsultingDirectoryPage() {
     if (!consultingDirectoryPreviousCursors.length) return;
-    consultingDirectoryCursor = consultingDirectoryPreviousCursors.pop(); return loadConsultingDirectory(consultingDirectoryResults);
+    consultingDirectoryCursor = consultingDirectoryPreviousCursors.pop(); return loadConsultingDirectory('page');
 }
 
 function consultingExportStudentLabel(item) {
@@ -322,7 +498,8 @@ function consultingExportStudentLabel(item) {
 function updateConsultingExportSelection() {
     document.getElementById('consultingDirectoryExportTools').hidden = !consultingExportLimit;
     const count = consultingExportStudents.size;
-    document.getElementById('consultingExportCount').textContent = consultingExportLimit ? `${count}명 선택 · 최대 ${consultingExportLimit}명` : '';
+    const outside = count - new Set(consultingExportPage.filter(item => consultingExportStudents.has(item.applicationId)).map(item => item.applicationId)).size;
+    document.getElementById('consultingExportCount').textContent = consultingExportLimit ? `${count}명 선택 · 최대 ${consultingExportLimit}명` + (outside > 0 ? ` · 현재 페이지 밖 ${outside}명 포함` : '') : '';
     document.getElementById('consultingExportOpen').disabled = !count;
     document.getElementById('consultingExportClear').disabled = !count;
     const pageButton = document.getElementById('consultingExportPageSelect');
@@ -505,6 +682,7 @@ async function downloadConsultingExport() {
 }
 
 async function loadConsultingWorkspaceStudent(route) {
+    cancelConsultingDirectoryRequest();
     const generation = ++consultingWorkspaceGeneration;
     clearConsultingWorkspaceStudent();
     consultingWorkspaceReference = route.caseId ? { caseId: route.caseId } : { applicationId: route.applicationId, sourceResponseId: route.sourceResponseId };
@@ -520,11 +698,15 @@ async function loadConsultingWorkspaceStudent(route) {
         consultingWorkspaceStudent = data;
         document.getElementById('consultingStudentTitle').textContent = `${data.contact.studentName || data.student.studentNameMask} · 학생 상세`;
         const stage = document.getElementById('consultingStudentStage');
-        if (stage) { stage.textContent = data.student.stateLabel; stage.dataset.phase = data.student.held ? 'attention' : Object.hasOwn(consultingPhaseTitles, data.student.phase) ? data.student.phase : ''; }
-        document.getElementById('consultingStudentState').textContent = `${data.student.stateLabel}${data.student.held ? ' · 보류 중' : ''} · 최근 변경 ${formatConsultingDate(data.student.updatedAt)}`;
-        const progress = document.getElementById('consultingStudentProgress'), phaseIndex = Object.keys(consultingPhaseTitles).indexOf(data.student.phase); progress.replaceChildren();
-        Object.entries(consultingPhaseTitles).forEach(([phase, title], index) => { const item = document.createElement('li'); item.textContent = title; item.dataset.progress = index < phaseIndex ? 'complete' : index === phaseIndex ? 'current' : 'upcoming'; if (index === phaseIndex) item.setAttribute('aria-current', 'step'); progress.appendChild(item); });
-        const next = document.getElementById('consultingStudentNextAction'); next.textContent = `다음 할 일 · ${data.student.nextAction}`;
+        const journey = data.student.progress;
+        if (stage) { stage.textContent = journey?.current || data.student.stateLabel; stage.dataset.phase = data.student.held ? 'attention' : Object.hasOwn(consultingPhaseTitles, data.student.phase) ? data.student.phase : ''; }
+        document.getElementById('consultingStudentState').textContent = [
+            journey ? '' : data.student.stateLabel + (data.student.held ? ' · 보류 중' : ''),
+            '신청일 ' + progressDate(journey?.submittedAt || data.student.createdAt), progressSchedule(journey?.steps?.schedule)
+        ].filter(Boolean).join(' · ');
+        showAdminProgress('consultingStudentHistory', data, { ...consultingWorkspaceReference, productType: 'consulting' }, 'admin_get_consulting_student');
+        renderConsultingProfile(data);
+        const next = document.getElementById('consultingStudentNextAction'); next.textContent = `다음 할 일 · ${progressAction(journey, data.student.nextAction)}`;
         document.getElementById('consultingStudentIdentifiers').textContent = `신청 ${data.application.applicationId}${data.case ? `\n케이스 ${data.case.caseId}` : ''}\n신청 수정 버전 ${data.application.revision}`;
         for (const id of ['consultingScheduleCaseId', 'consultingReportCaseId', 'consultingServiceCaseId']) document.getElementById(id).value = data.readOnly ? '' : (data.case?.caseId || '');
         const chatLink = document.getElementById('consultingWrittenChatLink');
@@ -538,23 +720,199 @@ async function loadConsultingWorkspaceStudent(route) {
         document.getElementById('consultingStudentTitle').focus({ preventScroll: true });
     } catch (_error) {
         if (generation !== consultingWorkspaceGeneration) return;
+        invalidateConsultingDirectory();
         clearConsultingWorkspaceStudent(); panel.hidden = false;
         consultingWorkspaceStatus('consultingStudentStatus', '학생 상세를 불러오지 못했습니다. 목록으로 돌아가 학생을 다시 선택하거나 정보를 새로고침해주세요.', 'error');
         consultingWorkspaceReference = route.caseId ? { caseId: route.caseId } : { applicationId: route.applicationId, sourceResponseId: route.sourceResponseId };
     } finally { if (generation === consultingWorkspaceGeneration) panel.setAttribute('aria-busy', 'false'); }
 }
+if (typeof ResizeObserver === 'function') {
+    const dockObserver = new ResizeObserver(entries => {
+        for (const { target } of entries) target.parentElement.style.setProperty('--admin-dock-height', (target.offsetHeight + 12) + 'px');
+    });
+    document.querySelectorAll('.admin-detail-dock').forEach(dock => dockObserver.observe(dock));
+}
+
+const consultingJourney = ['overview', 'activation', 'materials', 'written', 'report', 'final', 'completed'];
+let consultingSelectedStep = '';
+function currentConsultingStep(data) {
+    const { application, student, case: record } = data;
+    const steps = student.progress?.steps || {};
+    if (data.readOnly || student.held || student.phase === 'attention' || record?.serviceHold
+        || application.inviteRevoked || application.inputReviewRequired || application.deletionJob
+        || ['hold', 'input_review', 'rejected'].includes(application.paymentReviewStatus)
+        || ['unknown', 'held', 'closed'].includes(steps.payment?.code) || ['rejected', 'review'].includes(steps.application?.code)) return 'overview';
+    if (!record) return application.applicationState === 'INVITED' ? 'activation' : 'overview';
+    if (steps.survey?.code === 'review') return 'materials';
+    if (steps.report?.code === 'correcting') return 'report';
+    switch (record.workflowState) {
+    case 'ONBOARDING': return 'activation';
+    case 'SURVEY_DRAFT': case 'MATERIAL_REVIEW': case 'SUPPLEMENT_REQUIRED': return 'materials';
+    case 'AVAILABILITY_REQUIRED': case 'SCHEDULING': case 'WRITTEN_SESSION_BOOKED': return 'written';
+    case 'WRITTEN_SESSION_COMPLETED': case 'REPORT_DRAFT': case 'REPORT_GENERATING':
+    case 'REPORT_REVIEW': case 'REPORT_SCHEDULED': case 'REPORT_PUBLISHED': return 'report';
+    case 'FINAL_CALL_SCHEDULING': case 'FINAL_CALL_BOOKED': return 'final';
+    case 'SERVICE_COMPLETED': case 'COMPLETED': return 'completed';
+    default: return 'overview';
+    }
+}
+
+function setConsultingProfileExpanded(expanded) {
+    const toggle = document.getElementById('consultingProfileToggle');
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.textContent = expanded ? '성적·지망 접기' : '성적·지망 보기';
+    const profile = document.getElementById('consultingStudentProfile');
+    profile.hidden = !expanded;
+    if (expanded) profile.scrollTop = 0;
+}
+function toggleConsultingProfile() {
+    setConsultingProfileExpanded(document.getElementById('consultingStudentProfile').hidden);
+}
+function syncConsultingReviewDock() {
+    const dock = document.getElementById('consultingStudentDock');
+    const reviewing = consultingSelectedStep === 'report' && document.getElementById('consultingReportWorkspace')?.hasAttribute('data-shared-review');
+    if (reviewing && dock.dataset.reviewProfile === undefined) {
+        dock.dataset.reviewProfile = document.getElementById('consultingStudentProfile').hidden ? 'closed' : 'open';
+        setConsultingProfileExpanded(false);
+    } else if (!reviewing && dock.dataset.reviewProfile !== undefined) {
+        const restore = dock.dataset.reviewProfile === 'open' && !document.getElementById('consultingProfileToggle').hidden;
+        delete dock.dataset.reviewProfile;
+        setConsultingProfileExpanded(restore);
+    }
+}
+async function refreshConsultingProfileAfterReview(caseId) {
+    const student = consultingWorkspaceStudent;
+    if (student?.case?.caseId !== caseId || !student.profile || student.readOnly || !student.permissions?.materials) return;
+    const profile = document.getElementById('consultingStudentProfile');
+    const pending = { status: 'loading' };
+    student.profile = pending;
+    profile.textContent = '검수한 성적을 다시 확인하고 있습니다.';
+    try {
+        const data = await requestConsultingAdmin('admin_get_consulting_student', { ...consultingWorkspaceReference, productType: 'consulting' });
+        if (student !== consultingWorkspaceStudent || student.profile !== pending) return;
+        student.profile = data.case?.caseId === caseId && data.application?.applicationId === student.application.applicationId
+            && data.student?.applicationId === student.student.applicationId && data.student?.sourceResponseId === student.student.sourceResponseId
+            && !data.readOnly && data.permissions?.materials === true ? data.profile : null;
+    } catch {
+        if (student !== consultingWorkspaceStudent || student.profile !== pending) return;
+        student.profile = { status:'unavailable' };
+    }
+    renderConsultingProfile(student, !profile.hidden);
+}
+function renderConsultingProfile(data, expanded = !window.matchMedia?.('(max-width: 760px), (max-height: 560px)').matches) {
+    const profile = data.profile, panel = document.getElementById('consultingStudentProfile');
+    const toggle = document.getElementById('consultingProfileToggle');
+    document.getElementById('consultingStudentPhone').textContent = data.student.phoneMask || data.application.phoneMask || '';
+    panel.replaceChildren();
+    toggle.hidden = data.readOnly === true || !data.case || data.permissions?.materials !== true || !profile;
+    if (toggle.hidden) { setConsultingProfileExpanded(false); return; }
+    const add = (parent, tag, text, className) => {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text) node.textContent = text;
+        parent.appendChild(node);
+        return node;
+    };
+    setConsultingProfileExpanded(expanded);
+    if (profile.status !== 'ready' || !Array.isArray(profile.scores?.records) || !Array.isArray(profile.rankedChoices)) {
+        add(panel, 'p', '성적과 지망을 불러오지 못했습니다. 학생 정보를 새로고침해 주세요.');
+        return;
+    }
+    const { examYear, examType, records } = profile.scores;
+    const exam = examType === 'csat' ? (examYear ? (examYear + 1) + '학년도 ' : '') + '수능'
+        : ({ june_mock: '6월 모의평가', september_mock: '9월 모의평가' })[examType] || '시험 구분 미확인';
+    const review = { approved: '승인본', resubmitted: '최신 재제출본', submitted: '최신 제출본' }[profile.review];
+    const source = profile.scoreSource === 'verified' ? '성적표 검수' : '학생 입력';
+    add(panel, 'p', [exam, review, source, '표준점수 / 백분위 / 등급'].filter(Boolean).join(' · '), 'consulting-score-key');
+    const scores = add(panel, 'div', '', 'consulting-score-strip');
+    const inquiries = records.filter(r => r.area === 'inquiry');
+    const fields = [['korean','국어'], ['math','수학'], ['english','영어'], ['inquiry','탐구 1'], ['inquiry','탐구 2'], ['korean_history','한국사']];
+    for (const [area, label] of fields) {
+        const row = area === 'inquiry' ? inquiries.shift() : records.find(item => item.area === area);
+        const cell = add(scores, 'div');
+        const subject = row?.selection || row?.subject;
+        add(cell, 'span', subject && subject !== label ? label + ' · ' + subject : label);
+        const grade = row?.grade != null ? row.grade + '등급' : '';
+        const raw = row?.rawScore != null ? '원점수 ' + row.rawScore : '';
+        const scaled = row?.standardScore != null || row?.percentile != null;
+        const score = scaled ? [row.standardScore ?? '–', row.percentile ?? '–', row.grade ?? '–'].join(' / ')
+            : [raw, grade].filter(Boolean).join(' · ');
+        add(cell, 'strong', score || '미입력');
+        if (row?.converted) {
+            const basis = { csat: '수능', csat_estimate: '수능', september_mock: '9월 모평' }[row.conversionExam];
+            add(cell, 'small', [row.conversionYear, basis, '환산 추정', scaled ? raw : ''].filter(Boolean).join(' '));
+        }
+    }
+    const choices = add(panel, 'ol', '', 'consulting-rank-strip');
+    for (let index = 0; index < 3; index++) {
+        const entry = add(choices, 'li'), choice = profile.rankedChoices[index];
+        add(entry, 'strong', (index + 1) + '지망');
+        add(entry, 'span', [choice?.university || choice?.region, choice?.track].filter(Boolean).join(' · ') || '미기재');
+    }
+}
+
+function moveConsultingStep(offset) {
+    const button = document.getElementById(offset === 0 ? 'consultingStepCurrent' : offset > 0 ? 'consultingStepNext' : 'consultingStepPrev');
+    if (!button.disabled) selectConsultingStudentTab(button.dataset.target);
+}
+function renderConsultingSteps(data, tab, allowed, current) {
+    const times = data.milestones || {};
+    const dates = { overview: times.payment, activation: times.activation,
+        materials: data.student.progress?.steps?.survey?.code === 'approved' ? times.survey : null,
+        written: times.written, report: times.report, final: times.completed };
+    const index = consultingJourney.indexOf(current);
+    document.querySelectorAll('#consultingStudentProgress [data-journey]').forEach(item => {
+        const key = item.dataset.journey;
+        item.setAttribute('aria-current', key === current ? 'step' : 'false');
+        item.dataset.progress = key === current ? 'current' : consultingJourney.indexOf(key) < index ? 'complete' : 'upcoming';
+        const time = item.querySelector('small');
+        const date = dates[key];
+        time.textContent = date && Number.isFinite(Date.parse(date)) ? progressDate(date).replace(/^\d{4}\.\s*/, '') : '';
+        time.title = time.textContent ? progressDate(date) + ' 한국시간' : '';
+    });
+    const available = consultingJourney.filter(key => allowed[key]);
+    const pos = available.indexOf(tab);
+    for (const [id, target] of [['Prev', available[pos - 1]], ['Next', pos < 0 ? null : available[pos + 1]], ['Current', current]]) {
+        const button = document.getElementById('consultingStep' + id);
+        button.disabled = !target || !allowed[target] || tab === target;
+        button.dataset.target = target || '';
+    }
+    document.getElementById('consultingCompletionSummary').textContent = allowed.completed
+        ? [times.completed ? '완료 ' + progressDate(times.completed) : '완료 시각 기록 없음',
+            times.report && '보고서 공개 ' + progressDate(times.report)].filter(Boolean).join(' · ') : '';
+}
+
 async function showConsultingStudentTab(requested) {
     const data = consultingWorkspaceStudent;
     if (!data) return;
     const canWork = Boolean(data.case && !data.readOnly);
-    const allowed = { overview: true, materials: canWork && data.permissions?.materials === true, written: canWork && data.permissions?.schedule === true,
-        report: canWork && data.permissions?.report === true, final: canWork && data.permissions?.finalCall === true, service: canWork };
-    const submitted = Boolean(data.case?.workflowState && !['ONBOARDING', 'SURVEY_DRAFT'].includes(data.case.workflowState));
-    const tab = requested ? (allowed[requested] === true ? requested : 'overview') : (submitted && allowed.materials ? 'materials' : 'overview');
-    for (const id of ['consultingStudentProgress', 'consultingStudentNextAction']) document.getElementById(id).hidden = tab === 'report';
+    const current = currentConsultingStep(data);
+    const allowed = { overview: true, activation: !data.readOnly && (canWork || current === 'activation'),
+        materials: canWork && data.permissions?.materials === true, written: canWork && data.permissions?.schedule === true,
+        report: canWork && data.permissions?.report === true, final: canWork && data.permissions?.finalCall === true,
+        completed: canWork && ['SERVICE_COMPLETED', 'COMPLETED'].includes(data.case.workflowState), service: canWork };
+    const target = requested || current;
+    const tab = allowed[target] === true ? target : 'overview';
+    consultingSelectedStep = tab;
+    syncConsultingReviewDock();
+    renderConsultingSteps(data, tab, allowed, current);
     document.getElementById('consultingMaterialAccess').hidden = !canWork || allowed.materials;
-    document.querySelectorAll('[data-student-tab]').forEach(button => { button.disabled = !allowed[button.dataset.studentTab]; button.setAttribute('aria-current', button.dataset.studentTab === tab ? 'page' : 'false'); });
-    document.querySelectorAll('[data-workspace-pane]').forEach(pane => { pane.hidden = pane.dataset.workspacePane !== tab; });
+    document.querySelectorAll('[data-student-tab]').forEach(button => {
+        button.disabled = !allowed[button.dataset.studentTab];
+        button.setAttribute('aria-current', button.dataset.studentTab === tab ? 'page' : 'false');
+    });
+    const paneKey = tab === 'activation' ? 'overview' : tab;
+    document.querySelectorAll('[data-workspace-pane]').forEach(pane => { pane.hidden = pane.dataset.workspacePane !== paneKey; });
+    document.getElementById('consultingDetailTitle').textContent = tab === 'activation' ? '인증·동의' : '신청·입금 정보';
+    const activation = document.getElementById('consultingActivationSummary');
+    activation.hidden = tab !== 'activation';
+    if (!activation.hidden) {
+        const state = data.student.progress?.steps?.activation?.label || (data.case ? '이용 인증 완료' : data.student.stateLabel);
+        document.getElementById('consultingActivationInfo').textContent = [state,
+            data.invitedAt && '초대 발급 ' + progressDate(data.invitedAt),
+            data.milestones?.activation && '인증 완료 ' + progressDate(data.milestones.activation)].filter(Boolean).join(' · ');
+        activation.after?.(document.getElementById('consultingInviteActions'));
+    } else document.getElementById('consultingPaymentCorrection').after?.(document.getElementById('consultingInviteActions'));
     if (tab !== 'report' && typeof closeConsultingReportScoreReview === 'function') closeConsultingReportScoreReview();
     if (tab === 'written') {
         if (data.case.hasWrittenSession || data.case.hasWrittenHistory || ['AVAILABILITY_REQUIRED', 'SCHEDULING', 'WRITTEN_SESSION_BOOKED', 'WRITTEN_SESSION_COMPLETED'].includes(data.case.workflowState)) {
@@ -564,8 +922,9 @@ async function showConsultingStudentTab(requested) {
     }
     if (consultingWorkspaceLoadedTabs.has(tab)) return;
     if (tab === 'report' && typeof loadConsultingReportSource === 'function') {
+        consultingWorkspaceLoadedTabs.add(tab);
         const loaded = await loadConsultingReportSource(data.case.caseId);
-        if (loaded && consultingWorkspaceStudent?.case?.caseId === data.case.caseId) consultingWorkspaceLoadedTabs.add(tab);
+        if (!loaded && consultingWorkspaceStudent === data) consultingWorkspaceLoadedTabs.delete(tab);
         return;
     }
     if (tab === 'materials') {
@@ -587,5 +946,9 @@ async function openConsultingWorkspaceCase(item) {
         : tab === 'materials' ? ' 학생을 선택한 뒤 조사서·성적표에서 보완과 검수 상태를 확인하세요.'
             : ' 학생을 선택한 뒤 서면상담에서 일정을 확인하세요.';
 }
+window.addEventListener('storage', event => {
+    if ((event.key === 'userId' || event.key === 'userRole' || event.key === null) && (consultingDirectoryResults || consultingDirectoryRequest)
+        && consultingDirectoryResults?.owner !== consultingDirectoryOwner()) resetConsultingWorkspace();
+});
 window.addEventListener('pagehide', resetConsultingWorkspace);
 window.addEventListener('studycrack:session-ended', resetConsultingWorkspace);
