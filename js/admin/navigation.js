@@ -1,10 +1,9 @@
 const ADMIN_SECTIONS = ['dashboard', 'advanced-stats', 'sales-chart', 'students', 'tutors', 'notifications', 'qna', 'matching', 'consulting', 'calculator'];
 const ADMIN_CALCULATOR_PHASES = ['all', 'intake', 'onboarding', 'completed', 'expired', 'attention'];
 const ADMIN_CONSULTING_DEFAULT_SORT = 'created-desc';
-const ADMIN_CONSULTING_SORTS = ['name','created','payment','activation','survey','schedule','report','next',
-    'channel','application','current','scores','team','change','written','final','owner','exception'].flatMap(key => [key + '-asc', key + '-desc']);
+const ADMIN_CONSULTING_SORTS = [ADMIN_CONSULTING_DEFAULT_SORT, 'created-asc', 'updated-desc', 'updated-asc', 'name-asc', 'name-desc'];
 const ADMIN_CONSULTING_PHASES = ['all', 'payment', 'intake', 'onboarding', 'written', 'report', 'final', 'completed', 'attention'];
-const ADMIN_CONSULTING_TABS = ['overview', 'activation', 'materials', 'written', 'report', 'final', 'completed', 'service'];
+const ADMIN_CONSULTING_TABS = ['overview', 'materials', 'written', 'report', 'final', 'service'];
 let adminRestoringLocation = false;
 let adminNavigationReady = false;
 
@@ -29,8 +28,7 @@ function readAdminLocation(hash = window.location.hash) {
     }
     if (section !== 'consulting') return { section };
     const route = { section, phase: ADMIN_CONSULTING_PHASES.includes(params.get('phase')) ? params.get('phase') : 'all' };
-    const sort = params.get('sort')?.replace(/^updated-(asc|desc)$/, 'created-$1');
-    if (ADMIN_CONSULTING_SORTS.includes(sort)) route.sort = sort;
+    if (ADMIN_CONSULTING_SORTS.includes(params.get('sort'))) route.sort = params.get('sort');
     if (params.has('case')) {
         if (!/^CASE_[0-9a-f-]{36}$/i.test(params.get('case') || '') || params.has('student') || params.has('record')) return route;
         route.caseId = params.get('case');

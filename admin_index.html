@@ -410,32 +410,19 @@
         </div>
                 
         <div id="section-calculator" class="content-section calculator-admin">
-            <header class="calculator-admin-head directory-title"><div><p class="consulting-eyebrow">STUDYCRACK · 합격 계산기</p><h1>계산기 신청자 관리</h1><p class="consulting-caption">신청부터 입금 확인, 이용권 연결까지 한곳에서 관리하세요.</p></div><button type="button" class="consulting-btn consulting-btn-secondary" onclick="refreshCalculatorAdmin()">계산기 정보 새로고침</button></header>
+            <header class="calculator-admin-head"><div><p class="consulting-eyebrow">STUDYCRACK · 합격 계산기</p><h1>계산기 신청자 관리</h1><p class="consulting-caption">신청부터 입금 확인, 이용권 연결까지 한곳에서 관리하세요.</p></div><button type="button" class="consulting-btn consulting-btn-secondary" onclick="refreshCalculatorAdmin()">계산기 정보 새로고침</button></header>
             <p id="calculatorAdminOpeningNotice" class="calculator-admin-notice">합격 계산기는 12월 9일 오후 8시(한국시간) 공개 예정입니다. 승인 후에도 신청별 이용 기간을 확인해주세요.</p>
             <div id="calculatorAdminList">
-                <div class="directory-phase-filter" role="group" aria-label="이용자 명단 도구">
-                    <input id="calculatorGridSearch" type="search" maxlength="80" autocomplete="off" placeholder="이용자 이름 검색" aria-label="이용자 이름 검색">
-                    <select aria-label="계산기 신청 상태" id="calculatorDirectoryFilter" onchange="selectCalculatorAdminPhase(this.value)"><option value="all">전체 신청</option><option value="intake">입금 대기</option><option value="onboarding">이용 인증 대기</option><option value="completed">이용권 활성</option><option value="expired">기간 종료</option><option value="attention">보류·거절·확인 필요</option></select>
-                    <select id="calculatorDirectorySort" aria-label="정렬 기준"></select>
-                    <button id="calculatorGridFilter" type="button" aria-haspopup="dialog">필터</button>
-                    <button id="calculatorGridColumns" type="button" aria-haspopup="dialog">표시 열</button>
-                </div>
-                <div id="calculatorGridChips" class="directory-chips"></div>
-                <dialog id="calculatorGridDialog" class="directory-dialog" aria-label="이용자 명단 설정"></dialog>
+                <label class="directory-phase-filter">계산기 신청 상태<select id="calculatorDirectoryFilter" onchange="selectCalculatorAdminPhase(this.value)"><option value="all">전체 신청</option><option value="intake">입금 대기</option><option value="onboarding">이용 인증 대기</option><option value="completed">이용권 활성</option><option value="expired">기간 종료</option><option value="attention">보류·거절·확인 필요</option></select></label>
                 <p id="calculatorAdminListStatus" class="consulting-status" tabindex="-1" role="status" aria-live="polite"></p>
-                <div id="calculatorGridWrap" class="calculator-admin-table-wrap" role="region" aria-label="이용자 명단" tabindex="0"><table class="calculator-admin-table consulting-directory-table"><caption class="calculator-admin-sr-only">합격 계산기 신청자와 이용 상태</caption><thead><tr id="calculatorGridHead"></tr></thead><tbody id="calculatorAdminListBody"></tbody></table></div>
+                <div class="calculator-admin-table-wrap"><table class="calculator-admin-table consulting-directory-table"><caption class="calculator-admin-sr-only">합격 계산기 신청자와 이용 상태</caption><thead><tr><th scope="col">이용자</th><th scope="col">신청 상태</th><th scope="col">다음 할 일</th><th scope="col">신청일</th><th scope="col">승인일</th><th scope="col">상세</th></tr></thead><tbody id="calculatorAdminListBody"></tbody></table></div>
                 <div class="calculator-admin-pagination"><button id="calculatorAdminPrevious" type="button" class="consulting-btn consulting-btn-secondary" onclick="previousCalculatorAdminPage()" disabled>이전 신청 페이지</button><span id="calculatorAdminPage" class="consulting-caption"></span><button id="calculatorAdminNext" type="button" class="consulting-btn consulting-btn-secondary" onclick="nextCalculatorAdminPage()" disabled>다음 신청 페이지</button></div>
             </div>
-            <section id="calculatorAdminDetail" class="calculator-admin-detail admin-detail-view" hidden aria-labelledby="calculatorAdminDetailTitle">
-                <div class="calculator-admin-toolbar"><button type="button" class="consulting-btn consulting-btn-secondary" onclick="closeCalculatorAdminDetail()">← 계산기 신청 목록</button></div>
-                <header class="admin-detail-dock">
-                    <div class="admin-detail-heading"><h2 id="calculatorAdminDetailTitle" tabindex="-1">계산기 신청 상세</h2><span id="calculatorAdminState" class="calculator-admin-badge"></span></div>
-                    <div id="calculatorAdminNextAction" class="consulting-next-action"></div>
-                </header>
+            <section id="calculatorAdminDetail" class="calculator-admin-detail" hidden aria-labelledby="calculatorAdminDetailTitle">
+                <div class="calculator-admin-toolbar"><button type="button" class="consulting-btn consulting-btn-secondary" onclick="closeCalculatorAdminDetail()">← 계산기 신청 목록</button><span id="calculatorAdminState" class="calculator-admin-badge"></span></div>
+                <h2 id="calculatorAdminDetailTitle" class="calculator-admin-title" tabindex="-1">계산기 신청 상세</h2>
                 <p id="calculatorAdminDetailStatus" class="consulting-status" role="status" aria-live="polite"></p>
                 <div id="calculatorAdminDetailContent" class="calculator-admin-content" hidden>
-                    <p id="calculatorAdminContext" class="consulting-caption" hidden></p>
-                    <div id="calculatorAdminProgress" hidden></div>
                     <div id="calculatorAdminFacts" class="calculator-admin-facts"></div>
                     <section id="calculatorAdminSavedSection" class="calculator-admin-card" aria-label="계산기 저장 자료"><h3>자기신고 성적·지원 후보</h3><p class="consulting-caption">학생이 서버 저장에 동의한 최신 자료입니다. 컨설팅 검수 성적과 구분해주세요.</p><button type="button" class="consulting-btn consulting-btn-secondary" onclick="loadCalculatorAdminSavedInput()">저장 성적·지원 후보 보기</button><p id="calculatorAdminSavedStatus" class="consulting-status" role="status"></p><div id="calculatorAdminSavedInput"></div></section>
                     <details id="calculatorAdminInput" class="calculator-admin-card calculator-admin-disclosure" hidden>
@@ -473,16 +460,22 @@
         </div>
         <div id="section-consulting" class="content-section consulting-admin">
             <section id="consultingDirectoryPanel" aria-labelledby="consultingDirectoryTitle" aria-busy="false">
-                <header class="consulting-admin-head directory-title"><div><p class="consulting-eyebrow">STUDYCRACK · 정시 컨설팅</p><h1 id="consultingDirectoryTitle">학생별 진행 관리</h1><p class="consulting-caption">학생 이름을 누르면 진행 이력과 상담 내용을 확인할 수 있습니다.</p></div><button type="button" class="consulting-btn consulting-btn-secondary" onclick="loadConsultingDirectory()">목록 새로고침</button></header>
-                <div class="directory-phase-filter" role="group" aria-label="학생 명단 도구">
-                    <input id="consultingGridSearch" type="search" maxlength="80" autocomplete="off" placeholder="학생 이름 검색" aria-label="학생 이름 검색">
-                    <select aria-label="컨설팅 진행 단계" id="consultingDirectoryFilter" onchange="selectConsultingPhase(this.value)"><option value="all">전체</option><option value="payment">입금 미확인만</option><option value="intake">접수·입금</option><option value="onboarding">가입·조사서</option><option value="written">서면상담</option><option value="report">분석·보고서</option><option value="final">파이널 콜</option><option value="completed">완료</option><option value="attention">보류·거절·초대 취소</option></select>
-                    <select id="consultingDirectorySort" aria-label="정렬 기준"></select>
-                    <button id="consultingGridFilter" type="button" aria-haspopup="dialog">필터</button>
-                    <button id="consultingGridColumns" type="button" aria-haspopup="dialog">표시 열</button>
+                <header class="consulting-admin-head"><div><p class="consulting-eyebrow">STUDYCRACK · 정시 컨설팅</p><h1 id="consultingDirectoryTitle">학생별 진행 관리</h1><p class="consulting-caption">단계를 선택하고 학생을 눌러 필요한 업무를 진행하세요.</p></div><button type="button" class="consulting-btn consulting-btn-secondary" onclick="loadConsultingDirectory()">목록 새로고침</button></header>
+                <div class="directory-phase-filter">
+                    <label class="consulting-export-actions" for="consultingDirectoryFilter">컨설팅 진행 단계
+                        <select id="consultingDirectoryFilter" onchange="selectConsultingPhase(this.value)"><option value="all">전체</option><option value="payment">입금 미확인만</option><option value="intake">접수·입금</option><option value="onboarding">가입·조사서</option><option value="written">서면상담</option><option value="report">분석·보고서</option><option value="final">파이널 콜</option><option value="completed">완료</option><option value="attention">보류·거절·초대 취소</option></select>
+                    </label>
+                    <label class="consulting-export-actions" for="consultingDirectorySort">정렬 기준
+                        <select id="consultingDirectorySort" onchange="selectConsultingSort(this.value)">
+                            <option value="created-desc" selected>신청일 최신순</option>
+                            <option value="created-asc">신청일 오래된순</option>
+                            <option value="updated-desc">최근 변경순</option>
+                            <option value="updated-asc">변경이 오래된순</option>
+                            <option value="name-asc">학생 이름 가나다순</option>
+                            <option value="name-desc">학생 이름 역순</option>
+                        </select>
+                    </label>
                 </div>
-                <div id="consultingGridChips" class="directory-chips"></div>
-                <dialog id="consultingGridDialog" class="directory-dialog" aria-label="학생 명단 설정"></dialog>
                 <div id="consultingDirectoryStatus" class="consulting-status" role="status" aria-live="polite"></div>
                 <details id="contactRecoveryPanel" class="consulting-admin-card consulting-admin-disclosure"><summary>연락처 정정 요청</summary><p role="status"></p><ul></ul><button type="button" class="consulting-btn consulting-btn-secondary" data-next hidden>다음 요청 보기</button></details>
                 <section id="consultingWrittenUnread" class="consulting-written-unread" aria-label="새 상담 메시지" hidden></section>
@@ -491,7 +484,7 @@
                     <button id="consultingExportOpen" type="button" class="consulting-btn consulting-btn-primary" onclick="openConsultingExportDialog()">CSV 내보내기</button>
                 </div>
                 <p id="consultingExportListStatus" class="consulting-status" role="status"></p>
-                <div id="consultingGridWrap" class="consulting-admin-table-wrap" role="region" aria-label="학생 명단" tabindex="0"><table class="consulting-admin-table consulting-directory-table"><caption class="consulting-admin-sr-only">정시 컨설팅 신청자와 진행 상태</caption><thead><tr id="consultingGridHead"></tr></thead><tbody id="consultingDirectoryBody"><tr><td colspan="5" class="empty-msg">학생 목록을 불러옵니다.</td></tr></tbody></table></div>
+                <div class="consulting-admin-table-wrap"><table class="consulting-admin-table consulting-directory-table"><caption class="consulting-admin-sr-only">정시 컨설팅 신청자와 진행 상태</caption><thead><tr><th scope="col">학생</th><th scope="col">현재 상태</th><th scope="col">다음 할 일</th><th scope="col" id="consultingDirectoryDate">신청일</th><th scope="col">상세</th></tr></thead><tbody id="consultingDirectoryBody"><tr><td colspan="5" class="empty-msg">학생 목록을 불러옵니다.</td></tr></tbody></table></div>
                 <div class="consulting-admin-pagination"><button id="consultingDirectoryPrevious" type="button" class="consulting-btn consulting-btn-secondary" onclick="previousConsultingDirectoryPage()" disabled>이전</button><span id="consultingDirectoryPage" aria-live="polite"></span><button id="consultingDirectoryNext" type="button" class="consulting-btn consulting-btn-secondary" onclick="nextConsultingDirectoryPage()" disabled>다음</button></div>
                 <div class="consulting-admin-tools-stack">
                 <details id="consultingScheduleBoard" class="consulting-admin-card consulting-admin-disclosure" ontoggle="toggleConsultingScheduleBoard()">
@@ -581,20 +574,11 @@
                         <button id="consultingScheduleChoiceSubmit" type="submit" class="consulting-btn consulting-btn-primary">선택한 시간으로 처리</button>
                     </form>
                 </dialog>
-            <section id="consultingStudentPanel" class="consulting-student admin-detail-view" hidden aria-labelledby="consultingStudentTitle" aria-busy="false">
+            <section id="consultingStudentPanel" class="consulting-student" hidden aria-labelledby="consultingStudentTitle" aria-busy="false">
                 <div class="consulting-admin-toolbar"><button type="button" class="consulting-btn consulting-btn-secondary" onclick="closeConsultingStudent()">← 학생 목록</button><button type="button" class="consulting-btn consulting-btn-secondary" onclick="refreshConsultingWorkspaceStudent()">학생 정보 새로고침</button></div>
-                <header class="admin-detail-dock" id="consultingStudentDock">
-                    <div class="admin-detail-heading">
-                        <h1 id="consultingStudentTitle" tabindex="-1">학생 상세</h1>
-                        <span id="consultingStudentStage" class="consulting-admin-badge"></span>
-                        <span id="consultingStudentPhone"></span>
-                        <button id="consultingProfileToggle" class="consulting-btn consulting-btn-secondary" type="button" aria-expanded="false" aria-controls="consultingStudentProfile" onclick="toggleConsultingProfile()" hidden>성적·지망 보기</button>
-                    </div>
-                    <div id="consultingStudentNextAction" class="consulting-next-action"></div>
-                    <div id="consultingStudentProfile" hidden></div>
-                </header>
-                <p id="consultingStudentState" class="consulting-caption"></p>
-                <div id="consultingStudentHistory" hidden></div>
+                <h1 id="consultingStudentTitle" class="consulting-admin-title" tabindex="-1">학생 상세</h1><span id="consultingStudentStage" class="consulting-admin-badge"></span><p id="consultingStudentState" class="consulting-caption"></p>
+                <ol id="consultingStudentProgress" class="consulting-progress" aria-label="학생 진행 단계"></ol>
+                <div id="consultingStudentNextAction" class="consulting-next-action"></div>
                 <div id="consultingStudentStatus" class="consulting-status" role="status" aria-live="polite"></div>
                 <dialog id="consultingDeleteApplicationDialog" class="consulting-export-dialog" aria-labelledby="consultingDeleteApplicationTitle" aria-describedby="consultingDeleteApplicationScope" oncancel="event.preventDefault(); closeConsultingApplicationDeletion()">
                     <h2 id="consultingDeleteApplicationTitle">컨설팅 신청을 삭제할까요?</h2>
@@ -610,27 +594,7 @@
                         <button id="consultingDeleteApplicationConfirm" type="button" class="consulting-btn consulting-btn-danger" onclick="deleteConsultingApplication()" disabled>신청 영구 삭제</button>
                     </div>
                 </dialog>
-                <nav class="consulting-student-tabs" aria-label="학생 상세 업무">
-                    <ol id="consultingStudentProgress" class="consulting-progress" aria-label="학생 진행 단계">
-                        <li data-journey="overview"><button type="button" class="consulting-student-tab" data-student-tab="overview" onclick="selectConsultingStudentTab('overview')" aria-label="신청·입금"><span>신청·입금</span><span>입금</span><small></small></button></li>
-                        <li data-journey="activation"><button type="button" class="consulting-student-tab" data-student-tab="activation" onclick="selectConsultingStudentTab('activation')" aria-label="인증·동의"><span>인증·동의</span><span>인증</span><small></small></button></li>
-                        <li data-journey="materials"><button type="button" class="consulting-student-tab" data-student-tab="materials" onclick="selectConsultingStudentTab('materials')" aria-label="조사서·성적표"><span>조사서·성적표</span><span>조사서</span><small></small></button></li>
-                        <li data-journey="written"><button type="button" class="consulting-student-tab" data-student-tab="written" onclick="selectConsultingStudentTab('written')" aria-label="서면상담"><span>서면상담</span><span>서면상담</span><small></small></button></li>
-                        <li data-journey="report"><button type="button" class="consulting-student-tab" data-student-tab="report" onclick="selectConsultingStudentTab('report')" aria-label="분석·보고서"><span>분석·보고서</span><span>보고서</span><small></small></button></li>
-                        <li data-journey="final"><button type="button" class="consulting-student-tab" data-student-tab="final" onclick="selectConsultingStudentTab('final')" aria-label="파이널 콜"><span>파이널 콜</span><span>파이널 콜</span><small></small></button></li>
-                        <li data-journey="completed"><button type="button" class="consulting-student-tab" data-student-tab="completed" onclick="selectConsultingStudentTab('completed')" aria-label="완료"><span>완료</span><span>완료</span><small></small></button></li>
-                    </ol>
-                    <div class="consulting-step-actions">
-                        <button type="button" class="consulting-btn consulting-btn-secondary" id="consultingStepPrev" onclick="moveConsultingStep(-1)">이전 단계</button>
-                        <button type="button" class="consulting-btn consulting-btn-secondary" id="consultingStepCurrent" onclick="moveConsultingStep(0)">현재 단계</button>
-                        <button type="button" class="consulting-btn consulting-btn-secondary" id="consultingStepNext" onclick="moveConsultingStep(1)">다음 단계</button>
-                        <button type="button" class="consulting-student-tab" data-student-tab="service" onclick="selectConsultingStudentTab('service')">서비스 관리</button>
-                    </div>
-                </nav>
-                <section id="consultingWorkspaceCompleted" class="consulting-work-card" data-workspace-pane="completed" hidden>
-                    <h2>서비스 완료</h2>
-                    <p id="consultingCompletionSummary" class="consulting-caption"></p>
-                </section>
+                <nav class="consulting-student-tabs" aria-label="학생 상세 업무"><button type="button" class="consulting-student-tab" data-student-tab="overview" onclick="selectConsultingStudentTab('overview')">신청·입금</button><button type="button" class="consulting-student-tab" data-student-tab="materials" onclick="selectConsultingStudentTab('materials')">조사서·성적표</button><button type="button" class="consulting-student-tab" data-student-tab="written" onclick="selectConsultingStudentTab('written')">서면상담</button><button type="button" class="consulting-student-tab" data-student-tab="report" onclick="selectConsultingStudentTab('report')">분석·보고서</button><button type="button" class="consulting-student-tab" data-student-tab="final" onclick="selectConsultingStudentTab('final')">파이널 콜</button><button type="button" class="consulting-student-tab" data-student-tab="service" onclick="selectConsultingStudentTab('service')">서비스 관리</button></nav>
                 <p id="consultingMaterialAccess" class="consulting-caption" hidden>조사서·성적표는 자료 검수 권한이 있는 계정에서 볼 수 있습니다.</p>
                 <div id="consultingWorkspaceOverview" data-workspace-pane="overview">
             <section id="consultingIntakePanel" class="consulting-admin-content" aria-labelledby="consultingDetailTitle" aria-busy="false">
@@ -638,7 +602,6 @@
             <div id="consultingActionStatus" class="consulting-status" role="status" aria-live="polite"></div>
             <section id="consultingApplicationDetail" class="consulting-admin-content" hidden aria-labelledby="consultingDetailTitle">
                 <h2 id="consultingDetailTitle" class="consulting-detail-title">신청·입금 정보</h2>
-                <section id="consultingActivationSummary" class="consulting-admin-card" hidden><h3>초대와 이용 인증</h3><p id="consultingActivationInfo" class="consulting-caption"></p></section>
                 <div id="consultingDetailSummary" class="consulting-admin-facts"></div>
                 <details id="consultingOriginalDetails" class="consulting-admin-card consulting-admin-disclosure">
                     <summary>구글폼 접수 원본</summary>
@@ -827,7 +790,7 @@
                     <p id="consultingReportSourceStatus" class="consulting-status" role="status" aria-live="polite"></p>
                     <div id="consultingReportSourceBody" hidden>
                         <nav id="consultingReportSteps" class="consulting-report-steps" aria-label="보고서 작성 단계"></nav>
-                        <div id="consultingReportWorkspace" class="consulting-report-workspace">
+                        <div class="consulting-report-workspace">
                         <div class="consulting-report-main">
                         <section class="consulting-report-next" aria-labelledby="consultingReportNextTitle">
                             <p id="consultingReportSessionMeta" class="consulting-caption" hidden></p>
@@ -949,62 +912,42 @@
                         </section>
                     <section id="consultingReportContentPanel" hidden class="consulting-report-source-section" aria-labelledby="consultingReportContentTitle" aria-busy="false">
                         <section data-report-stage="preview" aria-labelledby="consultingReportContentTitle" hidden>
-                        <div class="consulting-heading-row"><div><h3 id="consultingReportContentTitle" tabindex="-1">보고서 본문 작성</h3><p id="consultingReportGenerationHint" class="consulting-caption" role="status">저장한 조사서·상담 정리와 계산된 플랜으로 검수용 본문을 작성합니다.</p></div></div>
+                        <div class="consulting-heading-row"><div><h3 id="consultingReportContentTitle" tabindex="-1">보고서 본문 작성</h3><p class="consulting-caption">저장한 조사서·상담 정리와 계산된 플랜으로 검수용 본문을 작성합니다.</p></div><div class="consulting-actions"><button id="consultingReportGenerateContent" class="consulting-btn consulting-btn-primary" type="button" onclick="queueConsultingReportContent()" disabled>AI 보고서 본문 생성</button><button id="consultingReportRefreshContent" class="consulting-btn consulting-btn-secondary" type="button" onclick="refreshConsultingReportContent()" disabled>생성 상태 확인</button></div></div>
                         <p id="consultingReportContentStatus" class="consulting-status" role="status" aria-live="polite"></p>
                         <p id="consultingReportLegacyReviewGuide" class="consulting-report-source-notice">‘관리자 검수’에서 CEO·CTO·CMO가 같은 본문을 확인하고 승인합니다. 학생 전송은 완성본 검수 이후에 가능합니다.</p>
                         <div id="consultingReportReviewControls" hidden>
-                            <button id="consultingReportReviewStart" type="button" class="consulting-btn consulting-btn-secondary" onclick="changeConsultingReportReviewLock()">검수 시작</button>
-                            <span id="consultingReportReviewHolder" role="status"></span>
+                            <div class="consulting-actions"><button id="consultingReportReviewStart" type="button" class="consulting-btn consulting-btn-secondary" onclick="changeConsultingReportReviewLock()">검수 시작</button><span id="consultingReportReviewHolder" role="status"></span></div>
+                            <fieldset id="consultingReportReviewPlanC" class="consulting-report-approval-check" hidden><legend>플랜 C 포함할 후보</legend><div id="consultingReportReviewPlanCChoices"></div></fieldset>
                         </div>
-                        <fieldset id="consultingReportReviewPlanC" class="consulting-report-approval-check" hidden><legend>플랜 C에 포함할 후보 · 선택 사항</legend><div id="consultingReportReviewPlanCChoices" onchange="updateConsultingReportContentButtons()"></div></fieldset>
-                        <div id="consultingReportGenerationActions" class="consulting-actions"><button id="consultingReportGenerateContent" class="consulting-btn consulting-btn-primary" type="button" onclick="queueConsultingReportContent()" disabled>AI 보고서 본문 생성</button><button id="consultingReportRefreshContent" class="consulting-btn consulting-btn-secondary" type="button" onclick="refreshConsultingReportContent()" disabled>생성 상태 확인</button></div>
                         <div id="consultingReportRevisionHome"></div>
                         <section id="consultingReportRevisionPanel" class="consulting-report-revision-panel" aria-labelledby="consultingReportRevisionTitle" hidden>
-                            <div class="consulting-heading-row" id="consultingReportRevisionHeading"><div><h4 id="consultingReportRevisionTitle">본문 수정과 확인</h4><p id="consultingReportRevisionCount" class="consulting-caption"></p></div><button id="consultingReportRevisionRefresh" type="button" class="consulting-btn consulting-btn-secondary" onclick="refreshConsultingReportRevisions()">수정 요청 새로고침</button></div>
+                            <div class="consulting-heading-row"><div><h4 id="consultingReportRevisionTitle">본문 수정과 확인</h4><p id="consultingReportRevisionCount" class="consulting-caption"></p></div><button id="consultingReportRevisionRefresh" type="button" class="consulting-btn consulting-btn-secondary" onclick="refreshConsultingReportRevisions()">수정 요청 새로고침</button></div>
                             <p id="consultingReportRevisionStatus" class="consulting-status" role="status" aria-live="polite"></p>
                             <details id="consultingReportRevisionComposer"><summary>본문 수정 요청 작성</summary>
                                 <form id="consultingReportRevisionForm" onsubmit="event.preventDefault();submitConsultingReportRevision()">
-                                    <p id="consultingReportRevisionGuide" class="consulting-caption">수정 중에도 현재 본문은 유지됩니다. 조사서·상담 근거를 바탕으로 설명을 고치며, 후보·수치 변경은 원자료 검수와 재계산으로 이어집니다. 개인정보는 적지 마세요.</p>
+                                    <p class="consulting-caption">수정 중에도 현재 본문은 유지됩니다. 조사서·상담 근거를 바탕으로 설명을 고치며, 후보·수치 변경은 원자료 검수와 재계산으로 이어집니다. 개인정보는 적지 마세요.</p>
                                     <p id="consultingReportRevisionBase" class="consulting-caption"></p>
                                     <button id="consultingReportRevisionRebase" type="button" class="consulting-btn consulting-btn-secondary" onclick="rebaseConsultingReportRevision()" hidden>최신 본문을 기준으로 다시 작성</button>
-                                    <div id="consultingReportMemoOriginal" hidden></div>
-                                    <fieldset id="consultingReportRevisionFields" class="consulting-report-source-fields" disabled>
-                                    <div class="consulting-report-source-grid">
-                                        <label class="consulting-report-source-wide">발견한 문제<textarea name="issue" maxlength="2000" rows="3" required placeholder="예) 전공을 우선한다는 상담 내용이 빠졌어요."></textarea></label>
-                                        <label class="consulting-report-source-wide">원하는 수정 방향<textarea name="instruction" maxlength="2500" rows="3" required placeholder="예) 전공 선택 이유를 한 문장으로 덧붙여 주세요."></textarea></label>
-                                    </div>
-                                    <details id="consultingReportMemoOptions" open>
-                                        <summary>수정 종류·범위·참고 근거</summary>
-                                        <div class="consulting-report-source-grid">
+                                    <fieldset id="consultingReportRevisionFields" class="consulting-report-source-fields" disabled><div class="consulting-report-source-grid">
                                         <label>수정할 항목<select name="target"><option value="cover">전략 요약</option><option value="scoreAnalysis">점수 분석</option><option value="baseline">성적 기준 지원 범위</option><option value="planA">플랜 A</option><option value="planB">플랜 B</option><option value="planC">추가 플랜 C</option><option value="conclusion">최종 판단 기준</option><option value="unresolvedItems">추가 확인 사항</option></select></label>
                                         <label>대상 문단<select name="paragraphIndex"><option value="">항목 전체</option></select></label>
                                         <label>수정 종류<select name="category"><option value="consultation_reflection">상담 내용 반영</option><option value="survey_reflection">조사서 내용 반영</option><option value="wording">설명·표현 수정</option><option value="candidate_or_plan">후보·지원 플랜 변경 검토</option><option value="score_or_cutoff">성적·환산식·컷·확률 검수</option><option value="layout">서식·배치 별도 검토</option></select></label>
                                         <label>수정 범위<select name="scope"><option value="section">선택한 항목만</option><option value="related_sections">연결되는 설명도 함께 검토</option></select></label>
-                                        </div>
-                                        <fieldset class="consulting-report-revision-evidence"><legend>참고할 조사서·상담 근거 · 최대 8개</legend><div id="consultingReportRevisionEvidence"></div></fieldset>
-                                    </details>
-                                    <p class="consulting-caption" id="consultingReportMemoHint" hidden></p>
+                                        <label class="consulting-report-source-wide">발견한 문제<textarea name="issue" maxlength="2000" rows="3" required placeholder="예: 상담에서 전공을 가장 우선한다고 확인했는데, 대학 인지도가 우선인 것처럼 설명돼 있습니다."></textarea></label>
+                                        <label class="consulting-report-source-wide">원하는 수정 방향<textarea name="instruction" maxlength="2500" rows="3" required placeholder="예: 상담 결론을 근거로 선정 이유를 수정하고, 통학 시간은 추가 확인할 조건으로 남겨주세요."></textarea></label>
+                                    </div><fieldset class="consulting-report-revision-evidence"><legend>참고할 조사서·상담 근거 · 최대 8개</legend><div id="consultingReportRevisionEvidence"></div></fieldset>
                                     <button id="consultingReportRevisionSubmit" type="submit" class="consulting-btn consulting-btn-primary">수정 요청 보내기</button></fieldset>
                                 </form>
                             </details>
-                            <button id="consultingReportMemoCancel" type="button" class="consulting-btn consulting-btn-secondary" onclick="cancelConsultingReportMemo()" hidden>작성 취소</button>
-                            <div id="consultingReportMemoBatchBar">
-                                <p id="consultingReportMemoSelection" class="consulting-caption" role="status" hidden></p>
-                                <button id="consultingReportRevisionBatch" type="button" class="consulting-btn consulting-btn-primary" onclick="queueConsultingReportRevisionBatch()" hidden disabled>선택한 메모로 수정본 만들기</button>
-                            </div>
                             <ul id="consultingReportRevisionList" class="consulting-report-revision-list" aria-label="보고서 수정 요청 이력"></ul>
+                            <button id="consultingReportRevisionBatch" type="button" class="consulting-btn consulting-btn-primary" onclick="queueConsultingReportRevisionBatch()" hidden disabled>선택한 메모로 PDF 재생성</button>
                             <button id="consultingReportRevisionMore" type="button" class="consulting-btn consulting-btn-secondary" onclick="moreConsultingReportRevisions()" hidden>이전 수정 요청 더 보기</button>
                             <div id="consultingReportRevisionDetail" class="consulting-report-revision-detail" hidden></div>
                         </section>
                         <div id="consultingReportContentResult" class="consulting-report-content-pages"></div>
                         </section>
                         <section data-report-stage="review" aria-labelledby="consultingReportReviewTitle" hidden>
-                        <div id="consultingReportReviewBar" class="consulting-heading-row">
-                            <h3 id="consultingReportReviewTitle" class="consulting-report-stage-title" tabindex="-1">관리자 검수</h3>
-                            <button id="consultingReportLegacyPreviewLink" type="button" class="consulting-btn consulting-btn-secondary" onclick="selectConsultingReportStage('preview', true)">초안·수정 요청 보기</button>
-                            <span id="consultingReportApprovalCount" hidden></span>
-                            <button id="consultingReportPortfolioToggle" type="button" class="consulting-btn consulting-btn-secondary" aria-controls="consultingReportSidebar" aria-expanded="false" onclick="toggleConsultingReportSidebar()" hidden>포트폴리오 보기</button>
-                        </div>
+                        <div class="consulting-heading-row"><h3 id="consultingReportReviewTitle" class="consulting-report-stage-title" tabindex="-1">관리자 검수</h3><button id="consultingReportLegacyPreviewLink" type="button" class="consulting-btn consulting-btn-secondary" onclick="selectConsultingReportStage('preview', true)">초안·수정 요청 보기</button></div>
                         <section id="consultingReportApprovalPanel" class="consulting-report-approval-panel" aria-labelledby="consultingReportApprovalTitle" aria-busy="false" hidden>
                             <div class="consulting-heading-row"><div><h4 id="consultingReportApprovalTitle">본문 최종 확인 · 세 명의 승인</h4><p id="consultingReportApprovalMeta" class="consulting-caption"></p></div><button id="consultingReportApprovalRefresh" type="button" class="consulting-btn consulting-btn-secondary" onclick="refreshConsultingReportApprovals()">승인 상태 새로고침</button></div>
                             <p id="consultingReportApprovalStatus" class="consulting-status" role="status" aria-live="polite"></p>
@@ -1029,26 +972,12 @@
                             <section id="consultingReportPageReview" aria-label="보고서 페이지 검수" hidden>
                                 <nav class="consulting-report-page-nav" aria-label="PDF 페이지 선택">
                                     <button id="consultingReportPagePrevious" class="consulting-btn consulting-btn-secondary" type="button" onclick="selectConsultingReportPdfPage(-1, true)">이전</button>
-                                    <select id="consultingReportPageSelect" aria-label="페이지" onchange="selectConsultingReportPdfPage(Number(this.value))"></select>
+                                    <label>페이지 <select id="consultingReportPageSelect" onchange="selectConsultingReportPdfPage(Number(this.value))"></select></label>
                                     <button id="consultingReportPageNext" class="consulting-btn consulting-btn-secondary" type="button" onclick="selectConsultingReportPdfPage(1, true)">다음</button>
-                                    <p id="consultingReportPageStatus" class="consulting-status" role="status" aria-live="polite"></p>
-                                    <button id="consultingReportPageExpand" type="button" class="consulting-btn consulting-btn-secondary" aria-pressed="false" aria-controls="consultingReportPageLayout" onclick="toggleConsultingReportPageSize()" hidden>크게 보기</button>
                                 </nav>
-                                <div id="consultingReportPageLayout" class="consulting-report-page-layout">
-                                    <div class="consulting-report-paper">
-                                        <div class="consulting-report-viewport"><iframe id="consultingReportPageFrame" title="보고서 PDF 페이지" hidden></iframe></div>
-                                        <button type="button" class="consulting-btn consulting-btn-secondary consulting-report-page-jump" onclick="focusConsultingReportPageSection(true)">이 페이지 피드백 ↓</button>
-                                    </div>
-                                    <section id="consultingReportPageComments" aria-label="이 페이지의 수정 대상" tabindex="-1">
-                                        <div class="consulting-report-feedback-heading"><h4>페이지 피드백</h4><button type="button" class="consulting-btn consulting-btn-secondary consulting-report-page-jump" onclick="focusConsultingReportPageSection(false)">PDF로 돌아가기 ↑</button></div>
-                                        <div id="consultingReportMemoTabs" role="group" aria-label="피드백 보기">
-                                            <button type="button" class="consulting-btn" aria-pressed="true" onclick="showConsultingReportMemos(false)">이 페이지</button>
-                                            <button type="button" class="consulting-btn" aria-pressed="false" onclick="showConsultingReportMemos(true)">전체 메모</button>
-                                        </div>
-                                        <button id="consultingReportMemoResume" type="button" class="consulting-btn consulting-btn-secondary" onclick="resumeConsultingReportMemo()" hidden></button>
-                                        <div id="consultingReportMemoChanges"></div>
-                                        <div id="consultingReportPageItems"></div><div id="consultingReportPageRevisions"></div>
-                                    </section>
+                                <div class="consulting-report-page-layout">
+                                    <div><p id="consultingReportPageStatus" class="consulting-status" role="status" aria-live="polite"></p><iframe id="consultingReportPageFrame" title="보고서 PDF 페이지" hidden></iframe></div>
+                                    <section id="consultingReportPageComments" aria-label="이 페이지의 수정 대상"><div id="consultingReportPageItems"></div><div id="consultingReportPageRevisions"></div></section>
                                 </div>
                             </section>
                             <div id="consultingReportPdfCurrent"></div>
@@ -1069,7 +998,7 @@
                     </section>
                     </section>
                         </div>
-                        <aside id="consultingReportSidebar" class="consulting-report-sidebar" aria-label="현재 포트폴리오와 승인 현황">
+                        <aside class="consulting-report-sidebar" aria-label="현재 포트폴리오와 승인 현황">
                             <h3>현재 포트폴리오</h3>
                             <div id="consultingReportPortfolioSummary"></div>
                             <div id="consultingReportReviewProgress" class="consulting-report-review-progress"></div>
@@ -1297,7 +1226,6 @@
     <script src="/js/admin/consulting-report-approval.js?v=20261112a"></script>
     <script src="/js/admin/consulting-report-pdf.js?v=20261112a"></script>
     <script src="/js/admin/consulting-report-source.js?v=20261111a"></script>
-    <script src="/js/admin/directory-grid.js?v=20261219a"></script>
     <script src="/js/admin/consulting-workspace.js?v=20261104a"></script>
     <script src="/js/admin/calculator.js?v=20261120a"></script>
 

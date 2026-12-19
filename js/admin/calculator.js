@@ -1,5 +1,5 @@
 const calculatorAdminPhaseLabels = Object.freeze({ all: '전체 신청', intake: '입금 대기', onboarding: '이용 인증 대기', completed: '이용권 활성', expired: '기간 종료', attention: '보류·거절·확인 필요' });
-let calculatorAdminState = { generation: 0, phase: 'all', offset: 0, source: null, count: 0, reference: null, detail: null, keys: {}, request: null, busy: false };
+let calculatorAdminState = { generation: 0, phase: 'all', cursor: null, nextCursor: null, previous: [], reference: null, detail: null, keys: {}, request: null, busy: false };
 const calculatorAdminNode = id => document.getElementById(id);
 let calculatorAdminDeletion = null;
 
@@ -87,12 +87,9 @@ async function deleteCalculatorAdminApplication() {
     }
 }
 function clearCalculatorAdminDetail() {
-    clearAdminProgress('calculatorAdminProgress');
     resetCalculatorAdminDeletion();
     calculatorAdminState.detail = null; calculatorAdminState.keys = {};
     calculatorAdminNode('calculatorAdminState')?.replaceChildren();
-    calculatorAdminNode('calculatorAdminNextAction')?.replaceChildren();
-    calculatorAdminNode('calculatorAdminContext')?.replaceChildren();
     calculatorAdminNode('calculatorAdminFacts')?.replaceChildren();
     calculatorAdminNode('calculatorAdminSavedInput')?.replaceChildren();
     calculatorAdminStatus('calculatorAdminSavedStatus', '');
@@ -108,11 +105,10 @@ function clearCalculatorAdminDetail() {
     const review = calculatorAdminNode('calculatorAdminReview'); if (review) review.open = false;
 }
 function resetCalculatorAdmin() {
-    directoryGrid.reset('calculator');
     calculatorAdminState.request?.abort();
     const generation = calculatorAdminState.generation + 1;
     clearCalculatorAdminDetail();
-    calculatorAdminState = { generation, phase: 'all', offset: 0, source: null, count: 0, reference: null, detail: null, keys: {}, request: null, busy: false };
+    calculatorAdminState = { generation, phase: 'all', cursor: null, nextCursor: null, previous: [], reference: null, detail: null, keys: {}, request: null, busy: false };
     calculatorAdminNode('calculatorAdminListBody')?.replaceChildren();
     const detail = calculatorAdminNode('calculatorAdminDetail'); if (detail) detail.hidden = true;
     const list = calculatorAdminNode('calculatorAdminList'); if (list) list.hidden = false;
@@ -134,109 +130,83 @@ function refreshCalculatorAdmin() {
 }
 function activateCalculatorAdmin(route) {
     const state = calculatorAdminState, phase = ADMIN_CALCULATOR_PHASES.includes(route.phase) ? route.phase : 'all';
-    const grid = directoryGrid.view('calculator');
-    if (state.phase !== phase) { state.offset = 0; grid.position = null; }
+    if (state.phase !== phase) { state.cursor = null; state.nextCursor = null; state.previous = []; }
     state.phase = phase;
     calculatorAdminNode('calculatorDirectoryFilter').value = phase;
     const notice = calculatorAdminNode('calculatorAdminOpeningNotice'); if (notice) notice.hidden = Date.now() >= Date.parse('2026-12-09T20:00:00+09:00');
     if (route.applicationId && route.sourceResponseId) return loadCalculatorAdminDetail({ applicationId: route.applicationId, sourceResponseId: route.sourceResponseId });
     return loadCalculatorAdminList();
 }
-function nextCalculatorAdminPage() { moveCalculatorPage(20); }
-function previousCalculatorAdminPage() { moveCalculatorPage(-20); }
-function moveCalculatorPage(by) {
+function nextCalculatorAdminPage() {
     const state = calculatorAdminState;
-    if (state.busy || !state.source || state.offset + by < 0 || state.offset + by >= state.count) return;
-    state.offset += by;
-    directoryGrid.firstRow(directoryGrid.view('calculator'));
-    showCalculatorGrid();
+    if (state.busy || !state.nextCursor) return;
+    state.previous.push(state.cursor); state.cursor = state.nextCursor;
+    return loadCalculatorAdminList();
 }
-
+function previousCalculatorAdminPage() {
+    const state = calculatorAdminState;
+    if (state.busy || !state.previous.length) return;
+    state.cursor = state.previous.pop(); return loadCalculatorAdminList();
+}
 const calculatorListDateFormat = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Seoul' });
 function calculatorListDate(value) {
     const timestamp = Date.parse(value);
     return Number.isFinite(timestamp) ? calculatorListDateFormat.format(timestamp) : '—';
 }
-function showCalculatorGrid(fresh = false) {
-    const state = calculatorAdminState, source = state.source;
-    if (!source || state.reference) return;
-    const owner = consultingDirectoryOwner();
-    if (source.owner !== owner) { resetCalculatorAdmin(); return; }
-    if (!fresh && (!owner || Date.now() < source.at || Date.now() - source.at >= consultingDirectoryFreshMs)) return loadCalculatorAdminList();
-    const grid = directoryGrid.view('calculator');
-    const rows = directoryGrid.select(grid,source.items,grid.sort);
-    const body = calculatorAdminNode('calculatorAdminListBody');
-    const issueRows = directoryGrid.filtering(grid) ? [] : source.issues;
-    state.count = rows.length + issueRows.length;
-    state.offset = Math.min(state.offset, Math.max(0, Math.ceil(state.count / 20) - 1) * 20);
-    const items = rows.slice(state.offset,state.offset + 20);
-    const issues = issueRows.slice(Math.max(0,state.offset - rows.length), Math.max(0,state.offset + 20 - rows.length));
-    directoryGrid.render(grid,body,items,'해당 조건의 계산기 신청이 없습니다.',issues,
-        item => calculatorAdminNavigate({ applicationId:item.applicationId, sourceResponseId:item.sourceResponseId }));
-    calculatorAdminNode('calculatorAdminPage').textContent = (state.offset / 20 + 1) + '페이지 · ' + items.length + '명';
-    calculatorAdminNode('calculatorAdminPrevious').disabled = !state.offset;
-    calculatorAdminNode('calculatorAdminNext').disabled = state.offset + 20 >= state.count;
-    const count = rows.length === source.items.length ? '' : '결과 ' + rows.length + '명 / ';
-    const moved = grid.position && !items.some(item => item.applicationId === grid.position.id && item.sourceResponseId === grid.position.record);
-    calculatorAdminStatus('calculatorAdminListStatus', calculatorAdminPhaseLabels[state.phase] + ' · ' + count + '총 ' + source.items.length + '명'
-        + (source.unavailable ? ' · 확인 필요 ' + source.unavailable + '건' + (directoryGrid.filtering(grid) ? ' (필터 초기화 후 확인)' : '') : '') + (moved ? ' · 이전 신청이 현재 페이지에 없습니다.' : ''), source.unavailable ? 'error' : 'success');
-    directoryGrid.restore(grid,body);
-    grid.position = null;
-}
 async function loadCalculatorAdminList() {
-    const state = calculatorAdminState, owner = consultingDirectoryOwner();
+    const state = calculatorAdminState;
     state.request?.abort(); const controller = new AbortController(); state.request = controller;
     const generation = ++state.generation; state.reference = null; clearCalculatorAdminDetail();
-    state.source = null;
-    directoryGrid.view('calculator').options.clear();
     calculatorAdminNode('calculatorAdminList').hidden = false; calculatorAdminNode('calculatorAdminDetail').hidden = true;
     const body = calculatorAdminNode('calculatorAdminListBody'); body.replaceChildren();
-    calculatorAdminNode('calculatorAdminPage').textContent = '';
     for (const id of ['calculatorAdminPrevious', 'calculatorAdminNext']) calculatorAdminNode(id).disabled = true;
     calculatorAdminStatus('calculatorAdminListStatus', '계산기 신청을 불러오고 있습니다.');
     try {
-        const items = [], issues = [], seen = new Set();
-        let cursor = null, unavailable = 0, useBatch = true;
-        do {
-            const fetchPage = batch => requestConsultingAdmin('admin_list_calculator_applications', {
-                phase:state.phase, cursor, ...(batch ? { pageSize:consultingDirectoryFetchSize } : {})
-            }, controller.signal);
-            let data;
-            try { data = await fetchPage(useBatch); }
-            catch (error) {
-                if (state !== calculatorAdminState || generation !== state.generation || controller.signal.aborted) return;
-                if (owner !== consultingDirectoryOwner()) { resetCalculatorAdmin(); return; }
-                if (!useBatch || cursor !== null || error?.status !== 400 || error?.code !== 'INVALID_INPUT') throw error;
-                useBatch = false;
-                data = await fetchPage(false);
-            }
-            if (state !== calculatorAdminState || generation !== state.generation) return;
-            if (owner !== consultingDirectoryOwner()) { resetCalculatorAdmin(); return; }
-            useBatch = useBatch && data.pageSize === consultingDirectoryFetchSize;
-            const maximum = useBatch ? consultingDirectoryFetchSize : 20;
-            if (data.scope !== 'calculator' || data.productType !== 'calculator' || data.phase != null && data.phase !== state.phase
-                || !Array.isArray(data.items) || data.items.length > maximum
-                || data.items.some(item => item.productType !== 'calculator' || !/^APP_[0-9a-f-]{36}$/i.test(item.applicationId || '') || !/^[A-Za-z0-9_-]{8,200}$/.test(item.sourceResponseId || ''))
-                || data.nextCursor != null && (typeof data.nextCursor !== 'string' || !data.nextCursor || data.nextCursor.length > 1600 || seen.has(data.nextCursor))) {
-                throw new Error('계산기 신청 목록 형식을 확인할 수 없습니다.');
-            }
-            issues.push(...consultingDirectoryIssueRows(data, maximum));
-            unavailable += data.unavailableCount || 0;
-            items.push(...data.items);
-            cursor = data.nextCursor;
-            if (cursor) {
-                seen.add(cursor);
-                calculatorAdminStatus('calculatorAdminListStatus', '전체 신청을 확인하고 있습니다. · ' + items.length + '명');
-            }
-        } while (cursor);
-        state.source = { owner, items, issues, unavailable, at:Date.now() };
-        showCalculatorGrid(true);
+        const data = await requestConsultingAdmin('admin_list_calculator_applications', { phase: state.phase, cursor: state.cursor }, controller.signal);
+        if (state !== calculatorAdminState || generation !== state.generation) return;
+        if (data.scope !== 'calculator' || data.productType !== 'calculator' || !Array.isArray(data.items) || data.items.length > 20
+            || data.items.some(item => item.productType !== 'calculator' || !/^APP_[0-9a-f-]{36}$/i.test(item.applicationId || '') || !/^[A-Za-z0-9_-]{8,200}$/.test(item.sourceResponseId || ''))
+            || data.nextCursor != null && (typeof data.nextCursor !== 'string' || data.nextCursor.length > 1600)) throw new Error('계산기 신청 목록 형식을 확인할 수 없습니다.');
+        const issues = consultingDirectoryIssueRows(data);
+        state.nextCursor = data.nextCursor || null;
+        for (const item of data.items) {
+            const row = document.createElement('tr'), person = createConsultingCell(''), name = document.createElement('strong'), contact = document.createElement('span');
+            const personContent = document.createElement('div');
+            name.textContent = item.studentName || item.studentNameMask || '이름 확인 필요'; contact.textContent = item.phoneMask || '연락처 확인 필요'; personContent.append(name, contact); person.append(personContent);
+            const status = createConsultingCell(''), badge = document.createElement('span');
+            badge.className = 'calculator-admin-badge'; badge.textContent = item.stateLabel + (item.readOnly && item.managementAvailable !== true ? ' · 조회 전용' : '');
+            badge.dataset.phase = ADMIN_CALCULATOR_PHASES.includes(item.phase) ? item.phase : ''; status.append(badge);
+            row.append(person, status, createConsultingCell(item.nextAction + (item.inputSummary?.status === 'saved' ? ' · 자료 저장 ' + item.inputSummary.candidateCount + '개 후보' : '')), createConsultingCell(calculatorListDate(item.submittedAt || item.createdAt)), createConsultingCell(calculatorListDate(item.approvedAt)));
+            const action = createConsultingCell(''), button = document.createElement('button');
+            action.className = 'calculator-admin-row-action';
+            button.type = 'button'; button.className = 'consulting-btn consulting-btn-primary'; button.textContent = '계산기 신청 상세';
+            button.addEventListener('click', () => calculatorAdminNavigate({ applicationId: item.applicationId, sourceResponseId: item.sourceResponseId }));
+            action.append(button); row.append(action);
+            [...row.children].forEach((cell, index) => { cell.dataset.label = ['이용자', '신청 상태', '다음 할 일', '신청일', '승인일', '상세'][index]; });
+            body.append(row);
+        }
+        appendConsultingDirectoryIssues(body, issues);
+        for (const row of body.querySelectorAll('[data-directory-issue]')) {
+            const content = document.createElement('div'); content.append(...row.firstElementChild.childNodes); row.firstElementChild.append(content);
+            row.lastElementChild.classList.add('calculator-admin-row-action');
+        }
+        if (!data.items.length && !issues.length) {
+            const row = document.createElement('tr'), cell = createConsultingCell('이 페이지에 해당 상태의 계산기 신청이 없습니다. 다음 페이지가 있으면 계속 확인해주세요.');
+            cell.colSpan = 6; cell.className = 'empty-msg'; row.append(cell); body.append(row);
+        }
+        calculatorAdminNode('calculatorAdminPage').textContent = (state.previous.length + 1) + '페이지 · ' + data.items.length + '명';
+        calculatorAdminStatus('calculatorAdminListStatus', calculatorAdminPhaseLabels[state.phase] + ' · 현재 페이지 ' + data.items.length + '명'
+            + (data.unavailableCount ? ' · 확인 필요 ' + data.unavailableCount + '건' : '') + (state.nextCursor ? ' · 다음 페이지가 있습니다.' : ''), data.unavailableCount ? 'error' : 'success');
     } catch (_) {
         if (state !== calculatorAdminState || generation !== state.generation) return;
-        body.replaceChildren(); state.source = null;
+        body.replaceChildren(); state.nextCursor = null;
         calculatorAdminStatus('calculatorAdminListStatus', '계산기 신청 목록을 불러오지 못했습니다. 서버 적용 상태와 권한을 확인한 뒤 다시 불러와주세요.', 'error');
     } finally {
-        if (state === calculatorAdminState && generation === state.generation) state.request = null;
+        if (state === calculatorAdminState && generation === state.generation) {
+            state.request = null;
+            calculatorAdminNode('calculatorAdminPrevious').disabled = !state.previous.length;
+            calculatorAdminNode('calculatorAdminNext').disabled = !state.nextCursor;
+        }
     }
 }
 function updateCalculatorAdminActions() {
@@ -250,41 +220,14 @@ function updateCalculatorAdminActions() {
     const approve = calculatorAdminNode('calculatorAdminApprove');
     if (approve) approve.disabled = state.busy || status?.canApprove !== true || data?.campaignReady === false;
 }
-function arrangeCalculatorDetail(data) {
-    const { application, calculator: status } = data;
-    const context = calculatorAdminNode('calculatorAdminContext');
-    const content = calculatorAdminNode('calculatorAdminDetailContent');
-    const state = data.readOnly ? '' : status.state;
-    calculatorAdminNode('calculatorAdminNextAction').textContent = data.readOnly ? '조회 전용' : progressAction(data.progress, status.nextAction);
-    context.textContent = '';
-    const sections = ['Progress', 'Facts', 'Input', 'Payment', 'Review', 'Reissue', 'SavedSection', 'DeleteSection'];
-    let first = 'Facts';
-    if (state === 'input_review') first = 'Input';
-    if (state === 'pending_payment' || state === 'held') {
-        first = 'Payment';
-        context.textContent = '입금자 ' + data.contact.payerName + ' · 신청 금액 ' + formatConsultingMoney(application.expectedAmount);
-    }
-    if (state === 'activation_required' || state === 'revoked') {
-        first = 'Reissue';
-        context.textContent = '이용 안내 발급 ' + progressDate(data.invitedAt) + ' · ' + status.stateLabel;
-    }
-    if (state === 'active') first = 'SavedSection';
-    if (state === 'expired') {
-        first = 'Progress';
-        context.textContent = '이용 종료 ' + progressDate(status.expiresAt);
-    }
-    context.hidden = !context.textContent;
-    content.append(...[first, ...sections.filter(key => key !== first)].map(key => calculatorAdminNode('calculatorAdmin' + key)));
-}
 function renderCalculatorAdminDetail(data) {
     const application = data.application, status = data.calculator;
     const facts = calculatorAdminNode('calculatorAdminFacts'); facts.replaceChildren();
-    showAdminProgress('calculatorAdminProgress', data, calculatorAdminState.reference, 'admin_get_calculator_application');
     calculatorAdminNode('calculatorAdminDetailTitle').textContent = data.contact.studentName + ' · 합격 계산기';
     calculatorAdminNode('calculatorAdminState').textContent = status.stateLabel;
     calculatorAdminNode('calculatorAdminState').dataset.phase = ADMIN_CALCULATOR_PHASES.includes(status.phase) ? status.phase : '';
     appendConsultingRecord(facts, '신청·이용 상태', createConsultingFacts([
-        ['접수번호', application.applicationId], ['현재 상태', status.stateLabel], ['다음 할 일', progressAction(data.progress, status.nextAction)],
+        ['접수번호', application.applicationId], ['현재 상태', status.stateLabel], ['다음 할 일', status.nextAction],
         ['신청 금액', formatConsultingMoney(application.expectedAmount)], ['이용권 연결', status.accountLinked ? '인증된 계정 연결 확인' : '연결 확인 전'],
         ['이용 기한', formatConsultingDate(status.expiresAt)], ['이용 안내 발급', formatConsultingDate(data.invitedAt)]
     ]));
@@ -299,7 +242,6 @@ function renderCalculatorAdminDetail(data) {
     for (const card of facts.children) card.className = 'calculator-admin-card';
     for (const [field, id] of Object.entries({ studentName: 'calculatorAdminName', phone: 'calculatorAdminPhone', email: 'calculatorAdminEmail', payerName: 'calculatorAdminPayer' })) calculatorAdminNode(id).value = data.contact[field];
     calculatorAdminNode('calculatorAdminInput').open = application.inputReviewRequired === true || application.paymentReviewStatus === 'input_review';
-    arrangeCalculatorDetail(data);
     calculatorAdminNode('calculatorAdminDetailContent').hidden = false;
     updateCalculatorAdminActions();
 }
@@ -308,7 +250,6 @@ async function loadCalculatorAdminDetail(reference) {
     state.request?.abort(); const controller = new AbortController(); state.request = controller;
     const generation = ++state.generation; clearCalculatorAdminDetail(); state.reference = { ...reference };
     calculatorAdminNode('calculatorAdminList').hidden = true; calculatorAdminNode('calculatorAdminDetail').hidden = false;
-    calculatorAdminNode('calculatorAdminDetail').scrollIntoView({ block: 'start' });
     calculatorAdminStatus('calculatorAdminDetailStatus', '계산기 신청 정보를 불러오고 있습니다.');
     try {
         const data = await requestConsultingAdmin('admin_get_calculator_application', reference, controller.signal);
@@ -450,6 +391,3 @@ async function loadCalculatorAdminSavedInput() {
         body.replaceChildren(); calculatorAdminStatus('calculatorAdminSavedStatus', '저장 자료를 불러오지 못했습니다. 신청·계정 연결과 서버 적용 상태를 확인한 뒤 다시 시도해주세요.', 'error');
     } finally { if (state === calculatorAdminState && state.request === controller) state.request = null; }
 }
-window.addEventListener('storage', event => {
-    if (event.key === 'userId' || event.key === 'userRole' || event.key === null) resetCalculatorAdmin();
-});
