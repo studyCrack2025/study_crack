@@ -34,3 +34,18 @@
   .consulting-v2-next { grid-template-areas: "copy art" "actions art"; grid-template-rows: 1fr auto; }
   .consulting-v2-next-actions button { flex: 0 1 auto; padding-inline: 22px; }
 }
+.consulting-reference-card { display:flex; align-items:center; gap:12px 20px; flex-wrap:wrap; margin:16px 0; padding:18px; border:1px solid var(--sc-line-subtle); background:var(--sc-surface-card); border-radius:16px; }
+.consulting-reference-card > div { flex:1 1 320px; }
+.consulting-reference-card h2,.consulting-reference-id h2 { margin:0; color:var(--sc-brand-navy); font-size:1.05rem; }
+.consulting-reference-card small,.consulting-reference-id small { font-size:.78rem; color:var(--sc-ink-muted); font-weight:500; }
+.consulting-reference-card p,.consulting-reference-id p { margin:6px 0 0; color:var(--sc-ink-muted); font-size:.9rem; line-height:1.55; word-break:keep-all; overflow-wrap:anywhere; }
+.consulting-reference-id { box-sizing:border-box; width:min(430px,calc(100vw - 28px)); max-height:88dvh; margin:auto; padding:20px; border:1px solid var(--sc-line-subtle); border-radius:18px; color:var(--sc-brand-navy); background:var(--sc-surface-card); text-align:left; font-size:.94rem; line-height:1.55; overflow:auto; }
+.consulting-reference-id::backdrop { background:rgb(8 20 42 / 46%); }
+.consulting-reference-head,.consulting-reference-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.consulting-reference-id form { display:grid; gap:10px; margin-top:8px; }
+.consulting-reference-id input[type="text"] { box-sizing:border-box; min-width:0; width:100%; min-height:46px; border:1px solid var(--sc-line-subtle); border-radius:9px; padding:10px 12px; font-size:1rem; background:var(--sc-surface-card); color:inherit; }
+.consulting-reference-id form label[for] { font-weight:700; margin-top:4px; }
+.consulting-reference-consent { display:flex; align-items:flex-start; gap:10px; font-size:.84rem; padding:12px; background:var(--sc-surface-subtle); border-radius:10px; }
+.consulting-reference-consent input { width:18px; height:18px; flex-shrink:0; margin:2px 0 0; }
+.consulting-reference-actions > button { flex:1 1 auto; min-height:44px; }
+.consulting-reference-id [role="alert"] { color:var(--sc-deadline-ink); }

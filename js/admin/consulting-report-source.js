@@ -234,6 +234,7 @@ function renderConsultingReportStages(source, content) {
     const reviewing = consultingReportStage === 'review';
     const sharedReview = reviewing && content?.shared === true;
     const recovery = sharedReview && content.canGenerateReview && (content.status === 'failed' || content.status === 'stale' || content.reviewGeneration?.mode === 'replacement') && !pdf?.current;
+    consultingReportNode('consultingReportWorkspace').toggleAttribute('data-edit-portfolio', consultingReportStage === 'portfolio');
     setConsultingReportReviewLayout(sharedReview);
     consultingReportNode('consultingReportContentPanel').dataset.review = String(reviewing && !sharedReview);
     for (const pane of consultingReportNode('consultingReportSourceBody').querySelectorAll('[data-report-stage]')) {
@@ -415,7 +416,50 @@ function markConsultingReportSourceDirty() {
     if (!consultingReportSource?.canEdit || consultingReportSourceBusy) return;
     consultingReportSourceDirty = true; updateConsultingReportSourceButtons();
 }
+let consultingReferenceTimer = null;
+let consultingReferenceRequest = null;
+function clearConsultingReference(hide = true) {
+    clearTimeout(consultingReferenceTimer);
+    consultingReferenceRequest?.abort();
+    consultingReferenceRequest = null;
+    const box = consultingReportNode('consultingReferenceBox');
+    if (!box) return;
+    box.hidden = hide;
+    const button = consultingReportNode('consultingReferenceToggle'), value = consultingReportNode('consultingReferenceValue');
+    button.setAttribute('aria-expanded', 'false');
+    button.textContent = '진학사 아이디 확인';
+    value.hidden = true;
+    value.textContent = '';
+}
+
+async function toggleConsultingReference() {
+    if (consultingReferenceRequest) { clearConsultingReference(false); return; }
+    if (!consultingReportSource?.canViewReportReference || consultingReportSourceBusy) return;
+    const { caseId } = consultingReportSource, generation = consultingReportSourceGeneration;
+    const button = consultingReportNode('consultingReferenceToggle'), value = consultingReportNode('consultingReferenceValue');
+    const request = new AbortController();
+    consultingReferenceRequest = request;
+    button.setAttribute('aria-expanded', 'true');
+    button.textContent = '아이디 숨기기';
+    value.hidden = false; value.textContent = '확인 중…';
+    const stillCurrent = () => !request.signal.aborted && consultingReferenceRequest === request &&
+        generation === consultingReportSourceGeneration && consultingReportSource?.caseId === caseId;
+    try {
+        const result = await requestConsultingAdmin('admin_get_report_reference_id', { caseId }, request.signal);
+        if (!stillCurrent()) return;
+        if (result.caseId !== caseId || !(result.loginId === null || typeof result.loginId === 'string')) throw new Error();
+        value.textContent = result.loginId === null ? '학생이 등록한 아이디가 없습니다. 보고서는 그대로 전달할 수 있습니다.' : result.loginId;
+    } catch {
+        if (stillCurrent()) value.textContent = '아이디를 확인하지 못했습니다. 보고서 전달에는 영향이 없습니다.';
+    }
+    if (stillCurrent()) consultingReferenceTimer = setTimeout(() => clearConsultingReference(false), 30000);
+}
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden && consultingReferenceRequest) clearConsultingReference(false);
+});
+
 function resetConsultingReportSource() {
+    clearConsultingReference();
     consultingReportSourceGeneration++;
     resetConsultingReportDraft();
     consultingReportSourceRequest?.abort(); consultingReportSourceRequest = null;
@@ -696,6 +740,7 @@ function setConsultingReportNoRequiredConditions() {
 }
 
 function renderConsultingReportSource(data, revision) {
+    clearConsultingReference(data.canViewReportReference !== true);
     if (reportAdmissionUnavailable(data.reportFacts) && ['preview', 'review'].includes(consultingReportStage)) consultingReportStage = 'portfolio';
     consultingReportSource = data; consultingReportSourceDirty = false; consultingReportDraftJobId = null;
     const form = consultingReportNode('consultingReportSummaryForm'), content = data.summary?.content || data.emptySummary;
@@ -780,6 +825,7 @@ function collectConsultingReportSummary() {
 }
 
 async function loadConsultingReportSource(caseId, revision, successMessage = '', preserve = false) {
+    clearConsultingReference();
     const generation = ++consultingReportSourceGeneration;
     const draftJobId = consultingReportDraftJobId;
     resetConsultingReportDraft();

@@ -6,6 +6,8 @@ async function request(binding, type, data = {}, fallbackError, signal) {
   return { ok: true, data: result.data.data };
 }
 
+export const getStudentReportReference = (binding, signal) => request(binding, 'student_get_report_reference_id', {}, '등록 정보를 확인하지 못했어요.', signal);
+export const changeStudentReportReference = (binding, data, signal) => request(binding, 'student_change_report_reference_id', data, '등록 내용을 저장하지 못했어요.', signal);
 export const getStudentWrittenSession = (binding, signal) => request(binding, 'student_get_written_session', {}, '서면상담 정보를 불러오지 못했습니다.', signal);
 export const listStudentWrittenMessages = (binding, data, signal) => request(binding, 'student_list_written_messages', data, '상담 메시지를 불러오지 못했습니다.', signal);
 export const sendStudentWrittenMessage = (binding, data, signal) => request(binding, 'student_send_written_message', data, '메시지를 보내지 못했습니다.', signal);

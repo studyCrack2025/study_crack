@@ -817,6 +817,10 @@
                     <input id="consultingReportCaseId" type="hidden">
                     <p id="consultingReportSourceStatus" class="consulting-status" role="status" aria-live="polite"></p>
                     <div id="consultingReportSourceBody" hidden>
+                        <div id="consultingReferenceBox" class="consulting-heading-row" hidden>
+                            <button id="consultingReferenceToggle" type="button" class="consulting-btn consulting-btn-secondary" aria-expanded="false" aria-controls="consultingReferenceValue" onclick="toggleConsultingReference()">진학사 아이디 확인</button>
+                            <span id="consultingReferenceValue" class="consulting-caption" role="status" dir="auto" hidden></span>
+                        </div>
                         <nav id="consultingReportSteps" class="consulting-report-steps" aria-label="보고서 작성 단계"></nav>
                         <div id="consultingReportWorkspace" class="consulting-report-workspace">
                         <div class="consulting-report-main">
@@ -923,19 +927,30 @@
                                 </div>
                             </details>
                             <div id="consultingReportFactsResult"></div>
-                            <section id="consultingReportPortfolioEditor" class="consulting-report-portfolio-editor" aria-labelledby="consultingReportPortfolioTitle" hidden>
+                            <dialog oncancel="event.preventDefault(); if (!consultingReportPortfolioBusy) closeConsultingReportPortfolio(true)" id="consultingReportPortfolioEditor" class="consulting-report-portfolio-editor" aria-labelledby="consultingReportPortfolioTitle" hidden>
                                 <div class="consulting-heading-row"><h4 id="consultingReportPortfolioTitle" tabindex="-1"></h4><button type="button" class="consulting-btn consulting-btn-secondary" onclick="closeConsultingReportPortfolio(true)">후보 비교 닫기</button></div>
                                 <form class="consulting-report-candidate-search" onsubmit="event.preventDefault(); searchConsultingReportPortfolio()">
-                                    <label>대학·캠퍼스·학과<input id="consultingReportCandidateQuery" type="search" maxlength="80" placeholder="예: 경희대 경영"></label>
+                                    <label>대학·캠퍼스·학과<input id="consultingReportCandidateQuery" oninput="resetReportCandidateSearch()" type="search" maxlength="80" placeholder="예: 경희대 경영"></label>
                                     <button type="submit" class="consulting-btn consulting-btn-primary" data-portfolio-action>검색</button>
                                     <button type="button" class="consulting-btn consulting-btn-secondary" data-portfolio-action onclick="editConsultingReportPortfolio('recommend')">이 자리 다시 추천</button>
                                 </form>
                                 <p id="consultingReportPortfolioStatus" class="consulting-status" role="status" aria-live="polite"></p>
-                                <ul id="consultingReportCandidateResults" class="consulting-report-candidate-results" aria-label="대학·학과 검색 결과"></ul>
-                                <button id="consultingReportCandidateMore" class="consulting-btn consulting-btn-secondary" type="button" onclick="searchConsultingReportPortfolio(true)" hidden>검색 결과 더 보기</button>
-                                <div id="consultingReportPortfolioComparison" hidden></div>
-                                <details id="consultingReportExcludedCandidates" class="consulting-original" hidden><summary>이 자리의 추천 제외 후보</summary><div id="consultingReportExcludedList"></div></details>
-                            </section>
+                                <div class="consulting-report-switches">
+                                    <button type="button" onclick="showPortfolioPane('schools')">대학</button>
+                                    <button type="button" onclick="showPortfolioPane('units')">학과·전형</button>
+                                    <button type="button" onclick="showPortfolioPane('compare')">점수 비교</button>
+                                </div>
+                                <div class="consulting-report-browser">
+                                    <section data-pane="schools"><h5>모집 대학</h5><ul id="consultingReportSchoolList" aria-label="모집군 대학 목록"></ul></section>
+                                    <section data-pane="units">
+                                        <h5 id="consultingReportUnitTitle">학과·전형</h5>
+                                        <details id="consultingReportExcludedCandidates" class="consulting-original" hidden><summary>이 자리의 추천 제외 후보</summary><div id="consultingReportExcludedList"></div></details>
+                                        <ul id="consultingReportCandidateResults" class="consulting-report-candidate-results" aria-label="대학·학과 검색 결과"></ul>
+                                        <button id="consultingReportCandidateMore" class="consulting-btn consulting-btn-secondary" type="button" onclick="searchConsultingReportPortfolio(true)" hidden>검색 결과 더 보기</button>
+                                    </section>
+                                    <section data-pane="compare"><h5>지원 후보 비교</h5><p class="consulting-caption">학과·전형에서 점수 비교를 선택하세요.</p><div id="consultingReportPortfolioComparison" hidden></div></section>
+                                </div>
+                            </dialog>
                             <button id="consultingReportGenerateFromPortfolio" type="button" class="consulting-btn consulting-btn-primary" onclick="generateConsultingReportFromPortfolio()" hidden>이 포트폴리오로 보고서 생성</button>
                         </section>
                     <section id="consultingReportContentPanel" hidden class="consulting-report-source-section" aria-labelledby="consultingReportContentTitle" aria-busy="false">
