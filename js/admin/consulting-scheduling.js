@@ -1,6 +1,7 @@
 let consultingScheduleGeneration = 0;
 let currentConsultingSchedule = null;
 let consultingScheduleEndTimer;
+let consultingScheduleRequest;
 let consultingScheduleBoardGeneration = 0;
 let consultingScheduleBoardTimer;
 let consultingScheduleBoardLoading = false;
@@ -74,10 +75,9 @@ function renderConsultingCurrentSession(data) {
         : ended ? data.canReopen ? '이전 상담 기록을 보관하고 학생에게 새 가능 시간을 받을 수 있습니다.'
             : data.reopenBlockedReason === 'report_in_progress' ? '보고서 단계에 들어간 상담입니다. 아래에서 상담 기록을 확인할 수 있습니다.' : '종료된 일정과 상담 기록을 확인할 수 있습니다.'
             : inProgress ? '상담이 진행 중입니다. 다음 작업은 상담이 종료된 뒤 확인할 수 있습니다.'
-                : '학생이 선택한 가능 시간에서 일정을 확정하세요.';
-    consultingScheduleNode('consultingScheduleLookupTitle').textContent = canShowCandidates || !data ? '선택 학생의 일정 후보' : '상담 상태';
-    consultingScheduleNode('consultingLoadCandidatesBtn').textContent = canShowCandidates || !data ? '후보 조회' : '상담 상태 새로고침';
-    consultingScheduleNode('consultingScheduleManual').hidden = !canShowCandidates;
+                : '학생 가능 시간을 눌러 내 일정을 정하세요. 다른 담당자의 예약은 함께 표시됩니다.';
+    consultingScheduleNode('consultingLoadCandidatesBtn').textContent = ended || inProgress ? '상담 상태 새로고침' : '시간표 새로고침';
+    consultingScheduleNode('consultingScheduleManual').hidden = !canShowCandidates || !data.canManage || data.change?.kind === 'admin';
     const chat = consultingScheduleNode('consultingWrittenChatLink');
     if (chat) chat.textContent = ended || session?.archivedAt ? '서면상담 대화 내역 보기 →' : '서면상담 대화 열기 →';
     section.hidden = !session;
@@ -130,40 +130,111 @@ const consultingSchedulePolicyLabels = { operator_first: '담당 우선', earlie
 const consultingRecommendationMessages = {
     no_submission: '학생이 제출한 상담 가능 시간이 없습니다.',
     team_missing: '운영팀 연결 설정이 필요합니다. 제출된 학생 시간은 보존되어 있습니다.',
-    no_eligible_operator: '배정 가능한 운영팀 계정이 없습니다. 계정 활성 상태와 배정 권한을 확인해주세요.',
+    other_owner: '다른 담당자의 일정입니다. 확정한 담당자만 변경할 수 있습니다.',
+    no_eligible_operator: '조회 전용입니다. 배정하려면 운영팀에 등록된 본인 계정과 일정 관리 권한이 필요합니다.',
     period_changed: '학생이 선택한 시간이 현재 운영 기간에 포함되지 않습니다. 가능 시간을 다시 확인해주세요.',
-    no_open_slot: '학생이 선택한 시간에 배정 가능한 담당자가 없습니다. 확정 일정과 불가 시간을 확인해주세요.',
-    shared_schedule: '다른 학생의 선택 시간과 함께 조정이 필요합니다. 직접 선택에서 가능한 시간을 확인할 수 있습니다.',
+    no_open_slot: '학생이 선택한 시간 중 내가 맡을 수 있는 시간이 없습니다.',
     waiting_student: '학생이 현재 변경 제안에 답하기를 기다리고 있습니다.',
     session_ended: '서면상담 일정이 종료되었습니다.',
     session_in_progress: '서면상담이 진행 중입니다.'
 };
 function renderConsultingScheduleCandidates(data) {
     const body = consultingScheduleNode('consultingScheduleCandidatesBody');
-    if (!body) return;
     body.replaceChildren();
-    if (['session_ended', 'session_in_progress'].includes(data.recommendationStatus) || data.workflowState === 'AVAILABILITY_REQUIRED') return;
-    const recommendations = data.recommendations || (data.candidates || []).slice(0, 2);
-    if (!recommendations.length) {
-        const note = document.createElement('p');
-        note.textContent = consultingRecommendationMessages[data.recommendationStatus] || (data.change?.kind === 'admin' ? consultingRecommendationMessages.waiting_student : '현재 가능한 배정 후보가 없습니다.');
-        body.append(note); return;
+    const grid = data.scheduleGrid;
+    if (!grid?.slots.length) return;
+    const element = (tag, text, className) => {
+        const node = document.createElement(tag);
+        if (text) node.textContent = text;
+        if (className) node.className = className;
+        return node;
+    };
+    const dates = new Map(), times = new Set();
+    for (const slot of grid.slots) {
+        if (!dates.has(slot.localDate)) dates.set(slot.localDate, new Map());
+        dates.get(slot.localDate).set(slot.localTime, slot);
+        times.add(slot.localTime);
     }
-    for (const candidate of recommendations.slice(0, 2)) {
-        const card = document.createElement('article'); card.className = 'consulting-schedule-card';
-        const title = document.createElement('h3'), time = document.createElement('strong'), person = document.createElement('p'), reason = document.createElement('p');
-        const strategies = candidate.strategies || [];
-        title.textContent = strategies.length > 1 ? '두 기준 공통 추천' : consultingSchedulePolicyLabels[strategies[0]] || '배정 가능 일정';
-        time.textContent = consultingWrittenDateTime(candidate.startAt);
-        person.textContent = `담당 · ${consultingCounselorLabel(candidate)}`;
-        reason.className = 'consulting-caption';
-        reason.textContent = strategies.length > 1 ? '담당과 시간을 우선한 두 결과가 같습니다.' : strategies[0] === 'operator_first' ? '운영팀 담당 순서를 우선해 선택했습니다.' : strategies[0] === 'earliest_first' ? '전체 학생의 빠른 배정을 우선해 선택했습니다.' : '학생이 선택한 가능 시간입니다.';
-        const proposing = data.session && !data.change;
-        const action = consultingScheduleButton(proposing ? '이 시간 변경 제안' : consultingCandidateLabel(data),
-            button => proposing ? openConsultingScheduleChoice(data.caseId, false, candidate) : saveConsultingScheduleCandidate(data, candidate, button, 'detail'), true);
-        action.disabled = data.canManage === false;
-        card.append(title, time, person, reason, action); body.append(card);
+    const recommendations = new Set((data.recommendations || []).filter(item => item.counselorId === data.selfId).map(item => item.slotId));
+    const bar = element('div', '', 'consulting-grid-bar');
+    const selected = grid.slots.filter(slot => slot.selected);
+    const open = selected.filter(slot => slot.selectable && data.canManage);
+    bar.append(element('strong', grid.selfRole ? '나 · ' + grid.selfRole : '상담 시간표'),
+        element('span', '학생 가능 ' + selected.length + '개 · 내 배정 가능 ' + open.length + '개'));
+    const legend = element('div', '', 'consulting-grid-legend');
+    for (const [state, label] of [['recommended','★ 추천'], ['available','학생 가능'], ['booked','내 예약'], ['blocked','내 불가'], ['team','다른 담당 예약']]) {
+        const key = element('span', label);
+        key.dataset.state = state;
+        legend.append(key);
     }
+    const viewport = element('div', '', 'consulting-grid-scroll');
+    viewport.tabIndex = 0;
+    viewport.setAttribute('role', 'region');
+    viewport.setAttribute('aria-label', '서면상담 시간표 스크롤');
+    const table = element('table', '', 'consulting-slot-grid');
+    table.setAttribute('aria-label', '서면상담 시간표 · 한국시간');
+    const head = table.createTHead().insertRow();
+    const heading = (tr, label, scope) => {
+        const th = element('th', label);
+        th.scope = scope;
+        tr.append(th);
+        return th;
+    };
+    heading(head, '한국시간', 'col');
+    const weekday = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', weekday: 'short' });
+    for (const date of dates.keys()) {
+        const day = new Date(date + 'T00:00:00+09:00');
+        const th = heading(head, date.slice(5).replace('-', '/'), 'col');
+        th.append(element('small', weekday.format(day)));
+    }
+    const tbody = table.createTBody();
+    let recommended;
+    for (const time of [...times].sort()) {
+        const row = tbody.insertRow();
+        heading(row, time, 'row');
+        for (const day of dates.values()) {
+            const cell = row.insertCell(), slot = day.get(time);
+            if (!slot) { cell.textContent = '—'; continue; }
+            const allowed = data.canManage && slot.selected && slot.selectable && !slot.mine;
+            const best = allowed && recommendations.has(slot.slotId);
+            const state = best ? 'recommended' : slot.mine || (allowed ? 'available' : slot.selected ? 'selected' : 'free');
+            const label = slot.mine === 'booked' ? '내 예약' : slot.mine === 'blocked' ? '내 불가' : '';
+            const status = [best ? '★ 추천' : slot.selected ? '학생 가능' : '', label].filter(Boolean);
+            const team = slot.busyRoles.join(' · ');
+            const title = [consultingWrittenDateTime(slot.startAt), ...status, team && team + ' 예약',
+                allowed ? consultingCandidateLabel(data) : slot.selected && !label ? '배정 불가' : ''].filter(Boolean).join(' · ');
+            const content = element(allowed ? 'button' : 'span', status[0] || (team ? '' : '·'), 'consulting-slot');
+            content.dataset.state = state;
+            content.title = title;
+            if (status[1]) content.append(element('span', status[1]));
+            if (team) content.append(element('small', team));
+            if (allowed) {
+                const candidate = { ...slot, counselorId: data.selfId, teamRole: grid.selfRole };
+                content.type = 'button';
+                content.setAttribute('aria-label', title);
+                content.addEventListener('click', () => {
+                    if (data !== currentConsultingSchedule || consultingScheduleSaving) return;
+                    if (data.session && !data.change) return openConsultingScheduleChoice(data.caseId, false, candidate);
+                    return saveConsultingScheduleCandidate(data, candidate, content, 'detail');
+                });
+                if (best) recommended = { content, slot };
+            }
+            cell.append(content);
+        }
+    }
+    if (recommended) {
+        const { content, slot } = recommended;
+        bar.append(consultingScheduleButton('★ ' + slot.localDate.slice(5).replace('-', '/') + ' ' + slot.localTime + ' 추천 위치 보기', () => {
+            const frame = viewport.getBoundingClientRect(), target = content.getBoundingClientRect();
+            viewport.scrollBy({ top: target.top - frame.top - (frame.height - target.height) / 2,
+                left: target.left - frame.left - (frame.width - target.width) / 2 });
+            consultingScheduleNode('consultingWorkspaceWritten').querySelector('.consulting-schedule-heading').scrollIntoView({ block: 'start' });
+            if (content.getBoundingClientRect().bottom > window.innerHeight) content.scrollIntoView({ block: 'center', inline: 'nearest' });
+            content.focus({ preventScroll: true });
+        }));
+    }
+    viewport.append(table);
+    body.append(bar, legend, viewport);
 }
 
 async function loadConsultingScheduleCandidates() {
@@ -173,36 +244,54 @@ async function loadConsultingScheduleCandidates() {
     const generation = ++consultingScheduleGeneration;
     const button = consultingScheduleNode('consultingLoadCandidatesBtn');
     button.disabled = true;
-    setConsultingScheduleStatus('배정 후보를 확인하고 있습니다.', 'loading');
+    consultingScheduleRequest?.abort();
+    const request = new AbortController();
+    consultingScheduleRequest = request;
+    const timeout = setTimeout(() => request.abort(), 15000);
+    const grid = consultingScheduleNode('consultingScheduleCandidatesBody');
+    const viewport = grid.querySelector('.consulting-grid-scroll');
+    const offset = viewport && { left: viewport.scrollLeft, top: viewport.scrollTop };
+    grid.inert = true;
+    setConsultingScheduleStatus('시간표를 불러오고 있습니다.', 'loading');
     try {
-        const data = await requestConsultingAdmin('admin_list_schedule_candidates', { caseId });
+        const data = await requestConsultingAdmin('admin_list_schedule_candidates', { caseId }, request.signal);
         if (generation !== consultingScheduleGeneration) return;
         currentConsultingSchedule = data;
         renderConsultingCurrentSession(data);
         renderConsultingWrittenHistory(data.pastSessions);
         renderConsultingScheduleCandidates(data);
-        const remainingMs = Date.parse(data.session?.endAt) - (Date.parse(data.serverTime) || Date.now());
-        if (data.workflowState === 'WRITTEN_SESSION_BOOKED' && !data.session?.archivedAt
-            && ['booked', 'open'].includes(data.session?.status) && remainingMs > 0) {
+        if (offset) grid.querySelector('.consulting-grid-scroll')?.scrollTo(offset);
+        const now = Date.parse(data.serverTime);
+        const next = [data.scheduleGrid?.slots[0]?.startAt, data.session?.startAt, data.session?.endAt, data.change?.expiresAt]
+            .map(Date.parse).filter(at => at > now).sort((a, b) => a - b)[0];
+        if (next && (!data.session?.archivedAt || data.scheduleGrid)) {
             consultingScheduleEndTimer = setTimeout(() => {
                 if (generation === consultingScheduleGeneration && !consultingScheduleNode('consultingWorkspaceWritten')?.hidden
                     && consultingScheduleNode('section-consulting')?.classList.contains('active')) {
                     void loadConsultingScheduleCandidates();
                 }
-            }, Math.min(remainingMs, 2147483647));
+            }, Math.min(next - now + 250, 2147483647));
         }
-        const count = (data.recommendations || data.candidates || []).length;
         consultingScheduleNode('consultingScheduleManual').open = false;
-        setConsultingScheduleStatus(count ? `추천 일정 ${Math.min(count, 2)}개 · 전체 학생의 가능 시간과 확정 일정을 함께 반영했습니다.${data.limited ? ' 계산 범위 안에서 찾은 조합입니다.' : ''}` : consultingRecommendationMessages[data.recommendationStatus] || '추천 가능한 일정이 없습니다.', count ? 'success' : '');
+        const missing = !data.scheduleGrid && !['session_ended','session_in_progress','no_submission'].includes(data.recommendationStatus);
+        const message = missing ? '시간표를 불러올 수 없습니다. 일정 관리 서버 버전을 확인해주세요.'
+            : data.scheduleGrid?.slots.length === 0 ? '남은 상담 운영 시간이 없습니다.'
+                : consultingRecommendationMessages[data.recommendationStatus] || '';
+        setConsultingScheduleStatus(message, missing ? 'error' : '');
     } catch (error) {
         if (generation !== consultingScheduleGeneration) return;
         currentConsultingSchedule = null;
         renderConsultingCurrentSession(null);
         renderConsultingWrittenHistory();
-        renderConsultingScheduleCandidates({ candidates: [] });
-        setConsultingScheduleStatus(error.message || '배정 후보를 불러오지 못했습니다.', 'error');
+        consultingScheduleNode('consultingScheduleCandidatesBody').replaceChildren();
+        setConsultingScheduleStatus(request.signal.aborted ? '시간표 조회가 지연되고 있습니다. 시간표 새로고침을 눌러 다시 시도해주세요.' : error.message || '시간표를 불러오지 못했습니다.', 'error');
     } finally {
-        if (generation === consultingScheduleGeneration) button.disabled = false;
+        clearTimeout(timeout);
+        if (generation === consultingScheduleGeneration) {
+            consultingScheduleRequest = null;
+            grid.inert = false;
+            button.disabled = false;
+        }
     }
 }
 
@@ -232,7 +321,7 @@ function selectConsultingSchedulePolicy(policy) {
 
 function renderConsultingScheduleBoard(data) {
     const body = consultingScheduleNode('consultingScheduleBoardBody');
-    const rows = [...data.confirmed.map(row => ({ ...row, confirmed: true })), ...data.placements]
+    const rows = [...data.confirmed.map(row => ({ ...row, confirmed: true })), ...data.placements.filter(row => row.counselorId === data.selfId)]
         .sort((a, b) => a.startAt.localeCompare(b.startAt) || a.caseId.localeCompare(b.caseId));
     const fragment = document.createDocumentFragment();
     let day = '';
@@ -243,9 +332,9 @@ function renderConsultingScheduleBoard(data) {
         const actions = document.createElement('div');
         actions.className = 'consulting-actions';
         if (!row.confirmed) actions.append(consultingScheduleButton(consultingCandidateLabel(row), button => saveConsultingScheduleCandidate(row, row, button, 'board'), true));
-        actions.append(consultingScheduleButton(row.confirmed ? '일정 변경' : '다른 시간 보기', () => openConsultingScheduleChoice(row.caseId)));
-        if (row.confirmed && (row.counselorId === localStorage.getItem('userId') || localStorage.getItem('userRole') === 'admin')) {
-            const chat = consultingScheduleButton(row.counselorId === localStorage.getItem('userId') ? '상담 열기' : '대화 기록 보기',
+        if (row.counselorId === data.selfId) actions.append(consultingScheduleButton(row.confirmed ? '일정 변경' : '다른 시간 보기', () => openConsultingScheduleChoice(row.caseId)));
+        if (row.confirmed && (row.counselorId === data.selfId || localStorage.getItem('userRole') === 'admin')) {
+            const chat = consultingScheduleButton(row.counselorId === data.selfId ? '상담 열기' : '대화 기록 보기',
                 () => window.location.assign(`/2027-jungsi-consulting/written-session?caseId=${encodeURIComponent(row.caseId)}`));
             chat.dataset.consultingReadLink = 'true'; actions.append(chat);
         }
@@ -357,7 +446,7 @@ async function loadConsultingScheduleBoard(feedback = '', refresh = false) {
         populateConsultingTeamAvailability(data.team);
         consultingScheduleBoardData = data;
         const plan = data.plans?.find(item => item.policy === consultingSchedulePolicy) || data;
-        const fingerprint = JSON.stringify([data.plans, data.placements, data.unassigned, data.confirmed, data.team?.members, consultingScheduleCanManage]);
+        const fingerprint = JSON.stringify([data.selfId, data.plans, data.placements, data.unassigned, data.confirmed, data.team?.members, consultingScheduleCanManage]);
         if (fingerprint !== consultingScheduleBoardFingerprint) {
             renderConsultingScheduleBoard({ ...data, ...plan });
             consultingScheduleBoardFingerprint = fingerprint;
@@ -365,7 +454,7 @@ async function loadConsultingScheduleBoard(feedback = '', refresh = false) {
         populateConsultingScheduleSettings(data.settings);
         const counts = `${consultingSchedulePolicyLabels[consultingSchedulePolicy]} · 추천 ${plan.placements.length}건 · 확정 ${data.confirmed.length}건 · 배정 대기 ${plan.unassigned.length}건`;
         const notes = [feedback, counts, data.limited ? '후보가 많아 계산 범위 안에서 찾은 조합을 표시합니다.' : '',
-            data.hasOpenTimes ? '' : '현재 배정 가능한 담당자가 없습니다. 운영팀 계정과 불가 시간을 확인해주세요. 학생은 가능한 시간을 먼저 제출할 수 있습니다.'].filter(Boolean);
+            data.hasOpenTimes ? '' : '현재 내가 배정할 수 있는 시간이 없습니다. 계정과 불가 시간을 확인해주세요. 학생은 가능한 시간을 먼저 제출할 수 있습니다.'].filter(Boolean);
         status(notes.join(' '), 'success');
     } catch (error) {
         consultingScheduleBoardFailures++;
@@ -419,18 +508,18 @@ async function loadConsultingScheduleChoiceDate(date, preselected) {
     const generation = ++consultingScheduleChoiceGeneration;
     prior.loading = true;
     const status = (message, state = '') => setConsultingScheduleStatus(message, state, 'consultingScheduleChoiceStatus');
-    for (const field of ['date', 'slot', 'counselor']) form.elements[field].disabled = true;
+    for (const field of ['date', 'slot']) form.elements[field].disabled = true;
     consultingScheduleNode('consultingScheduleChoiceSubmit').disabled = true;
     consultingScheduleNode('consultingScheduleProposalAdd').disabled = true;
     status('선택한 날짜의 가능 시간을 확인하고 있습니다.', 'loading');
     try {
         const data = await requestConsultingAdmin('admin_list_schedule_candidates', { caseId: prior.caseId, view: 'manual', ...(date ? { date } : {}), ...(prior.manual ? { includeManual: true } : {}) });
         if (generation !== consultingScheduleChoiceGeneration || !dialog.open) return;
-        const all = (prior.manual ? data.manualCandidates : data.candidates) || [];
+        const all = ((prior.manual ? data.manualCandidates : data.candidates) || []).filter(row => data.selfId && row.counselorId === data.selfId);
         const day = slot => slot.localDate || new Date(Date.parse(slot.startAt) + 9 * 3600000).toISOString().slice(0, 10);
         const dates = data.choiceDates || [...new Set(all.map(day))].sort().map(value => ({ date: value }));
         const selectedDate = data.selectedDate || date || dates[0]?.date;
-        const choices = all.filter(slot => day(slot) === selectedDate).sort((a, b) => a.startAt.localeCompare(b.startAt) || ({ CMO: 0, CEO: 1, CTO: 2 }[a.teamRole] ?? 3) - ({ CMO: 0, CEO: 1, CTO: 2 }[b.teamRole] ?? 3) || a.counselorId.localeCompare(b.counselorId));
+        const choices = all.filter(slot => day(slot) === selectedDate).sort((a, b) => a.startAt.localeCompare(b.startAt));
         const changed = prior.data && ['availabilityRevision', 'changeRevision'].some(key => prior.data[key] !== data[key]) || prior.data && prior.data.session?.revision !== data.session?.revision;
         const offers = changed ? new Map() : prior.offers;
         const proposalMode = Boolean(data.session && !data.change && !prior.manual);
@@ -444,24 +533,21 @@ async function loadConsultingScheduleChoiceDate(date, preselected) {
         consultingScheduleNode('consultingScheduleManualFields').hidden = !prior.manual;
         for (const field of ['contactConfirmed', 'reason']) { form.elements[field].required = prior.manual; form.elements[field].disabled = !prior.manual; }
         const proposals = consultingScheduleNode('consultingScheduleProposalChoices'); proposals.hidden = !proposalMode; proposals.disabled = !proposalMode;
-        form.elements.slot.required = !proposalMode; form.elements.counselor.required = !proposalMode;
+        form.elements.slot.required = !proposalMode;
         consultingScheduleNode('consultingScheduleProposalAdd').disabled = !choices.length;
         form.hidden = false;
-        renderConsultingScheduleChoiceCounselors(preselected?.counselorId);
+        renderConsultingScheduleChoiceActions();
         renderConsultingScheduleProposals();
         consultingScheduleNode('consultingScheduleChoiceSubmit').textContent = prior.manual ? '합의한 일정으로 변경 확정' : proposalMode ? '선택한 시간들 제안 보내기' : consultingCandidateLabel(data);
-        status(changed ? '시간 정보가 변경되어 선택한 변경 후보를 비웠습니다. 최신 시간에서 다시 선택해주세요.' : data.change?.kind === 'admin' && !prior.manual ? '학생의 변경 제안 응답을 기다리고 있습니다.' : choices.length ? prior.manual ? '직접 합의한 시간만 확정하세요. 기존 변경 요청은 종료됩니다.' : proposalMode ? '날짜와 시간을 골라 최대 5개를 후보에 추가하세요.' : '날짜·시간·담당자를 선택한 뒤 확정하세요.' : '이 날짜에 배정 가능한 시간이 없습니다. 다른 날짜를 확인해주세요.');
+        status(changed ? '시간 정보가 변경되어 선택한 변경 후보를 비웠습니다. 최신 시간에서 다시 선택해주세요.' : data.change?.kind === 'admin' && !prior.manual ? '학생의 변경 제안 응답을 기다리고 있습니다.' : choices.length ? prior.manual ? '직접 합의한 시간만 확정하세요. 기존 변경 요청은 종료됩니다.' : proposalMode ? '날짜와 시간을 골라 최대 5개를 후보에 추가하세요.' : '내가 맡을 날짜와 시간을 선택한 뒤 확정하세요.' : '이 날짜에 배정 가능한 시간이 없습니다. 다른 날짜를 확인해주세요.');
     } catch (error) {
         if (generation !== consultingScheduleChoiceGeneration) return;
         form.hidden = true; status(error.message || '가능 시간을 불러오지 못했습니다. 창을 닫고 다시 확인해주세요.', 'error');
     }
 }
-function renderConsultingScheduleChoiceCounselors(preselected) {
+function renderConsultingScheduleChoiceActions() {
     const choice = consultingScheduleChoice, form = consultingScheduleNode('consultingScheduleChoiceForm');
     const rows = choice?.choices?.filter(row => row.slotId === form.elements.slot.value) || [];
-    form.elements.counselor.replaceChildren(...rows.map(row => new Option(consultingCounselorLabel(row), row.counselorId)));
-    if (rows.some(row => row.counselorId === preselected)) form.elements.counselor.value = preselected;
-    form.elements.counselor.disabled = !rows.length;
     consultingScheduleNode('consultingScheduleChoiceSubmit').disabled = choice?.data?.canManage === false || (choice?.proposalMode ? !choice.offers.size : !rows.length);
     consultingScheduleNode('consultingScheduleProposalAdd').disabled = choice?.data?.canManage === false || !rows.length;
 }
@@ -470,13 +556,13 @@ function renderConsultingScheduleProposals() {
     for (const [id, slot] of choice?.offers || []) {
         const row = document.createElement('div'); row.className = 'consulting-heading-row';
         const label = document.createElement('span'); label.textContent = `${consultingWrittenDateTime(slot.startAt)} · ${consultingCounselorLabel(slot)}`;
-        row.append(label, consultingScheduleButton('삭제', () => { choice.offers.delete(id); renderConsultingScheduleProposals(); renderConsultingScheduleChoiceCounselors(); })); body.append(row);
+        row.append(label, consultingScheduleButton('삭제', () => { choice.offers.delete(id); renderConsultingScheduleProposals(); renderConsultingScheduleChoiceActions(); })); body.append(row);
     }
     if (choice?.proposalMode) consultingScheduleNode('consultingScheduleChoiceSubmit').disabled = choice.data.canManage === false || !choice.offers.size;
 }
 function addConsultingScheduleProposal() {
     const choice = consultingScheduleChoice, form = consultingScheduleNode('consultingScheduleChoiceForm');
-    const slot = choice?.choices?.find(row => row.slotId === form.elements.slot.value && row.counselorId === form.elements.counselor.value);
+    const slot = choice?.choices?.find(row => row.slotId === form.elements.slot.value);
     if (!choice?.proposalMode || choice.loading || !slot || choice.data.canManage === false) return;
     if (choice.offers.has(slot.slotId) || choice.offers.size >= 5) return setConsultingScheduleStatus(choice.offers.has(slot.slotId) ? '같은 시각은 한 번만 선택해주세요.' : '변경 후보는 최대 5개까지 선택해주세요.', 'error', 'consultingScheduleChoiceStatus');
     choice.offers.set(slot.slotId, slot); renderConsultingScheduleProposals();
@@ -490,13 +576,14 @@ async function submitConsultingScheduleChoice() {
         if (!offers.length) return;
         return saveConsultingScheduleCandidate(choice.data, offers[0], consultingScheduleNode('consultingScheduleChoiceSubmit'), 'choice', null, offers);
     }
-    const slot = choice.choices.find(row => row.slotId === form.elements.slot.value && row.counselorId === form.elements.counselor.value);
+    const slot = choice.choices.find(row => row.slotId === form.elements.slot.value);
     if (!slot || !form.reportValidity()) return;
     await saveConsultingScheduleCandidate(choice.data, slot, consultingScheduleNode('consultingScheduleChoiceSubmit'), 'choice', choice.manual ? { mode: 'manual', contactConfirmed: form.elements.contactConfirmed.checked, reason: form.elements.reason.value } : null);
 }
 
 async function saveConsultingScheduleCandidate(data, candidate, button, source, manual = null, offers) {
-    if (consultingScheduleSaving) return;
+    if (consultingScheduleSaving || !data.selfId || data.canManage === false || candidate.counselorId !== data.selfId
+        || offers?.some(item => item.counselorId !== data.selfId)) return;
     const sessionRevision = data.session?.revision ?? data.sessionRevision;
     const changeKind = data.change?.kind ?? data.changeKind;
     const booked = Number.isInteger(sessionRevision);
@@ -526,6 +613,11 @@ async function saveConsultingScheduleCandidate(data, candidate, button, source, 
         }
     } catch (error) {
         if (source === 'board') await loadConsultingScheduleBoard('', true);
+        if (source === 'detail') {
+            if (generation !== consultingScheduleGeneration) return;
+            await loadConsultingScheduleCandidates();
+            if (currentConsultingSchedule?.caseId !== data.caseId) return;
+        }
         setConsultingScheduleStatus(error.message || '일정을 저장하지 못했습니다.', 'error', statusId);
     } finally {
         consultingScheduleSaving = false;
@@ -536,7 +628,7 @@ async function saveConsultingScheduleCandidate(data, candidate, button, source, 
 async function cancelConsultingWrittenSession() {
     const generation = consultingScheduleGeneration;
     const current = currentConsultingSchedule;
-    if (!current?.session || !confirm('현재 서면상담 일정을 취소하고 다시 배정 대기 상태로 돌리시겠습니까?')) return;
+    if (!current?.canManage || !current.canChange || current.session?.counselorId !== current.selfId || !confirm('현재 서면상담 일정을 취소하고 다시 배정 대기 상태로 돌리시겠습니까?')) return;
     const button = consultingScheduleNode('consultingCancelSessionBtn');
     button.disabled = true;
     try {
@@ -580,6 +672,8 @@ function openConsultingFinalCall() {
 }
 
 function resetConsultingSchedule() {
+    consultingScheduleRequest?.abort();
+    consultingScheduleRequest = null;
     clearTimeout(consultingScheduleEndTimer);
     consultingScheduleGeneration++;
     consultingScheduleChoiceGeneration++;

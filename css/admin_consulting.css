@@ -6,8 +6,6 @@
 .consulting-status[data-state="success"] { color:#047857; }
 .consulting-lookup { margin:18px 0; padding:18px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; }
 .consulting-lookup label { display:block; margin-bottom:8px; font-weight:700; color:#334155; }
-.consulting-lookup-row { display:flex; flex-wrap:wrap; gap:10px; }
-.consulting-lookup-row input { flex:1 1 240px; min-width:0; padding:11px 12px; border:1px solid #cbd5e1; border-radius:8px; }
 .consulting-table td { vertical-align:middle; }
 .consulting-btn { min-height:44px; border:0; border-radius:8px; padding:10px 14px; font-weight:700; cursor:pointer; }
 .consulting-btn:disabled { opacity:.55; cursor:not-allowed; }
@@ -224,16 +222,35 @@
 .consulting-supplement-field textarea { display:block; box-sizing:border-box; width:100%; min-height:100px; margin-top:8px; padding:10px; border:1px solid #94a3b8; border-radius:8px; background:#fff; color:#0f172a; font:inherit; line-height:1.65; resize:vertical; }
 .consulting-supplement-preview { width:min(600px,calc(100% - 32px)); max-height:80dvh; padding:20px; border:1px solid #cbd5e1; border-radius:14px; color:#0f172a; overflow:auto; }
 .consulting-supplement-preview::backdrop { background:#0f172a80; }
-.consulting-schedule-recommendations { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; margin:16px 0; }
-.consulting-schedule-card { display:flex; flex-direction:column; align-items:flex-start; gap:10px; min-width:0; padding:22px; border:1px solid #dce4ef; border-radius:16px; background:#fff; }
-.consulting-schedule-card h3 { margin:0; font-size:14px; color:#3156d3; }
-.consulting-schedule-card strong { color:#14213d; font-size:18px; overflow-wrap:anywhere; }
-.consulting-schedule-card p { margin:0; }
-.consulting-schedule-card button { margin-top:auto; }
+.consulting-grid-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; color:#435773; font-size:.91rem; }
+.consulting-grid-bar strong { color:#162945; font-size:1rem; }
+.consulting-grid-bar button { background:#e5edff; color:#1d4ab0; font-size:.88rem; }
+.consulting-grid-legend { display:flex; flex-wrap:wrap; gap:5px; margin:10px 0; font-size:.8rem; font-weight:700; }
+.consulting-grid-legend span { padding:4px 8px; border-radius:5px; }
+.consulting-grid-scroll { position:relative; isolation:isolate; max-width:100%; max-height:clamp(240px,calc(100dvh - var(--admin-dock-height,100px) - 108px),660px); overflow:auto; border:1px solid #cbd7e7; border-radius:10px; background:#fff; scroll-padding:54px 0 0 66px; }
+.consulting-slot-grid { border-spacing:0; border-collapse:separate; width:100%; font-variant-numeric:tabular-nums; text-align:center; font-size:.8rem; color:#304460; }
+.consulting-slot-grid tr > * { padding:2px; border-right:1px solid #e2e8f0; border-bottom:1px solid #e2e8f0; vertical-align:middle; text-align:center; white-space:nowrap; }
+.consulting-slot-grid th { position:sticky; left:0; z-index:1; min-width:60px; background:#f2f6fc; box-shadow:1px 0 #cbd7e7; }
+.consulting-slot-grid thead th { top:0; left:auto; z-index:2; padding:6px 2px; box-shadow:0 1px #cbd7e7; }
+.consulting-slot-grid thead th:first-child { left:0; z-index:3; }
+.consulting-slot-grid small { display:block; font-size:.71rem; font-weight:600; }
+.consulting-slot-grid tr:hover td { background:#f5f8fe; }
+.consulting-slot { display:flex; flex-direction:column; align-items:center; justify-content:center; box-sizing:border-box; width:100%; min-width:68px; min-height:42px; padding:3px; font:inherit; font-weight:700; line-height:1.35; border:none; border-radius:5px; color:#8393a8; background:transparent; }
+button.consulting-slot { cursor:pointer; }
+button.consulting-slot:is(:hover,:focus-visible) { outline:3px solid #163d87; outline-offset:-2px; text-decoration:underline; }
+.consulting-slot small, .consulting-grid-legend [data-state="team"] { background:#f0ebff; color:#5a3797; padding-inline:2px; border-radius:4px; }
+#consultingScheduleCandidatesBody [data-state="recommended"] { background:#1d4fc0; color:white; }
+#consultingScheduleCandidatesBody [data-state="available"] { background:#d2f6e9; color:#065b44; box-shadow:inset 0 0 0 1px #83d4b7; }
+#consultingScheduleCandidatesBody [data-state="selected"] { background:#edf8f4; color:#345e55; }
+#consultingScheduleCandidatesBody [data-state="booked"] { background:#ffe7d8; color:#9b360b; }
+#consultingScheduleCandidatesBody [data-state="blocked"] { background:#e7ebf1; color:#495970; }
+#consultingScheduleCandidatesBody { min-width:0; margin-block:12px; }
+#consultingScheduleCandidatesBody[inert] { opacity:.65; }
+#consultingWorkspaceWritten { min-width:0; }
 .consulting-schedule-policies { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
 .consulting-schedule-policies button[aria-pressed="true"] { background:#edf3ff; border-color:#3156d3; color:#243b80; }
 .consulting-schedule-picker { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:12px; }
-.consulting-schedule-heading { margin:0 0 18px; }
+.consulting-schedule-heading { margin:0 0 12px; gap:8px; align-items:center; scroll-margin-top:var(--admin-dock-height,100px); }
 .consulting-schedule-tools { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:16px; margin:18px 0; }
 .consulting-schedule-tools section { padding:18px; border:1px solid #e2e8f0; border-radius:12px; background:#f8fafc; }
 .consulting-schedule-tools h3 { margin:0 0 12px; color:#1e293b; }
@@ -326,12 +343,14 @@
 .admin-detail-dock { position:sticky; top:0; z-index:6; min-width:0; max-height:46vh; max-height:46dvh; overflow:auto; padding:12px 16px; margin-bottom:12px; border:1px solid #cfdbec; border-radius:14px; background:#fff; color:#162945; box-shadow:0 3px 12px #10244a0b; overflow-wrap:anywhere; }
 .admin-detail-heading { position:sticky; top:0; background:#fff; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
 .admin-detail-heading :is(h1,h2) { margin:0; font-size:clamp(1.02rem,1.5vw,1.24rem); line-height:1.4; outline-offset:2px; }
+#consultingStudentDock { --dock-bg:#e8f0fb; box-sizing:border-box; background:var(--dock-bg); border:0; border-left:4px solid #305ba2; border-bottom:2px solid #96afd0; border-radius:0; box-shadow:0 6px 0 #f1f5f9,0 10px 14px -8px #122a5050; }
+#consultingStudentDock .admin-detail-heading { background:var(--dock-bg); box-shadow:0 -12px 0 var(--dock-bg),0 4px 0 var(--dock-bg); z-index:1; }
 #consultingStudentDock[data-review-profile] { padding-block:6px; }
 #consultingStudentDock[data-review-profile]:has(#consultingStudentProfile[hidden]) :is(#consultingStudentPhone, #consultingStudentNextAction) { display:none; }
 #consultingStudentDock[data-review-profile] .admin-detail-heading { gap:4px 10px; }
 #consultingStudentDock[data-review-profile] h1 { font-size:1rem; }
 #consultingStudentPhone { color:#526581; font-size:.88rem; font-variant-numeric:tabular-nums; }
-#consultingProfileToggle { margin-left:auto; padding:8px 12px; font-size:.86rem; color:#214992; background:#edf4ff; }
+#consultingProfileToggle { margin-left:auto; padding:8px 12px; font-size:.86rem; color:#214992; background:#fff; }
 .consulting-next-action { margin-top:4px; font-size:.88rem; color:#38537b; line-height:1.5; font-weight:600; }
 .consulting-score-key { margin:10px 0 6px; font-size:.8rem; color:#51647f; line-height:1.5; }
 #consultingStudentProfile > div, #consultingStudentProfile > ol { display:grid; gap:1px; background:#dce6f4; border:1px solid #dce6f4; border-radius:9px; overflow:hidden; padding:0; }
@@ -366,6 +385,7 @@
     body:has(.admin-detail-view:not([hidden])) { overflow:visible; }
 }
 @media (max-width:760px) {
+    .consulting-grid-scroll .consulting-slot { min-height:46px; }
     .admin-detail-view { padding-bottom:calc(24px + env(safe-area-inset-bottom)); }
     .admin-detail-view .admin-detail-dock { padding:8px 10px; border-radius:10px; }
     .consulting-student .admin-detail-heading { display:grid; grid-template-columns:1fr auto; gap:3px 5px; }
