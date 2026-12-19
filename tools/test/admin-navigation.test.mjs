@@ -64,3 +64,12 @@ test('정시 컨설팅 정렬 방식과 입금 미확인 조건만 안전하게 
     assert.equal(h.ctx.parse('#consulting?sort=name-asc&sort=name-desc').section, 'dashboard');
     assert.equal(h.ctx.parse('#calculator?sort=name-asc').section, 'dashboard');
 });
+
+test('기존 변경일 링크는 같은 방향의 신청일 정렬로 열고 명단 열만 허용한다', () => {
+    const {ctx} = harness();
+    for (const dir of ['asc','desc']) {
+        assert.equal(ctx.parse('#consulting?sort=updated-' + dir).sort,'created-' + dir);
+        assert.equal(ctx.parse('#consulting?sort=schedule-' + dir).sort,'schedule-' + dir);
+    }
+    assert.equal(ctx.parse('#consulting?sort=private-asc').sort,undefined);
+});

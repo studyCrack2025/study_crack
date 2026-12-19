@@ -18,7 +18,11 @@
         evidence.textContent = [item.studentName, '입금자 '+item.payerName, item.paidAt.replace('T',' ').slice(0,16)+' 한국시간', formatConsultingMoney(item.amount), '새 연락처 '+Object.values(item.contact).join(' · ')].join(' / ');
         label.textContent = '대조할 신청번호 '; input.value = item.applicationId || ''; input.placeholder = '학생 상세에서 확인한 APP_…'; label.append(input);
         input.addEventListener('input',()=>comparison.replaceChildren());
-        const review = (decision, data={}) => requestConsultingAdmin('admin_review_contact_recovery',{requestId:item.requestId,decision,...data});
+        const review = async (decision, data={}) => {
+            const result = await requestConsultingAdmin('admin_review_contact_recovery',{requestId:item.requestId,decision,...data});
+            if (decision !== 'preview' && typeof markConsultingDirectoryChanged === 'function') markConsultingDirectoryChanged();
+            return result;
+        };
         const preview = button('신청·입금 대조',async () => {
             comparison.replaceChildren();
             const applicationId = input.value.trim(), result = await review('preview',{applicationId});
