@@ -65,6 +65,44 @@ async function enter(page, role, state) { await install(page, role, state); awai
 async function send(page, body) { await page.getByLabel('상담 메시지', { exact: true }).fill(body); await page.getByRole('button', { name: '전송', exact: true }).click(); }
 async function fits(page) { expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true); }
 
+for (const [role, archived, rightLabel] of [
+  ['student', false, '학생'], ['manager', false, '상담사'], ['observer', false, '상담사'], ['student', true, '학생']
+]) test(`서면상담 말풍선은 ${role}${archived ? ' 보관 기록' : ''} 화면에서 ${rightLabel} 쪽이 오른쪽이고 양쪽 색이 다르다`, async ({ page }, testInfo) => {
+  const s = fixture();
+  if (archived) {
+    s.phase = 'completed';
+    s.sessionTimes = { observer: true };
+  }
+  for (const [senderRole, body] of [['student', '지원 순서를 확인하고 싶어요.'], ['counselor', '네, 함께 살펴볼게요.']]) {
+    s.messages.push({ messageId: '01K' + String(++s.sequence).padStart(23, '0'), sessionId: session(s, role).sessionId,
+      senderRole, body, createdAt: new Date().toISOString() });
+  }
+  await enter(page, role, s);
+  const log = page.getByRole('log', { name: '상담 대화' });
+  const bubbles = log.getByRole('article');
+  await expect(bubbles).toHaveCount(2);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(log).toBeVisible();
+    const rows = await bubbles.evaluateAll(nodes => nodes.map(node => {
+      const rect = node.getBoundingClientRect();
+      return { label: node.querySelector('strong').textContent, left: rect.left, right: rect.right, color: getComputedStyle(node).backgroundColor };
+    }));
+    const [student, counselor] = rows;
+    expect(rows.map(row => row.label)).toEqual(['학생', '상담사']);
+    const [left, right] = rightLabel === '학생' ? [counselor, student] : [student, counselor];
+    expect(right.left).toBeGreaterThan(left.left);
+    expect(right.right).toBeGreaterThan(left.right);
+    expect(right.color).not.toBe(left.color);
+    if (role === 'observer' || archived) {
+      await expect(page.getByLabel('상담 메시지', { exact: true })).toBeDisabled();
+      expect(s.calls.some(call => call.type.endsWith('mark_written_read'))).toBe(false);
+    }
+    await fits(page);
+    if (role === 'observer') await log.screenshot({ path: testInfo.outputPath(`written-review-${width}.png`) });
+  }
+});
+
 test('첫 질문은 조사서와 네 가지 예시를 제공하고 편집한 문장만 한 번 전송한다', async ({ page }, testInfo) => {
   const s = fixture(), saved = '인천대 일본지역문화학과는 어떨까요?';
   s.starterQuestions = [saved];
@@ -531,9 +569,14 @@ test('송신 말풍선은 응답 전에 보이고 서버 확인은 다음 수신
   await expect(page.getByRole('log')).toContainText('응답을 기다리면서도 바로 보이는 답변');
   await expect(page.getByLabel('상담 메시지', { exact: true })).toHaveValue('');
   await expect(page.getByRole('log')).toContainText('전송 중…');
+  const bubble = page.getByRole('log').getByRole('article').filter({ hasText: '응답을 기다리면서도 바로 보이는 답변' });
+  await expect(bubble).toHaveCSS('align-self', 'flex-end');
+  const pendingColor = await bubble.evaluate(node => getComputedStyle(node).backgroundColor);
   await expect.poll(() => typeof s.releaseSend).toBe('function');
   s.releaseSend();
   await expect(page.getByRole('log')).toContainText('전송됨');
+  await expect(bubble).toHaveCSS('align-self', 'flex-end');
+  await expect(bubble).toHaveCSS('background-color', pendingColor);
   expect(s.calls.filter(call => call.type === 'counselor_send_written_message')).toHaveLength(1);
   s.holdCase = null; s.releaseReply?.();
 });

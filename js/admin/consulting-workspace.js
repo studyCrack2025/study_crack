@@ -714,10 +714,14 @@ async function loadConsultingWorkspaceStudent(route) {
             chatLink.href = `/2027-jungsi-consulting/written-session?caseId=${encodeURIComponent(data.case.caseId)}`; chatLink.hidden = false;
         }
         renderConsultingApplication(data.application.applicationId, data);
-        await showConsultingStudentTab(route.tab);
+        const tabLoad = showConsultingStudentTab(route.tab);
+        const loadingSchedule = consultingSelectedStep === 'written';
+        if (!loadingSchedule) await tabLoad;
         if (generation !== consultingWorkspaceGeneration) return;
+        panel.setAttribute('aria-busy', 'false');
         consultingWorkspaceStatus('consultingStudentStatus', data.readOnly ? '다른 환경의 신청입니다. 현재 화면에서는 조회만 할 수 있습니다.' : '', 'success');
         document.getElementById('consultingStudentTitle').focus({ preventScroll: true });
+        if (loadingSchedule) await tabLoad;
     } catch (_error) {
         if (generation !== consultingWorkspaceGeneration) return;
         invalidateConsultingDirectory();

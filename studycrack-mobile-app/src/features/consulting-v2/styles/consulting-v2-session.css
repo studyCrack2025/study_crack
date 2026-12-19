@@ -20,7 +20,7 @@ html.jungsi-app-root[data-written-chat="open"] { --consulting-page-height:100%; 
 .consulting-chat-tabs button[aria-pressed="true"] { color:var(--sc-on-brand); background:var(--sc-brand-navy); border-color:var(--sc-brand-navy); }
 .consulting-written-messages { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; overflow-anchor:none; padding:var(--consulting-chat-log-padding,18px); display:flex; flex-direction:column; gap:12px; background:var(--sc-surface-subtle); }
 .consulting-written-messages article { flex-shrink:0; align-self:flex-start; max-width:min(86%,620px); min-width:80px; padding:12px 14px; border:1px solid var(--sc-line-subtle); border-radius:14px 14px 14px 3px; background:var(--sc-surface-card); color:var(--sc-ink); overflow-wrap:anywhere; }
-.consulting-written-messages article[data-owner="me"] { align-self:flex-end; border-radius:14px 14px 3px 14px; border-color:var(--sc-brand-navy); background:var(--sc-brand-navy); color:var(--sc-on-brand); }
+.consulting-written-messages article[data-side="right"] { align-self:flex-end; border-radius:14px 14px 3px 14px; border-color:var(--sc-brand-navy); background:var(--sc-brand-navy); color:var(--sc-on-brand); }
 .consulting-written-messages article[data-delivery="failed"] { border-style:dashed; }
 .consulting-written-messages article[data-reply-selected="true"] { outline:3px solid var(--sc-action-positive-strong); outline-offset:2px; }
 .consulting-written-messages article strong { display:block; margin-bottom:6px; font-size:.74rem; }

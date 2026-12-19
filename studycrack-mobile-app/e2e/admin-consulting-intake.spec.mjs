@@ -138,27 +138,41 @@ test('입금 승인 취소는 서버 변경 없이 종료한다', async ({ page 
     await expect(page.locator('#consultingApplicationDetail')).toBeVisible();
 });
 
-test('예정액과 다른 실제 입금은 대조 사유를 선택한 뒤 실제 금액 그대로 승인한다', async ({ page }) => {
+test('얼리버드 마감 후에도 입금 시각과 입금자 대조를 거쳐 실제 15만 원으로 승인한다', async ({ page }) => {
     await prepare(page);
+    await page.evaluate(() => Object.assign(window.__detail.application, {
+        intakeSource: 'website', productType: 'consulting', expectedAmount: 200000, earlybird: true
+    }));
     await openDetail(page);
-    await fillPayment(page);
-    await expect(page.getByLabel('금액 차이 사유')).toBeHidden();
-    await page.locator('#consultingPaidAmount').fill('200000');
-    await expect(page.locator('#consultingPaymentDifference')).toHaveText('예정 300,000원 · 실제 200,000원 · 차액 -100,000원');
-    await page.locator('#consultingApproveBtn').click();
-    await expect(page.locator('#consultingStatus')).toContainText('금액 차이 사유');
+    const form = page.locator('#consultingPaymentActions');
+    const approve = form.getByRole('button', { name: '입금 승인 및 초대 발급' });
+    await expect(page.locator('#consultingDetailSummary')).not.toContainText('예정 금액');
+    await expect(form.getByLabel('금액 차이 사유')).toHaveCount(0);
+    await form.getByLabel('실제 입금액 (원)').fill('150000');
+    await form.getByLabel('입금자명을 직접 대조했습니다').check();
+    await approve.click();
+    await expect(page.locator('#consultingStatus')).toContainText('입금 시각');
+    await form.getByLabel('입금 시각 (기기 현지 시각)').fill('2026-12-19T11:00');
+    await form.getByLabel('입금자명을 직접 대조했습니다').uncheck();
+    await approve.click();
     expect(await page.evaluate(() => window.__calls.filter(call => call.type === 'admin_verify_manual_payment'))).toHaveLength(0);
-    await page.getByLabel('금액 차이 사유').selectOption('INDIVIDUAL_PRICE');
-    page.once('dialog', dialog => dialog.accept());
-    await page.locator('#consultingApproveBtn').click();
+    await form.getByLabel('입금자명을 직접 대조했습니다').check();
+    let confirmation;
+    page.once('dialog', dialog => { confirmation = dialog.message(); return dialog.accept(); });
+    await approve.click();
+    expect(confirmation).toContain('실제 입금액 150,000원');
+    expect(confirmation).not.toMatch(/예정 금액|차액|200,000원/);
     await expect(page.locator('#consultingActionStatus')).toContainText('입금 승인 및 초대 발송 예약 완료');
-    await expect(page.locator('#consultingDetailSummary')).toContainText('200,000원');
+    await expect(page.locator('#consultingDetailSummary')).toContainText('150,000원');
     const calls = await page.evaluate(() => window.__calls.filter(call => call.type === 'admin_verify_manual_payment'));
     expect(calls).toHaveLength(1);
-    expect(calls[0].data).toMatchObject({ applicationId, paidAmount: 200000, amountDifferenceReason: 'INDIVIDUAL_PRICE', payerNameConfirmed: true });
+    expect(calls[0].data).toMatchObject({ applicationId, paidAmount: 150000, payerNameConfirmed: true,
+        paidAt: await page.evaluate(() => new Date('2026-12-19T11:00').toISOString()) });
+    expect(calls[0].data).not.toHaveProperty('amountDifferenceReason');
+    expect(calls[0].data).not.toHaveProperty('expectedAmount');
 });
 
-test('이미 승인된 입금액을 정정하면 원래 예정액을 유지하고 승인이나 초대를 다시 요청하지 않는다', async ({ page }) => {
+test('이미 승인된 입금액을 정정하면 원래 예정액을 보존하되 화면에는 정정액을 표시하고 재승인하지 않는다', async ({ page }) => {
     await prepare(page);
     await page.evaluate(() => {
         Object.assign(window.__detail.application, { applicationState: 'INVITED', paymentReviewStatus: 'verified', revision: 2 });
@@ -175,7 +189,8 @@ test('이미 승인된 입금액을 정정하면 원래 예정액을 유지하�
     page.once('dialog', dialog => dialog.accept());
     await correction.getByRole('button', { name: '입금액 정정 저장' }).click();
     await expect(page.locator('#consultingActionStatus')).toContainText('실제 입금액을 정정했습니다');
-    await expect(page.locator('#consultingDetailSummary')).toContainText('300,000원');
+    expect(await page.evaluate(() => window.__detail.payment.expectedAmount)).toBe(300000);
+    await expect(page.locator('#consultingDetailSummary')).not.toContainText('300,000원');
     await expect(page.locator('#consultingDetailSummary')).toContainText('200,000원');
     const calls = await page.evaluate(() => window.__calls.filter(call => /payment|invite/.test(call.type)));
     expect(calls.map(call => call.type)).toEqual(['admin_correct_consulting_payment_amount']);
