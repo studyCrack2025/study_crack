@@ -32,7 +32,7 @@ export function useWrittenReplySuggestions(binding, session, messages, enabled) 
   const history = enabled && revisions[0]?.scope === scope ? revisions : [];
   const shown = state.reply || history[0]?.reply || null;
   const selected = selectedReplyMessages(messages, range), issue = replyRangeIssue(selected);
-  const prior = priorReplyMessages(messages, range, session?.sessionId);
+  const prior = priorReplyMessages(messages, range, session?.sessionId, supportsContextRange && supportsBoard);
   const included = prior.filter(row => !contextStart || row.messageId >= contextStart);
   const lastAdvisor = included.findLast(row => row.senderRole === 'counselor');
   const schools = mentionedReplySchools(included);
