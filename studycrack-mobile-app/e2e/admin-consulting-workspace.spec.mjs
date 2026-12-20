@@ -1,3 +1,4 @@
+import { agendaFixture, appointment } from './support/consulting-agenda.mjs';
 import { expect, test } from '@playwright/test';
 import { openNativeDisclosure } from './support/disclosure.mjs';
 
@@ -117,7 +118,7 @@ test('초대 취소 확인은 정확한 문구를 받고 취소된 신청을 별
 const applicationId = n => `APP_${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
 const caseId = 'CASE_22222222-2222-4222-8222-222222222222';
 const record = n => `RESPONSE_SYNTHETIC_${n}`;
-const scripts = ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/notices.js', 'js/admin/consulting.js', 'js/admin/consulting-supplements.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-scheduling.js', 'js/admin/consulting-operations.js', 'js/admin/directory-grid.js', 'js/admin/consulting-workspace.js'];
+const scripts = ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/notices.js', 'js/admin/consulting.js', 'js/admin/consulting-supplements.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-scheduling.js', 'js/admin/consulting-operations.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js'];
 async function prepare(page, hash = '', configure = () => {}) {
     const response = await page.request.get('/admin_index.html'); expect(response.ok()).toBe(true);
     const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
@@ -178,6 +179,12 @@ async function prepare(page, hash = '', configure = () => {}) {
                 ...(state.directoryIssues ? { issueRows: state.directoryIssues, unavailableCount: state.unavailableCount ?? state.directoryIssues.length } : {}),
                 exportLimit: state.exportLimit || null
             };
+        } else if (request.type === 'counselor_list_written_agenda') {
+            if (state.agendaError) return route.fulfill({ status: state.agendaError, json: { success: false, code: state.agendaError === 403 ? 'FORBIDDEN' : 'AGENDA_UNAVAILABLE' } });
+            data = state.agenda || agendaFixture();
+        } else if (request.type === 'admin_list_written_team_agenda') {
+            if (state.teamError) return route.fulfill({ status: state.teamError, json: { success: false, code: state.teamError === 403 ? 'FORBIDDEN' : 'AGENDA_UNAVAILABLE' } });
+            data = state.teamAgenda;
         } else if (request.type === 'admin_list_written_unread') {
             data = { items: state.writtenAlerts || [], hasMore: false };
         } else if (request.type === 'admin_get_consulting_export_columns') {
@@ -1801,4 +1808,345 @@ test('인증 대기와 서비스 완료는 해당 단계가 자동으로 열린�
     await openStudent(page,1);
     await expect(page.locator('#consultingWorkspaceCompleted')).toBeVisible();
     await expect(page.locator('#consultingCompletionSummary')).toContainText('2026. 12. 19.');
+});
+
+function withAgenda(state) {
+    state.students[1].listStudentName = '한가영';
+    state.students[1].case.workflowState = 'WRITTEN_SESSION_BOOKED';
+    state.agenda = agendaFixture([
+        appointment(1, '2026-12-19T18:00', 'overdue', '김*준'),
+        appointment(2, '2026-12-20T13:00', 'in_progress', '한*영', { caseId, hasUnread: true, attentionReason: 'no_counselor_reply' }),
+        appointment(3, '2026-12-20T13:30', 'upcoming', '이*우', { changeKind: 'student' }),
+        appointment(4, '2026-12-20T16:00', 'scheduled', '유*원', { changeKind: 'admin' }),
+        appointment(5, '2026-12-21T12:00', 'scheduled', '강*미'),
+        appointment(6, '2026-12-22T14:00', 'on_hold', '윤*호')
+    ]);
+}
+
+test('내 서면상담 일정은 KST와 로그인한 계정 기준으로 표시하고 명단 필터와 별도로 동작한다', async ({ page }, testInfo) => {
+    const state = await prepare(page, '', withAgenda);
+    await enterConsulting(page);
+    const agenda = page.getByRole('region', { name: '내 서면상담 일정' });
+    const list = agenda.getByRole('list');
+    await expect(list.getByRole('listitem')).toHaveCount(3);
+    await expect(agenda).toContainText('13:07 기준 · 한국시간');
+    await expect(list).toContainText('한가영');
+    await expect(list).toContainText('첫 답변 확인 필요');
+    await expect(list).toContainText('새 메시지');
+    await expect(list).toContainText('다음 · 시작 임박');
+    await expect(list).toContainText('13:20부터 입장');
+    await expect(list.getByRole('link')).toHaveCount(1);
+    for (const width of [320, 390, 768, 1280]) {
+        await page.setViewportSize({ width, height: 920 });
+        await expectConsultingLayout(page);
+        await expect(agenda).toBeVisible();
+        const overflow = await agenda.evaluate(panel => [...panel.querySelectorAll('button,a,li')].some(node => {
+            const r = node.getBoundingClientRect(), p = panel.getBoundingClientRect();
+            return r.width && (r.height < 44 || r.left < p.left || r.right > p.right || node.scrollWidth > node.clientWidth + 1);
+        }));
+        expect(overflow, String(width)).toBe(false);
+        await expect(agenda.locator('#agendaPages')).toBeHidden();
+        await agenda.screenshot({ path: testInfo.outputPath('agenda-' + width + '.png'), scale: 'css' });
+    }
+    await page.locator('#consultingGridSearch').fill('명단에없는이름');
+    await expect(page.locator('#consultingDirectoryBody')).toContainText('조건의 학생이 없습니다');
+    await expect(list.getByRole('listitem')).toHaveCount(3);
+    await agenda.getByRole('button', { name: '내일 1' }).click();
+    await expect(list.getByRole('listitem')).toHaveCount(1);
+    await expect(list).toContainText('강*미');
+    await agenda.getByRole('button', { name: /현재 상담/ }).click();
+    await expect(agenda.getByRole('button', { name: '전체 6' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(list.getByRole('button', { name: /한가영/ })).toBeFocused();
+    await agenda.getByRole('button', { name: '다음 일정 페이지' }).click();
+    await expect(list).toContainText('입장 보류');
+    await expect(list.getByRole('link')).toHaveCount(0);
+    await agenda.getByRole('button', { name: '이전 일정 페이지' }).click();
+    await expect(list).toContainText('김*준');
+    await agenda.getByRole('button', { name: '변경 요청 1' }).click();
+    await expect(list.getByRole('listitem')).toHaveCount(1);
+    await expect(list).toContainText('학생 변경 요청');
+    await agenda.getByRole('button', { name: '미처리 2' }).click();
+    await expect(list.getByRole('listitem')).toHaveCount(2);
+    await expect(list).toContainText('완료 처리 필요');
+    await expect(list.getByRole('link', { name: /대화 보기/ })).toHaveAttribute('href', '/2027-jungsi-consulting/written-session?caseId=' + state.agenda.items[0].caseId);
+    await agenda.getByRole('button', { name: '접기', exact: true }).click();
+    await expect(list).toBeHidden();
+    await expect(agenda).toContainText('미처리 2건');
+    await agenda.getByRole('button', { name: '펼치기' }).click();
+    await expect(list.getByRole('listitem')).toHaveCount(2);
+    expect(state.calls.filter(c => c.type === 'counselor_list_written_agenda')).toEqual([{ type: 'counselor_list_written_agenda', data: {} }]);
+});
+
+test('내 서면상담 일정에서 연결된 상담방을 새 탭으로 열고 학생 관리에서 복귀해도 필터를 유지한다', async ({ page, context }) => {
+    const state = await prepare(page, '#consulting?phase=all', withAgenda);
+    const panel = page.locator('#consultingAgenda');
+    await expect(panel).toContainText('한가영');
+    await panel.getByRole('button', { name: '미처리 2' }).click();
+    await context.route('**/2027-jungsi-consulting/written-session?*', route => route.fulfill({ contentType: 'text/html', body: '<h1>테스트 상담</h1>' }));
+    const open = page.waitForEvent('popup');
+    await panel.getByRole('link', { name: /상담방 입장/ }).click();
+    const room = await open;
+    await expect(room).toHaveURL(new RegExp('/written-session[?]caseId=' + caseId + '$'));
+    await room.close();
+    await panel.getByRole('button', { name: /한가영 서면상담 관리/ }).click();
+    await expect(panel).toBeHidden();
+    await expect(page.locator('[data-student-tab="written"]')).toHaveAttribute('aria-current', 'page');
+    expect(state.calls.find(c => c.type === 'admin_get_consulting_student').data).toEqual({ caseId, productType: 'consulting' });
+    await page.getByRole('button', { name: '← 학생 목록' }).click();
+    await expect(panel.getByRole('button', { name: '미처리 2' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.getByRole('button', { name: /한가영 서면상담 관리/ })).toBeFocused();
+    expect(state.calls.filter(c => c.type === 'counselor_list_written_agenda')).toHaveLength(2);
+});
+
+test('내 서면상담 일정 조회 실패·누락·비어 있음과 권한 거부를 구분하고 재조회 전 예약 링크는 제거한다', async ({ page }) => {
+    const state = await prepare(page, '', withAgenda);
+    await enterConsulting(page);
+    const panel = page.locator('#consultingAgenda'), reload = panel.getByRole('button', { name: '일정 새로고침' });
+    await expect(panel.getByRole('link')).toHaveCount(1);
+    state.agendaError = 503;
+    await reload.click();
+    await expect(panel).toContainText('일정을 불러오지 못했습니다');
+    await expect(panel.locator('#agendaFilters')).toBeHidden();
+    await expect(panel.getByRole('link')).toHaveCount(0);
+    await expect(page.locator('#consultingDirectoryBody')).toContainText('한가영');
+    state.agendaError = 403;
+    await reload.click();
+    await expect(panel).toContainText('조회 권한이 없습니다');
+    state.agendaError = null;
+    state.agenda.items[1].caseId = '../invalid';
+    await reload.click();
+    await expect(panel).toContainText('일정을 불러오지 못했습니다');
+    await expect(panel.getByRole('link')).toHaveCount(0);
+    state.agenda = { ...agendaFixture(), unavailableCount: 1 };
+    await reload.click();
+    await expect(panel).toContainText('시간 확인이 필요한 예약 1건');
+    await expect(panel).not.toContainText('오늘 배정된 상담이 없습니다');
+    state.agenda = agendaFixture();
+    await reload.click();
+    await expect(panel).toContainText('오늘 배정된 상담이 없습니다');
+    await expect(panel.locator('#agendaFilters')).toBeHidden();
+    withAgenda(state);
+    state.agenda.items[1].phase = 'entry_ready';
+    state.agenda.items[1].writable = false;
+    state.agenda.items[1].attentionReason = null;
+    state.agenda.items[1].needsAttention = false;
+    await reload.click();
+    await expect(panel).toContainText('입장 가능');
+    await expect(panel.getByRole('link', { name: /상담방 입장/ })).toBeVisible();
+});
+
+test('내 서면상담 일정은 숨긴 탭에서 입장 시각을 지나면 복귀할 때 재조회한다', async ({ page }) => {
+    await page.clock.install();
+    const upcoming = phase => agendaFixture([appointment(2, '2026-12-20T13:30', phase, '한*영', { caseId })]);
+    const state = await prepare(page, '', s => {
+        s.agenda = { ...upcoming('upcoming'), serverTime: '2026-12-20T04:19:55.000Z' };
+    });
+    await enterConsulting(page);
+    const panel = page.locator('#consultingAgenda');
+    await expect(panel).toContainText('13:20부터 입장');
+    await expect(panel.getByRole('link')).toHaveCount(0);
+    await page.evaluate(() => Object.defineProperty(document, 'hidden', { configurable: true, value: true }));
+    state.agenda = { ...upcoming('entry_ready'), serverTime: '2026-12-20T04:20:01.000Z' };
+    await page.clock.fastForward(6000);
+    expect(state.calls.filter(c => c.type === 'counselor_list_written_agenda')).toHaveLength(1);
+    await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+    await expect(panel.getByRole('link', { name: /상담방 입장/ })).toBeVisible();
+    await expect(panel).toContainText('입장 가능');
+    expect(state.calls.filter(c => c.type === 'counselor_list_written_agenda')).toHaveLength(2);
+});
+
+test('내 서면상담 일정의 늦은 응답은 학생 명단과 로그아웃에 영향을 주지 않는다', async ({ page }) => {
+    const state = await prepare(page, '', state => { withAgenda(state); state.deferType = 'counselor_list_written_agenda'; });
+    await enterConsulting(page);
+    await expect.poll(() => !!state.resolve).toBe(true);
+    await expect(page.locator('#consultingDirectoryBody')).toContainText('한가영');
+    await page.evaluate(() => window.dispatchEvent(new Event('studycrack:session-ended')));
+    state.resolve();
+    await expect(page.locator('#consultingAgenda')).toBeHidden();
+    await expect(page.locator('#agendaList')).toBeEmpty();
+    await expect(page.locator('#consultingAgenda')).not.toContainText('한가영');
+});
+
+function withTeamAgenda(state) {
+    withAgenda(state);
+    const rows = [
+        ['CTO','2026-12-20T13:00','in_progress'], ['CMO','2026-12-20T13:30','upcoming'],
+        ['CTO','2026-12-21T12:30','scheduled'], ['CMO','2026-12-21T14:00','scheduled'],
+        ['CMO','2026-12-22T18:30','scheduled'], ['CMO','2026-12-23T15:30','scheduled'],
+        ['CTO','2026-12-24T16:00','on_hold']
+    ];
+    state.teamAgenda = {
+        serverTime: state.agenda.serverTime, timeZone: 'Asia/Seoul', today: state.agenda.today, tomorrow: state.agenda.tomorrow,
+        readOnly: true, roles: ['CTO', 'CMO'], unavailableCount: 0,
+        items: rows.map(([teamRole, local, phase], i) => {
+            const {startAt, endAt, dateKey} = appointment(i, local, phase);
+            return {teamRole, dateKey, startAt, endAt, phase};
+        })
+    };
+}
+
+test('팀 일정은 펼쳐야 읽으며 상담자·기간별로 조회만 가능하고 모바일에서도 분리된다', async ({ page }, testInfo) => {
+    const state = await prepare(page, '', withTeamAgenda);
+    await enterConsulting(page);
+    const panel = page.locator('#consultingAgenda'), team = panel.locator('#agendaTeam');
+    const requests = () => state.calls.filter(x => x.type === 'admin_list_written_team_agenda');
+    expect(requests()).toHaveLength(0);
+    await openNativeDisclosure(team);
+    const items = team.getByRole('listitem');
+    await expect(items).toHaveCount(2);
+    await expect(items.first()).toContainText('CTO');
+    await expect(items.last()).toContainText('CMO');
+    await expect(team).toContainText('조회 전용');
+    await expect(team.getByRole('list').locator('button, a, input, [onclick], [tabindex]')).toHaveCount(0);
+    await expect(team).not.toContainText('한가영');
+    await expect(team).not.toContainText('입장 가능');
+    for (const width of [320, 390, 768, 1280]) {
+        await page.setViewportSize({width, height:1000});
+        await expectConsultingLayout(page);
+        expect(await panel.evaluate(node => [...node.querySelectorAll('button,a,summary,select,li')].flatMap(child => {
+            const r = child.getBoundingClientRect(), p = node.getBoundingClientRect();
+            return r.width && (r.height < 44 || r.left < p.left || r.right > p.right || child.scrollWidth > child.clientWidth + 1)
+                ? [[child.id || child.className, r.height, r.left - p.left, p.right - r.right, child.scrollWidth, child.clientWidth]] : [];
+        })), String(width)).toEqual([]);
+        await panel.screenshot({ path: testInfo.outputPath('team-' + width + '.png'), scale:'css' });
+    }
+    await team.getByRole('button', {name:'CMO'}).click();
+    await expect(items).toHaveCount(1);
+    await team.getByRole('combobox').selectOption('tomorrow');
+    await expect(items.first()).toContainText('14:00');
+    await team.getByRole('combobox').selectOption('all');
+    await expect(items).toHaveCount(4);
+    await team.getByRole('button', {name:'모두'}).click();
+    await expect(items).toHaveCount(6);
+    await team.getByRole('button', {name:'일정 더 보기'}).click();
+    await expect(items).toHaveCount(7);
+    await expect(panel.locator('#agendaList').getByRole('listitem')).toHaveCount(3);
+    expect(requests()).toEqual([{type:'admin_list_written_team_agenda',data:{}}]);
+    await team.locator('summary').click();
+    await expect(items).toHaveCount(0);
+});
+
+test('팀 일정 권한 거부·응답 오류는 내 일정과 분리되며 접힌 동안 갱신하지 않는다', async ({ page }) => {
+    await page.clock.install();
+    const state = await prepare(page, '', withTeamAgenda);
+    await enterConsulting(page);
+    const team = page.locator('#agendaTeam'), reload = team.getByRole('button', {name:'팀 일정 갱신'});
+    await openNativeDisclosure(team);
+    await expect(team.getByRole('listitem')).toHaveCount(2);
+    state.teamAgenda.items = [];
+    await page.clock.fastForward(61000);
+    await expect(team).toContainText('해당 기간에 예약이 없습니다');
+    state.teamAgenda.readOnly = false;
+    await reload.click();
+    await expect(team).toContainText('팀 일정을 불러오지 못했습니다');
+    state.teamError = 403;
+    await reload.click();
+    await expect(team).toContainText('등록된 관리자만');
+    await expect(team.getByRole('listitem')).toHaveCount(0);
+    await expect(page.locator('#agendaList').getByRole('link')).toHaveCount(1);
+    await team.locator('summary').click();
+    await page.clock.fastForward(62000);
+    expect(state.calls.filter(c => c.type === 'admin_list_written_team_agenda')).toHaveLength(4);
+    expect(state.calls.filter(c => c.type === 'counselor_list_written_agenda').length).toBeGreaterThanOrEqual(3);
+});
+
+async function mockAgendaNotifications(context, answer = 'granted') {
+    await context.addInitScript(answer => {
+        window.asked = 0;
+        window.shown = [];
+        class Notice {
+            static permission = 'default';
+            static async requestPermission() { window.asked++; return Notice.permission = answer; }
+            constructor(title, options) { window.shown.push({title, ...options}); }
+            close() { this.onclose?.(); }
+        }
+        Object.defineProperty(window, 'Notification', { configurable:true, value:Notice });
+    }, answer);
+}
+async function enableAgendaNotices(page) {
+    const panel = page.locator('#consultingAgenda');
+    await panel.getByRole('button', {name:'내 상담 알림 설정'}).click();
+    await panel.getByRole('button', {name:'브라우저 알림 켜기'}).click();
+}
+
+test('상담 경고는 접힌 상태에서도 시작 10분 전·첫 답변·완료 지연을 구분하고 권한 거부 시에도 동작한다', async ({ page, context }, testInfo) => {
+    await mockAgendaNotifications(context, 'denied');
+    await page.setViewportSize({width:320, height:850});
+    const state = await prepare(page, '', withAgenda);
+    state.agenda.items[2] = appointment(3,'2026-12-20T13:30','entry_ready','이*우');
+    state.agenda.serverTime = '2026-12-20T04:20:00.000Z';
+    await enterConsulting(page);
+    const panel = page.locator('#consultingAgenda'), warnings = panel.locator('#agendaAlerts');
+    await expect(warnings).toContainText('13:30 상담 · 지금 입장 가능');
+    await expect(warnings).toContainText('첫 답변 확인 1건 · 완료 지연 1건');
+    expect(await page.evaluate(() => window.asked)).toBe(0);
+    await enableAgendaNotices(page);
+    await expect(panel).toContainText('브라우저 알림을 허용하지 않아');
+    await expectConsultingLayout(page);
+    await panel.screenshot({ path:testInfo.outputPath('warnings-320.png'), scale:'css' });
+    await panel.getByRole('button', {name:'접기', exact:true}).click();
+    await warnings.getByRole('button', {name:/첫 답변/}).click();
+    await expect(panel.getByRole('button', {name:'미처리 2'})).toHaveAttribute('aria-pressed','true');
+    await warnings.getByRole('button', {name:/지금 입장 가능/}).click();
+    await expect(panel.getByRole('link', {name:/상담방 입장.*13:30/})).toBeFocused();
+    state.agenda = agendaFixture();
+    await panel.getByRole('button', {name:'일정 새로고침'}).click();
+    await expect(warnings).toBeEmpty();
+    expect(await page.evaluate(() => window.shown)).toEqual([]);
+});
+
+test('상담 경고는 본인 일정만 브라우저로 알리고 중복·민감 정보·로그아웃 이후 발송을 차단한다', async ({ page, context }) => {
+    await mockAgendaNotifications(context);
+    await page.clock.install();
+    const state = await prepare(page, '', withTeamAgenda);
+    const appointmentAt = (phase, extra = {}) => agendaFixture([appointment(7,'2026-12-20T13:30',phase,'숨*름',extra)]);
+    state.agenda = { ...appointmentAt('upcoming'), serverTime:'2026-12-20T04:19:55.000Z' };
+    state.teamAgenda.items[1].phase = 'entry_ready';
+    await enterConsulting(page);
+    const panel = page.locator('#consultingAgenda'), reload = panel.getByRole('button', {name:'일정 새로고침'});
+    await enableAgendaNotices(page);
+    await expect(panel.getByRole('button', {name:'브라우저 알림 끄기'})).toBeVisible();
+    await openNativeDisclosure(panel.locator('#agendaTeam'));
+    await expect(panel.locator('#agendaTeamList li')).toHaveCount(2);
+    const notices = () => page.evaluate(() => window.shown.map(n => n.body));
+    expect(await notices()).toEqual([]);
+    state.agenda = { ...appointmentAt('entry_ready'), serverTime:'2026-12-20T04:20:01.000Z' };
+    await page.clock.fastForward(6000);
+    await expect.poll(notices).toEqual(['10분 이내에 상담이 시작됩니다.']);
+    await reload.click();
+    await expect(reload).toBeEnabled();
+    await page.clock.fastForward(61000);
+    await expect(reload).toBeEnabled();
+    state.agenda = { ...appointmentAt('in_progress',{attentionReason:'no_counselor_reply'}), serverTime:'2026-12-20T04:35:00.000Z' };
+    await reload.click();
+    await expect.poll(notices).toHaveLength(2);
+    state.agenda = { ...appointmentAt('overdue'), serverTime:'2026-12-20T05:11:00.000Z' };
+    await reload.click();
+    await expect.poll(notices).toEqual(['10분 이내에 상담이 시작됩니다.', '첫 답변을 확인해주세요.', '완료 처리가 필요한 상담이 있습니다.']);
+    const audit = await page.evaluate(() => JSON.stringify([window.shown,localStorage.getItem('sc.agenda.notified.v1')]));
+    expect(audit).not.toMatch(/숨|CASE_|SESSION_|APP_|synthetic-admin/);
+    const before = state.calls.filter(c => c.type === 'counselor_list_written_agenda').length;
+    await page.evaluate(() => window.dispatchEvent(new Event('studycrack:session-ended')));
+    await page.clock.fastForward(120000);
+    await expect(panel).toBeHidden();
+    expect(state.calls.filter(c => c.type === 'counselor_list_written_agenda')).toHaveLength(before);
+    expect(await notices()).toHaveLength(3);
+});
+
+test('상담 경고는 같은 계정의 두 탭에서 한 번만 알리고 새 예약은 다시 알린다', async ({ page, context }) => {
+    await mockAgendaNotifications(context);
+    const other = await context.newPage();
+    const setup = s => { s.agenda = agendaFixture([appointment(8,'2026-12-20T13:15','entry_ready','예*생')]); };
+    const first = await prepare(page, '', setup);
+    await prepare(other, '', setup);
+    await Promise.all([enterConsulting(page),enterConsulting(other)]);
+    await Promise.all([enableAgendaNotices(page),enableAgendaNotices(other)]);
+    const total = async () => (await page.evaluate(() => window.shown.length)) + (await other.evaluate(() => window.shown.length));
+    await expect.poll(total).toBe(1);
+    await other.getByRole('button', {name:'일정 새로고침'}).click();
+    await expect(other.getByRole('button', {name:'일정 새로고침'})).toBeEnabled();
+    first.agenda = agendaFixture([appointment(9,'2026-12-20T13:15','entry_ready','다*생')]);
+    await page.getByRole('button', {name:'일정 새로고침'}).click();
+    await expect.poll(total).toBe(2);
+    await other.close();
 });

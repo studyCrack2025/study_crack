@@ -1,3 +1,4 @@
+import { agendaFixture } from './support/consulting-agenda.mjs';
 import { expect, test } from '@playwright/test';
 import { openNativeDisclosure } from './support/disclosure.mjs';
 
@@ -27,7 +28,7 @@ async function prepare(page, options = {}) {
     const html = (await source('admin_index.html')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '');
     await page.setContent(html);
     for (const path of ['css/admin_theme.css', 'css/admin_consulting.css']) await page.addStyleTag({ content: await source(path) });
-    await page.evaluate(({ caseId, options }) => {
+    await page.evaluate(({ caseId, options, agenda }) => {
         window.CONFIG = { api: { consulting: '/synthetic/consulting' } };
         const applicationId = caseId.replace('CASE_', 'APP_'), responseId = 'SOURCE_RESPONSE_SYNTHETIC';
         const empty = { meeting: { channel: 'site', completedAt: '', evidence: '', confirmed: false }, conclusion: '', requiredConditions: '', flexibleConditions: '', riskTolerance: 'unconfirmed', riskReason: '',
@@ -198,7 +199,8 @@ async function prepare(page, options = {}) {
         window.apiFetch = async (_url, request) => {
             const input = JSON.parse(request.body), state = window.__reportSource; state.calls.push(input);
             let data = {};
-            if (input.type === 'admin_list_consulting_students') data = { items: [{ applicationId, sourceResponseId: responseId, phase: 'report', studentNameMask: '합*생', phoneMask: '010-****-0000', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }], nextCursor: null };
+            if (input.type === 'counselor_list_written_agenda') data = agenda;
+            else if (input.type === 'admin_list_consulting_students') data = { items: [{ applicationId, sourceResponseId: responseId, phase: 'report', studentNameMask: '합*생', phoneMask: '010-****-0000', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }], nextCursor: null };
             else if (input.type === 'admin_get_consulting_student') data = { application: { applicationId, applicationState: 'CLAIMED', revision: 0, expectedAmount: 300000 }, contact: { studentName: '합성 학생' },
                 profile: options.scoreReview ? { status:'ready', review:'approved', rankedChoices:[],
                     scoreSource: state.ws.officialScore?.scores ? 'verified' : 'student',
@@ -384,8 +386,8 @@ async function prepare(page, options = {}) {
             }
             return { json: async () => ({ success: true, data }) };
         };
-    }, { caseId, options });
-    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
+    }, { caseId, options, agenda: agendaFixture() });
+    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
     await page.locator('a[onclick="showSection(\'consulting\')"]').click();
     await page.getByRole('button', { name: '학생 상세', exact: true }).click();
     const reportTab = page.locator('[data-student-tab="report"]');
