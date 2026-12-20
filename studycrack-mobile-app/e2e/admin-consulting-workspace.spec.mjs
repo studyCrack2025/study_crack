@@ -2030,11 +2030,15 @@ test('팀 일정 권한 거부·응답 오류는 내 일정과 분리되며 접�
     await page.clock.install();
     const state = await prepare(page, '', withTeamAgenda);
     await enterConsulting(page);
+    const ownTime = page.locator('#agendaTime');
+    await expect(ownTime).toContainText('13:07 기준');
     const team = page.locator('#agendaTeam'), reload = team.getByRole('button', {name:'팀 일정 갱신'});
     await openNativeDisclosure(team);
     await expect(team.getByRole('listitem')).toHaveCount(2);
     state.teamAgenda.items = [];
+    state.agenda.serverTime = '2026-12-20T04:08:00.000Z';
     await page.clock.fastForward(61000);
+    await expect(ownTime).toContainText('13:08 기준');
     await expect(team).toContainText('해당 기간에 예약이 없습니다');
     state.teamAgenda.readOnly = false;
     await reload.click();
@@ -2045,9 +2049,12 @@ test('팀 일정 권한 거부·응답 오류는 내 일정과 분리되며 접�
     await expect(team.getByRole('listitem')).toHaveCount(0);
     await expect(page.locator('#agendaList').getByRole('link')).toHaveCount(1);
     await team.locator('summary').click();
+    await expect(team).toHaveJSProperty('open', false);
+    state.agenda.serverTime = '2026-12-20T04:09:00.000Z';
     await page.clock.fastForward(62000);
+    await expect(ownTime).toContainText('13:09 기준');
     expect(state.calls.filter(c => c.type === 'admin_list_written_team_agenda')).toHaveLength(4);
-    expect(state.calls.filter(c => c.type === 'counselor_list_written_agenda').length).toBeGreaterThanOrEqual(3);
+    expect(state.calls.filter(c => c.type === 'counselor_list_written_agenda')).toHaveLength(3);
 });
 
 async function mockAgendaNotifications(context, answer = 'granted') {
