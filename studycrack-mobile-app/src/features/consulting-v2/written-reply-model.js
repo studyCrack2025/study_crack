@@ -59,10 +59,11 @@ export function writtenReplyUnavailableReason(session, connection) {
   if (session.canSuggestReplies !== true) return 'AI 추천 연결이 활성화되지 않았습니다. 다시 확인해도 같다면 운영 설정을 확인해주세요.';
   return '';
 }
-export function priorReplyMessages(messages, range, sessionId) {
+export function priorReplyMessages(messages, range, sessionId, extended = false) {
   if (!range?.start) return [];
   return messages.filter(row => row.messageId < range.start && row.sessionId === sessionId
-    && ['student', 'counselor'].includes(row.senderRole) && row.body?.trim()).slice(-18);
+    && !row.internal && !row.draft && !row.deletedAt && !row.archivedAt
+    && ['student', 'counselor'].includes(row.senderRole) && row.body?.trim()).slice(extended ? -180 : -18);
 }
 
 export function mentionedReplySchools(rows) {

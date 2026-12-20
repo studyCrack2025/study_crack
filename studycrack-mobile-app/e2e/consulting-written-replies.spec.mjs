@@ -631,10 +631,12 @@ for (const desktop of [false, true]) test('지원 전형 교정은 상담별로 
   const s = fixture();
   const choice = { key: 'PICK_' + 'a'.repeat(32), school: '테스트대학교', label: '테스트대학교 서울 나군 경영학부 일반전형', group: 'na' };
   const second = { key: 'PICK_' + 'b'.repeat(32), school: '비교대학교', label: '비교대학교 서울 다군 경제학과 일반전형', group: 'da' };
-  Object.assign(s, { singleDraft: true, contractV2: true, supportsPreviousContext: true, options: new Map(), board: [choice, second] });
+  Object.assign(s, { singleDraft: true, contractV2: true, supportsPreviousContext: true, supportsContextRange: true, options: new Map(), board: [choice, second] });
+  s.messages[0].body += ' 통학이 가능한 곳만 원해요.';
   const styles = ['core','strategy','empathic'];
   const controls = { pins: { na: choice.key, ga: 'empty' }, excluded: [], schools: [second.school], current: [], focus: [], alternatives: false };
-  s.numerical = { replyBoard: { controls, current: [choice], compared: [choice], selections: [choice] },
+  s.numerical = { replyBoard: { controls, current: [choice], compared: [choice], selections: [choice],
+    review: { task: desktop ? 'distance' : 'comparison', filters: ['통학 필수', '비교대학교 제외'], refs: [{ kind: 'condition', id: s.messages[0].messageId }] } },
     drafts: styles.map((style,i) => ({style,body:bodies[i] || '지원 대상과 겹치는 군이 있는지 먼저 비교해 보세요.',sourceRefs:['S1','M01']})), checks: [],
     evidence: { version:'written-reply-evidence-v2', draftPolicyVersion:5, scoreBasis:'unavailable', referenceYear:null, release:null, units:[], documents:[], catalogMatches:[], searchIncomplete:false,
       uses:styles.map(style=>({style,claims:[],catalogMatchIds:[]})),questions:[{id:'Q1',kind:'admission_comparison',status:'source_unavailable',sourceRefs:['M01'],conditions:[],review:null,unitIds:[],catalogMatchIds:[],officialIndexes:[]}]} };
@@ -656,6 +658,24 @@ for (const desktop of [false, true]) test('지원 전형 교정은 상담별로 
   await generate(page);
   await expect(p.getByRole('tab')).toHaveCount(3);
   expect(s.calls.find(x=>x.type==='counselor_create_written_reply').data.replyBoard).toEqual(controls);
+  const review = p.locator('details').filter({ has: page.getByText(desktop ? '답변 근거 · 대학별 예상선 차이' : '답변 근거 · 전형 비교', { exact: true }) });
+  await review.locator('summary').click();
+  await expect(review).toContainText('통학 필수');
+  await expect(review).toContainText(s.messages[0].body);
+  await expect(review).toContainText(choice.label);
+  expect(await review.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await review.screenshot({ path: testInfo.outputPath('answer-review.png') });
+  await review.getByRole('button',{name:desktop ? '여기부터 참고' : '여기까지 제외'}).click();
+  await expect(p.getByRole('tab')).toHaveCount(0);
+  const newStart = s.messages[desktop ? 0 : 1].messageId;
+  await expect(p.getByLabel('참고 시작')).toHaveValue(newStart);
+  delete s.numerical.replyBoard.review;
+  await generate(page);
+  await expect(p.getByRole('tab')).toHaveCount(3);
+  const narrowed = s.calls.filter(x=>x.type==='counselor_create_written_reply').at(-1).data;
+  expect(narrowed.contextStartMessageId).toBe(newStart);
+  expect(narrowed.replyBoard).toEqual(controls);
+  await expect(review).toHaveCount(0);
   await p.getByRole('button',{name:'선택과 교정 초기화'}).click();
   await expect(p.getByRole('tab')).toHaveCount(0);
   expect(sent(s)).toHaveLength(0);
