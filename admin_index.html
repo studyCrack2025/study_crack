@@ -474,6 +474,58 @@
         <div id="section-consulting" class="content-section consulting-admin">
             <section id="consultingDirectoryPanel" aria-labelledby="consultingDirectoryTitle" aria-busy="false">
                 <header class="consulting-admin-head directory-title"><div><p class="consulting-eyebrow">STUDYCRACK · 정시 컨설팅</p><h1 id="consultingDirectoryTitle">학생별 진행 관리</h1><p class="consulting-caption">학생 이름을 누르면 진행 이력과 상담 내용을 확인할 수 있습니다.</p></div><button type="button" class="consulting-btn consulting-btn-secondary" onclick="loadConsultingDirectory()">목록 새로고침</button></header>
+                <section id="consultingAgenda" class="consulting-agenda" aria-labelledby="agendaTitle" hidden>
+                    <div class="agenda-head">
+                        <div class="agenda-heading">
+                            <h2 id="agendaTitle"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h3m3 0h2"/></svg>내 서면상담 일정</h2>
+                            <span id="agendaTime"></span>
+                        </div>
+                        <button id="agendaNoticeSettings" type="button" aria-label="내 상담 알림 설정" title="내 상담 알림 설정" aria-expanded="false" aria-controls="agendaNoticeOptions"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0v4l2 4H4l2-4zm4 11a3 3 0 0 0 4 0"/></svg></button>
+                        <button id="agendaRefresh" type="button" aria-label="일정 새로고침" title="일정 새로고침"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg></button>
+                        <button id="agendaToggle" type="button" aria-expanded="true" aria-controls="agendaBody">접기</button>
+                    </div>
+                    <div id="agendaNoticeOptions" hidden>
+                        <div><strong>내 상담 알림</strong>
+                            <p>시작 10분 전과 미처리 시 알려드립니다. 브라우저 알림은 이 탭에서 정시 컨설팅을 보는 동안만 유지됩니다.</p>
+                            <p id="agendaNoticeStatus" role="status"></p>
+                        </div>
+                        <button id="agendaNoticeToggle" type="button" aria-pressed="false">브라우저 알림 켜기</button>
+                    </div>
+                    <p id="agendaStatus" role="status" class="agenda-status"></p>
+                    <div id="agendaAlerts" aria-live="polite" aria-atomic="true"></div>
+                    <div id="agendaBody">
+                        <div id="agendaFilters" role="group" aria-label="서면상담 일정 필터" hidden>
+                            <button type="button" data-agenda-filter="today">오늘 <span></span></button>
+                            <button type="button" data-agenda-filter="tomorrow">내일 <span></span></button>
+                            <button type="button" data-agenda-filter="all">전체 <span></span></button>
+                            <button type="button" data-agenda-filter="attention">미처리 <span></span></button>
+                            <button type="button" data-agenda-filter="changes">변경 요청 <span></span></button>
+                        </div>
+                        <div id="agendaHighlights" class="agenda-highlights"></div>
+                        <ul id="agendaList" aria-label="내 상담 일정 목록"></ul>
+                        <p id="agendaEmpty" class="agenda-empty"></p>
+                        <div id="agendaPages" hidden>
+                            <button type="button" id="agendaPrev" aria-label="이전 일정 페이지">이전</button>
+                            <span id="agendaPage" aria-live="polite"></span>
+                            <button type="button" id="agendaNext" aria-label="다음 일정 페이지">다음</button>
+                        </div>
+                        <details id="agendaTeam">
+                            <summary>다른 상담자 일정 <span>조회 전용</span></summary>
+                            <div id="agendaTeamPanel">
+                                <div class="agenda-team-controls">
+                                    <div id="agendaRoles" role="group" aria-label="팀 상담자 선택"></div>
+                                    <select id="agendaTeamDay" class="agenda-control" aria-label="팀 일정 기간">
+                                        <option value="today">오늘</option><option value="tomorrow">내일</option><option value="all">전체 기간</option>
+                                    </select>
+                                    <button id="agendaTeamRefresh" class="agenda-control" type="button">팀 일정 갱신</button>
+                                </div>
+                                <p id="agendaTeamStatus" class="agenda-status" role="status"></p>
+                                <ul id="agendaTeamList" aria-label="다른 상담자 일정 목록"></ul>
+                                <button id="agendaTeamMore" class="agenda-control" type="button" hidden>일정 더 보기</button>
+                            </div>
+                        </details>
+                    </div>
+                </section>
                 <div class="directory-phase-filter" role="group" aria-label="학생 명단 도구">
                     <input id="consultingGridSearch" type="search" maxlength="80" autocomplete="off" placeholder="학생 이름 검색" aria-label="학생 이름 검색">
                     <select aria-label="컨설팅 진행 단계" id="consultingDirectoryFilter" onchange="selectConsultingPhase(this.value)"><option value="all">전체</option><option value="payment">입금 미확인만</option><option value="intake">접수·입금</option><option value="onboarding">가입·조사서</option><option value="written">서면상담</option><option value="report">분석·보고서</option><option value="final">파이널 콜</option><option value="completed">완료</option><option value="attention">보류·거절·초대 취소</option></select>
@@ -1304,6 +1356,7 @@
     <script src="/js/admin/consulting-report-pdf.js?v=20261112a"></script>
     <script src="/js/admin/consulting-report-source.js?v=20261111a"></script>
     <script src="/js/admin/directory-grid.js?v=20261219a"></script>
+    <script src="/js/admin/consulting-agenda.js?v=20261220a"></script>
     <script src="/js/admin/consulting-workspace.js?v=20261104a"></script>
     <script src="/js/admin/calculator.js?v=20261120a"></script>
 

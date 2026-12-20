@@ -1,9 +1,10 @@
+import { agendaFixture } from './support/consulting-agenda.mjs';
 import { openNativeDisclosure } from './support/disclosure.mjs';
 import { expect, test } from '@playwright/test';
 
 const applicationId = 'APP_11111111-1111-4111-8111-111111111111', sourceResponseId = 'RESPONSE_SYNTHETIC_1';
 const reference = { applicationId, sourceResponseId };
-const scripts = ['navigation.js', '../admin_ui.js', 'notices.js', 'consulting.js', 'consulting-supplements.js', 'consulting-intake.js', 'consulting-materials.js', 'consulting-scheduling.js', 'consulting-operations.js', 'directory-grid.js', 'consulting-workspace.js', 'calculator.js'];
+const scripts = ['navigation.js', '../admin_ui.js', 'notices.js', 'consulting.js', 'consulting-supplements.js', 'consulting-intake.js', 'consulting-materials.js', 'consulting-scheduling.js', 'consulting-operations.js', 'directory-grid.js', 'consulting-agenda.js', 'consulting-workspace.js', 'calculator.js'];
 async function prepare(page, options = {}) {
     const response = await page.request.get('/admin_index.html'); expect(response.ok()).toBe(true);
     const original = await response.text(); expect(original).toMatch(/\/js\/admin\/calculator\.js\?v=/);
@@ -34,7 +35,8 @@ async function prepare(page, options = {}) {
             return route.fulfill({status:state.batchError.status,json:{success:false,code:state.batchError.code}});
         }
         if (type === 'admin_get_notifications') return route.fulfill({ json: { notifications: [], sentNotices: [] } });
-        if (['admin_list_v2_material_review', 'admin_list_written_unread'].includes(type)) data = { items: [], hasMore: false, nextCursor: null };
+        if (type === 'counselor_list_written_agenda') data = agendaFixture();
+        else if (['admin_list_v2_material_review', 'admin_list_written_unread'].includes(type)) data = { items: [], hasMore: false, nextCursor: null };
         else if (type === 'admin_list_calculator_applications' && state.pages) data = {
             scope: state.scope, productType: 'calculator', ...state.pages[input.cursor || 'first']
         };

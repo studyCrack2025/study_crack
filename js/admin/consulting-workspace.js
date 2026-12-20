@@ -206,11 +206,13 @@ function markConsultingDirectoryChanged() {
 function invalidateConsultingDirectory() {
     cancelConsultingDirectoryRequest();
     consultingDirectoryResults = null;
+    window.consultingAgenda?.setStudents([]);
     consultingExportPage = [];
     document.getElementById('consultingDirectoryBody')?.replaceChildren();
 }
 
 function resetConsultingWorkspace() {
+    window.consultingAgenda?.reset();
     directoryGrid.reset('consulting');
     invalidateConsultingDirectory();
     consultingDirectoryCursor = consultingDirectoryNextCursor = null;
@@ -275,6 +277,7 @@ function activateConsultingWorkspace(route) {
     if (route.caseId || route.applicationId && route.sourceResponseId) {
         document.getElementById('contactRecoveryPanel').open = false;
         closeConsultingExportDialog();
+        window.consultingAgenda?.leave();
         document.getElementById('consultingDirectoryPanel').hidden = true;
         document.getElementById('consultingAdminTools').open = false;
         document.getElementById('consultingScheduleBoard').open = false;
@@ -285,6 +288,7 @@ function activateConsultingWorkspace(route) {
     consultingWorkspaceGeneration++;
     clearConsultingWorkspaceStudent();
     document.getElementById('consultingDirectoryPanel').hidden = false;
+    window.consultingAgenda?.enter();
     if (document.getElementById('consultingScheduleBoard').open) loadConsultingScheduleBoard();
     if (!returning && !grid.position && !document.getElementById('consultingDirectoryPanel').contains?.(document.activeElement)) {
         document.getElementById('consultingDirectoryTitle').scrollIntoView({ block: 'start' });
@@ -368,6 +372,7 @@ function consultingDirectorySlice(source, phase, sort) {
 }
 
 function showConsultingDirectory(source, phase) {
+    window.consultingAgenda?.setStudents(source.items);
     const data = consultingDirectorySlice(source, phase, consultingDirectorySort);
     const grid = directoryGrid.view('consulting');
     const recoveryLabel = document.querySelector('#contactRecoveryPanel summary');
@@ -388,6 +393,7 @@ function showConsultingDirectory(source, phase) {
 }
 
 async function loadConsultingDirectory(mode = 'refresh') {
+    if (mode === 'refresh') window.consultingAgenda?.refresh();
     clearTimeout(consultingWrittenUnreadTimer);
     cancelConsultingDirectoryRequest();
     const generation = ++consultingWorkspaceGeneration, phase = consultingWorkspacePhase;
