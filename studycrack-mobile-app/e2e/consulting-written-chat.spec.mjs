@@ -33,7 +33,14 @@ async function install(page, role, s) {
     if (type.startsWith('get_calculator_') && s.calculator) return route.fulfill({ json: s.calculator(type, data) });
     let result = {}, status = 200;
     if (s.denied && type.endsWith('list_written_messages')) return route.fulfill({ status: 403, json: { success: false, code: 'FORBIDDEN' } });
-    if (type === 'counselor_list_written_sessions') result = { sessions: [session(s, role), ...(s.secondCase ? [session(s, role, s.secondCase)] : [])] };
+    if (type === 'student_get_report_reference_id') result = { caseId, loginId:s.referenceId || null, version:s.referenceVersion || null };
+    else if (type === 'student_change_report_reference_id') {
+      if (data.caseId !== caseId || data.version !== (s.referenceVersion || null) || s.changedId) return route.fulfill({ status:409, json:{success:false,code:'REFERENCE_ID_CHANGED'} });
+      s.referenceId = data.action === 'remove' ? null : data.loginId;
+      s.referenceVersion = s.referenceId ? 'version-' + s.calls.length : null;
+      result = { caseId, version:s.referenceVersion };
+    }
+    else if (type === 'counselor_list_written_sessions') result = { sessions: [session(s, role), ...(s.secondCase ? [session(s, role, s.secondCase)] : [])] };
     else if (type.endsWith('get_written_session')) result = { session: session(s, role, data.caseId || caseId), note: { body: '학생에게 보이지 않는 메모', revision: 0 },
       ...(role === 'student' && s.starterQuestions ? { starterQuestions: s.starterQuestions } : {}) };
     else if (type.endsWith('list_written_messages')) { if (s.holdCase && s.holdCase === data.caseId) await new Promise(resolve => { s.releaseReply = resolve; }); const messages = s.messages.filter(item => (!item.caseId || item.caseId === (data.caseId || caseId)) && (!data.afterMessageId || item.messageId > data.afterMessageId)); result = { messages, nextCursor: messages.at(-1)?.messageId || data.afterMessageId || null, hasMore: false, session: session(s, role, data.caseId || caseId) }; }
@@ -206,6 +213,7 @@ test('학생과 담당자 대화·실제 읽음·비공개 메모·완료가 연
   await expect(manager.getByRole('region', { name: '첫 질문 선택' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '답변 추천', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: '답변 추천', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'진학사 아이디 등록·수정'})).toHaveCount(0);
   await page.bringToFront(); await send(page, '<script>실행되지 않는 질문</script>'); await manager.bringToFront();
   await expect(manager.getByRole('log')).toContainText('실행되지 않는 질문', { timeout: 12000 });
   await send(manager, '가·나·다군 조합을 같이 살펴볼게요.'); await page.bringToFront();
@@ -625,4 +633,47 @@ for (const role of ['student', 'manager']) test(`${role} 입력창은 기본 높
   await send.click(); await expect(composer).toHaveValue('');
   await expect(page.getByRole('button', { name: '입력창 접기', exact: true })).toHaveAttribute('aria-expanded', 'true');
   await page.screenshot({ path: testInfo.outputPath(`written-composer-five-lines-${role}.png`), fullPage: true });
+});
+
+test('상담 종료 뒤 선택 아이디를 동의 후 등록·수정·삭제하며 대화에 남기지 않는다', async ({ page }, testInfo) => {
+  const s = { ...fixture(), phase:'completed' };
+  await page.setViewportSize({width:320,height:680});
+  await enter(page,'student',s);
+  const open=page.getByRole('button',{name:'진학사 아이디 등록·수정'});
+  await expect(open).toBeVisible();
+  await expect(page.getByText(/입력하지 않아도 보고서를 받을 수 있어요/)).toBeVisible();
+  expect(s.calls.some(r=>r.type.includes('reference_id'))).toBe(false);
+  await open.click();
+  const form=page.getByRole('dialog',{name:/진학사 아이디/});
+  const id=form.getByLabel('진학사 아이디',{exact:true});
+  await expect(id).toBeVisible();
+  await expect(form.locator('input[type="password"]')).toHaveCount(0);
+  expect(await form.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({path:testInfo.outputPath('reference-dialog.png')});
+  await id.fill('demo_27');
+  const save=form.getByRole('button',{name:'아이디 저장'});
+  await expect(save).toBeDisabled();
+  await form.getByRole('checkbox').check(); await save.click();
+  await expect(form).toBeHidden();
+  await expect(page.getByText('진학사 아이디를 저장했어요.')).toBeVisible();
+  expect(s.referenceId).toBe('demo_27');
+  await open.click(); await expect(id).toHaveValue('demo_27');
+  await id.fill('demo_28'); await form.getByRole('checkbox').check();
+  s.changedId=true;
+  await form.getByRole('button',{name:'수정 저장'}).click();
+  await expect(form.getByRole('alert')).toContainText('다시 확인');
+  s.changedId=false;
+  await form.getByRole('button',{name:'다시 확인'}).click();
+  await expect(id).toHaveValue('demo_27');
+  await id.fill('demo_28'); await form.getByRole('checkbox').check();
+  await form.getByRole('button',{name:'수정 저장'}).click();
+  await expect(form).toBeHidden();
+  await page.reload(); await open.click();
+  await expect(id).toHaveValue('demo_28');
+  page.once('dialog',d=>d.accept());
+  await form.getByRole('button',{name:'아이디 삭제'}).click();
+  await expect(form).toBeHidden(); expect(s.referenceId).toBeNull();
+  await expect(page.getByRole('log')).not.toContainText('demo_');
+  expect(s.calls.some(r=>r.type==='student_send_written_message')).toBe(false);
+  await fits(page);
 });

@@ -1,3 +1,4 @@
+import { agendaFixture } from './support/consulting-agenda.mjs';
 import { expect, test } from '@playwright/test';
 
 async function source(page, path) {
@@ -13,7 +14,7 @@ async function prepare(page) {
     const html = (await source(page, 'admin_index.html')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '');
     await page.setContent(html);
     for (const file of ['css/admin_theme.css', 'css/admin_consulting.css']) await page.addStyleTag({ content: await source(page, file) });
-    await page.evaluate(id => {
+    await page.evaluate(({ id, agenda }) => {
         window.CONFIG = { api: { consulting: '/synthetic/consulting', noti: '/synthetic/noti', qna: '/synthetic/qna' } };
         window.__calls = [];
         window.__detail = {
@@ -31,7 +32,9 @@ async function prepare(page) {
                 studentNameMask: app.studentNameMask, phoneMask: app.phoneMask,
                 stateLabel: app.inputReviewRequired ? '신청 정보 보완 필요' : '입금 확인 대기', nextAction: '신청·입금 확인'
             };
-            if (request.type === 'admin_list_consulting_students') {
+            if (request.type === 'counselor_list_written_agenda') {
+                data = agenda;
+            } else if (request.type === 'admin_list_consulting_students') {
                 data = { items: [student], nextCursor: null };
             } else if (request.type === 'admin_get_consulting_student') {
                 if (window.__detailFailure) throw Object.assign(new Error('Synthetic detail failure'), { status: 503 });
@@ -64,8 +67,8 @@ async function prepare(page) {
             }
             return { json: async () => ({ success: true, data }) };
         };
-    }, applicationId);
-    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/directory-grid.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(page, file) });
+    }, { id: applicationId, agenda: agendaFixture() });
+    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(page, file) });
     await page.locator('a[onclick="showSection(\'consulting\')"]').click();
     await expect(page.locator('#consultingDirectoryStatus')).toHaveAttribute('data-state', 'success');
 }

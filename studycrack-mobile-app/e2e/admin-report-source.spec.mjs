@@ -1,3 +1,4 @@
+import { agendaFixture } from './support/consulting-agenda.mjs';
 import { expect, test } from '@playwright/test';
 import { openNativeDisclosure } from './support/disclosure.mjs';
 
@@ -27,7 +28,7 @@ async function prepare(page, options = {}) {
     const html = (await source('admin_index.html')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '');
     await page.setContent(html);
     for (const path of ['css/admin_theme.css', 'css/admin_consulting.css']) await page.addStyleTag({ content: await source(path) });
-    await page.evaluate(({ caseId, options }) => {
+    await page.evaluate(({ caseId, options, agenda }) => {
         window.CONFIG = { api: { consulting: '/synthetic/consulting' } };
         const applicationId = caseId.replace('CASE_', 'APP_'), responseId = 'SOURCE_RESPONSE_SYNTHETIC';
         const empty = { meeting: { channel: 'site', completedAt: '', evidence: '', confirmed: false }, conclusion: '', requiredConditions: '', flexibleConditions: '', riskTolerance: 'unconfirmed', riskReason: '',
@@ -198,7 +199,8 @@ async function prepare(page, options = {}) {
         window.apiFetch = async (_url, request) => {
             const input = JSON.parse(request.body), state = window.__reportSource; state.calls.push(input);
             let data = {};
-            if (input.type === 'admin_list_consulting_students') data = { items: [{ applicationId, sourceResponseId: responseId, phase: 'report', studentNameMask: '합*생', phoneMask: '010-****-0000', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }], nextCursor: null };
+            if (input.type === 'counselor_list_written_agenda') data = agenda;
+            else if (input.type === 'admin_list_consulting_students') data = { items: [{ applicationId, sourceResponseId: responseId, phase: 'report', studentNameMask: '합*생', phoneMask: '010-****-0000', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }], nextCursor: null };
             else if (input.type === 'admin_get_consulting_student') data = { application: { applicationId, applicationState: 'CLAIMED', revision: 0, expectedAmount: 300000 }, contact: { studentName: '합성 학생' },
                 profile: options.scoreReview ? { status:'ready', review:'approved', rankedChoices:[],
                     scoreSource: state.ws.officialScore?.scores ? 'verified' : 'student',
@@ -245,10 +247,12 @@ async function prepare(page, options = {}) {
                 state.ws.caseRevision++; state.syncPdfApproval(); data = { caseId, caseRevision: state.ws.caseRevision, approval: structuredClone(state.pdf.approval) };
             }
             else if (input.type === 'admin_start_report_pdf_correction') { if (state.failCorrectionStart) throw new Error('정정 시작 응답을 확인하지 못했습니다.'); state.pdf.correction.active = { correctionId: 'CORRECTION_' + 'c'.repeat(40), status: 'draft', baseVersion: 1, reason: input.data.reason, category: input.data.category }; state.pdf.correction.canStart = false; state.pdfPublished = false; state.pdfApprovedRoles = []; state.pdfApprovalTarget = 'sha256:' + '7'.repeat(64); state.syncPdfApproval(); state.ws.canEdit = true; state.ws.caseRevision++; data = { caseId, correction: structuredClone(state.pdf.correction.active) }; }
+            else if (input.type === 'admin_get_report_reference_id') data = {caseId:input.data.caseId,loginId:'demo_27'};
             else if (input.type === 'admin_get_report_source_workspace') {
                 if (state.deferGet) await new Promise(resolve => { state.resolveGet = () => { state.deferGet = false; resolve(); }; });
                 if (state.failGet) throw Object.assign(new Error('자료를 다시 불러오지 못했습니다.'), { status: 503 });
                 data = structuredClone(state.ws);
+                if (options.referenceView) data.canViewReportReference = true;
                 if (state.admissionOffline) {
                     data.sourceStatus.status = 'unverified';
                     Object.assign(data.reportFacts, { status:'stale', canCalculate:false, calculationBlockers:['REPORT_ADMISSION_STATUS_UNAVAILABLE'] });
@@ -341,7 +345,7 @@ async function prepare(page, options = {}) {
                 const candidate = state.portfolioCandidate;
                 const allowed = { unitId: candidate.admissionUnitId, university: candidate.universityName, major: candidate.admissionUnitName,
                     campus: candidate.campusName, track: candidate.trackName };
-                data = { items: options.legacyPortfolio ? [{ ...allowed, unitId: 'UNIT_BLOCKED_GA', university: '겹쳤던대학교', universityLimitReached: true }, allowed] : [allowed], nextOffset: null };
+                data = { schools: [{ name: allowed.university, key: 'UNIV_' + 'd'.repeat(32), count: 1 }], items: options.legacyPortfolio ? [{ ...allowed, unitId: 'UNIT_BLOCKED_GA', university: '겹쳤던대학교', universityLimitReached: true }, allowed] : [allowed], nextOffset: null };
             } else if (input.type === 'admin_edit_report_portfolio') {
                 const { action, plan, group } = input.data, workspace = state.ws.reportFacts;
                 if (action === 'lock') {
@@ -382,8 +386,8 @@ async function prepare(page, options = {}) {
             }
             return { json: async () => ({ success: true, data }) };
         };
-    }, { caseId, options });
-    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
+    }, { caseId, options, agenda: agendaFixture() });
+    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
     await page.locator('a[onclick="showSection(\'consulting\')"]').click();
     await page.getByRole('button', { name: '학생 상세', exact: true }).click();
     const reportTab = page.locator('[data-student-tab="report"]');
@@ -942,7 +946,9 @@ test('가로 검수판은 생성 설정과 분리되고 새로고침 및 확대 
     await review.getByRole('button', {name:'원래 크기'}).click();
     await expect(frame).toHaveAttribute('src', src);
     await openReportStage(page,'portfolio');
-    await expect(sidebar).toBeVisible();
+    await expect(sidebar).toBeHidden();
+    await expect(page.locator('#consultingReportFactsResult [data-portfolio-slot]')).toHaveCount(6);
+    await expect(page.locator('#consultingReportFactsResult [data-portfolio-slot="A.na"]')).toBeVisible();
     await expect(toggle).toHaveAttribute('aria-expanded','true');
     await page.getByRole('button',{name:'플랜 C 변경',exact:true}).click();
     const choice = page.locator('#consultingReportReviewPlanC').getByRole('checkbox');
@@ -1649,10 +1655,17 @@ test('가군 고정 후 나군 후보만 검색·비교·교체하고 저장한 
     await slot.getByRole('button', { name: 'A안 가군 고정', exact: true }).click();
     await expect(slot).toContainText('고정됨');
     await expect(slot.getByRole('button', { name: 'A안 가군 후보 바꾸기', exact: true })).toHaveCount(0);
-    await page.locator('[data-portfolio-slot="B.na"]').getByRole('button', { name: 'B안 나군 후보 바꾸기', exact: true }).click();
-    const edit = page.getByRole('region', { name: 'B안 나군 후보 비교' });
-    await expect(page.locator('[data-portfolio-slot="B.na"]').getByRole('region', { name: 'B안 나군 후보 비교' })).toBeVisible();
+    const row = page.locator('[data-portfolio-slot="B.na"]');
+    const originalHeight = await row.evaluate(node => node.offsetHeight);
+    await row.getByRole('button', { name: 'B안 나군 후보 바꾸기', exact: true }).click();
+    const edit = page.getByRole('dialog', { name: 'B안 나군 후보 비교' });
+    await expect(edit).toBeVisible();
+    expect(await row.evaluate(node => node.offsetHeight)).toBe(originalHeight);
+    await edit.getByRole('list', { name: '모집군 대학 목록' }).getByRole('button', { name: '새로운대학교' }).click();
+    await edit.getByRole('list', { name: '대학·학과 검색 결과' }).getByRole('button', { name: /경영학과.*점수 비교/ }).click();
+    await expect(edit.getByRole('button', { name: '이 후보 채택' })).toBeVisible();
     await edit.getByLabel('대학·캠퍼스·학과', { exact: true }).fill('새로운대 경영');
+    await expect(edit.getByRole('button', { name: '이 후보 채택' })).toHaveCount(0);
     await edit.getByRole('button', { name: '검색', exact: true }).click();
     await edit.getByRole('list', { name: '대학·학과 검색 결과' }).getByRole('button', { name: '새로운대학교 경영학과 합성캠퍼스 일반전형 점수 비교' }).click();
     await expect(edit.locator('#consultingReportPortfolioComparison')).toContainText('833.25');
@@ -1693,7 +1706,7 @@ test('이전 중복 조합의 빈 자리에서 검색과 재추천을 열고 그
 
     const opener = slot.getByRole('button', { name: 'B안 가군 후보 선택', exact: true });
     await opener.click();
-    const editor = slot.getByRole('region', { name: 'B안 가군 후보 비교' });
+    const editor = page.getByRole('dialog', { name: 'B안 가군 후보 비교' });
     await expect(editor).toBeVisible();
     await expect(opener).toHaveAttribute('aria-expanded', 'true');
     expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -1719,4 +1732,17 @@ test('이전 중복 조합의 빈 자리에서 검색과 재추천을 열고 그
     expect(calls.find(call => call.type === 'admin_list_report_portfolio_candidates').data).toMatchObject({ plan: 'B', group: 'ga' });
     expect(calls.filter(call => call.type === 'admin_edit_report_portfolio').map(({ data }) => [data.action, data.plan, data.group]))
         .toEqual([['recommend', 'B', 'ga'], ['select', 'B', 'ga']]);
+});
+
+test('보고서 관리자만 진학사 아이디를 별도로 확인하고 가린다', async ({page}) => {
+    await prepare(page,{referenceView:true});
+    const box=page.locator('#consultingReferenceBox');
+    const open=box.getByRole('button',{name:'진학사 아이디 확인'});
+    await expect(open).toBeVisible();
+    expect(await page.evaluate(()=>window.__reportSource.calls.some(c=>c.type==='admin_get_report_reference_id'))).toBe(false);
+    await open.click();
+    await expect(box).toContainText('demo_27');
+    await expect(page.locator('#consultingReportSummaryForm')).not.toContainText('demo_27');
+    await box.getByRole('button',{name:'아이디 숨기기'}).click();
+    await expect(box).not.toContainText('demo_27');
 });
