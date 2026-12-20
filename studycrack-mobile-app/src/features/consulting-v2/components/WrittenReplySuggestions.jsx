@@ -73,6 +73,42 @@ function DraftOptions({ suggestion, disabled, onUse, onSwitch }) {
     </dialog>
   </section>;
 }
+const reviewLabels = {
+  comparison: '전형 비교', portfolio: '지원 조합', unknown: '학과명 확인 필요', clarify: '비교 대상 확인 필요',
+  record: '검수 성적 확인', correction: '성적 정정 확인 필요', partial: '일부 조회 미완료', empty: '조건에 맞는 새 후보 없음',
+  limited: '수능 외 평가 확인 필요', distance: '대학별 예상선 차이', reference: '비교용 전형', scenario: '가정 계산',
+  location: '캠퍼스 확인', context: '상담 맥락'
+};
+const sourceKinds = { comparison: '이전 비교', selection: '지원 선택', condition: '적용 조건', correction: '성적 정정' };
+function AnswerReview({ suggestion, disabled }) {
+  const { reply, prior, supportsContextRange, contextStart, includePreviousContext, changeContext, setIncludePreviousContext } = suggestion;
+  const review = reply?.replyBoard?.review;
+  if (!review || !Object.hasOwn(reviewLabels, review.task) || !Array.isArray(review.filters) || !Array.isArray(review.refs)) return null;
+  const filters = review.filters.filter(s => typeof s === 'string').slice(0, 16);
+  const refs = includePreviousContext ? review.refs.filter(r => r && Object.hasOwn(sourceKinds, r.kind) && typeof r.id === 'string'
+    && (!contextStart || r.id >= contextStart)).slice(0, 12) : [];
+  const rows = refs.map(r => ({ ...r, index: prior.findIndex(row => row.messageId === r.id) })).filter(r => r.index >= 0);
+  const adjust = supportsContextRange && includePreviousContext;
+  return <details key={reply.jobId} className="consulting-reply-preview">
+    <summary>답변 근거 · {reviewLabels[review.task]}</summary>
+    {filters.length > 0 && <p><strong>적용 조건</strong> {filters.join(' · ')}</p>}
+    {reply.replyBoard.compared.length > 0 && <><strong>이번 조회 대상</strong><ul>{reply.replyBoard.compared.map(r => <li key={r.key}>{r.label}</li>)}</ul></>}
+    {rows.length > 0 && <ol>{rows.map(({ id, kind, index }) => {
+      const row = prior[index], next = prior[index + 1];
+      return <li key={id}><strong>{sourceKinds[kind]} · {row.senderRole === 'student' ? '학생' : '상담사'}</strong>
+        <p>{row.body}</p>
+        {adjust && <div className="consulting-reply-tools">
+          <button type="button" disabled={disabled || id === contextStart} onClick={() => changeContext(id, '')}>여기부터 참고</button>
+          <button type="button" disabled={disabled} onClick={() => next ? changeContext(next.messageId, '') : setIncludePreviousContext(false)}>여기까지 제외</button>
+        </div>}
+      </li>;
+    })}</ol>}
+    {refs.length > rows.length && <p>현재 화면에 불러오지 않은 이전 대화가 있어요.</p>}
+    {adjust && <div className="consulting-reply-tools"><button type="button" disabled={disabled} onClick={() => setIncludePreviousContext(false)}>앞 대화 전체 제외</button></div>}
+    {adjust && <small>범위를 바꾸면 초안이 닫힙니다. 새 범위로 다시 추천받으세요.</small>}
+  </details>;
+}
+
 function ContextRange({ suggestion, disabled }) {
   const { prior, lastAdvisor, schools, contextStart, contextSchool, selected, changeContext, reply } = suggestion;
   if (!suggestion.supportsContextRange || !suggestion.includePreviousContext || !prior.length) return null;
@@ -128,6 +164,7 @@ export function WrittenReplySuggestions({ suggestion, draft, onSelectRange, onAp
     </div> : <h2>답변 추천</h2>}
     {options ? <details className="consulting-reply-range"><summary>선택 대화 {suggestion.selected.length}개{previousContext ? ' · ' + previousLabel : ''}</summary>{rangeControls}</details> : rangeControls}
     {suggestion.supportsBoard && <WrittenReplyBoard key={suggestion.boardScope} suggestion={suggestion} busy={busy} />}
+    {options && <AnswerReview suggestion={suggestion} disabled={busy || suggestion.checkingApply || Boolean(unavailable)} />}
     {suggestion.hasNewMessages ? <p className="consulting-reply-notice">선택 이후 새 대화 있음 · 최신 질문도 확인해주세요.</p> : null}
     {suggestion.phase === 'pending' ? <div role="status"><p>{suggestion.supportsSingleDraft ? '추천답변을 준비하고 있습니다.' : '두 가지 답변을 준비하고 있습니다.'}{suggestion.waitMinutes ? ` 최대 ${suggestion.waitMinutes}분까지 걸릴 수 있어요.` : ''} 대화 작성은 계속할 수 있습니다.</p><button type="button" onClick={suggestion.cancel}>추천 생성 취소</button></div> : suggestion.phase === 'checking' ? <p role="status">진행 중인 추천 작업을 확인하고 있습니다.</p> : options ? null : <button type="button" disabled={!suggestion.confirmed || suggestion.checkingApply || Boolean(unavailable) || Boolean(suggestion.issue) || suggestion.retrySeconds > 0} onClick={suggestion.generate}>{suggestion.retrySeconds > 0 ? `${suggestion.retrySeconds}초 뒤 추천 가능` : suggestion.failed && suggestion.selected.length ? '추천답변 새로 요청' : suggestion.reply ? '다시 추천받기' : '추천답변 생성'}</button>}
     {suggestion.canRecheck && !busy ? <button type="button" onClick={suggestion.recheck}>추천 진행 상태 다시 확인</button> : null}
