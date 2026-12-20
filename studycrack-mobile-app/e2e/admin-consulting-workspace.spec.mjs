@@ -1825,6 +1825,8 @@ function withAgenda(state) {
 
 test('내 서면상담 일정은 KST와 로그인한 계정 기준으로 표시하고 명단 필터와 별도로 동작한다', async ({ page }, testInfo) => {
     const state = await prepare(page, '', withAgenda);
+    state.agenda.items[1].environment = 'DEV';
+    state.agenda.items[2].environment = 'PROD';
     await enterConsulting(page);
     const agenda = page.getByRole('region', { name: '내 서면상담 일정' });
     const list = agenda.getByRole('list');
@@ -1835,6 +1837,8 @@ test('내 서면상담 일정은 KST와 로그인한 계정 기준으로 표시�
     await expect(list).toContainText('새 메시지');
     await expect(list).toContainText('다음 · 시작 임박');
     await expect(list).toContainText('13:20부터 입장');
+    await expect(list.getByRole('listitem').filter({hasText:'한가영'})).toContainText('개발');
+    await expect(list.getByRole('listitem').filter({hasText:'이*우'})).toContainText('운영');
     await expect(list.getByRole('link')).toHaveCount(1);
     for (const width of [320, 390, 768, 1280]) {
         await page.setViewportSize({ width, height: 920 });
@@ -1987,12 +1991,16 @@ function withTeamAgenda(state) {
 
 test('팀 일정은 펼쳐야 읽으며 상담자·기간별로 조회만 가능하고 모바일에서도 분리된다', async ({ page }, testInfo) => {
     const state = await prepare(page, '', withTeamAgenda);
+    state.teamAgenda.items[0].environment = 'PROD';
+    state.teamAgenda.items[1].environment = 'DEV';
     await enterConsulting(page);
     const panel = page.locator('#consultingAgenda'), team = panel.locator('#agendaTeam');
     const requests = () => state.calls.filter(x => x.type === 'admin_list_written_team_agenda');
     expect(requests()).toHaveLength(0);
     await openNativeDisclosure(team);
     const items = team.getByRole('listitem');
+    await expect(items.first()).toContainText('운영');
+    await expect(items.nth(1)).toContainText('개발');
     await expect(items).toHaveCount(2);
     await expect(items.first()).toContainText('CTO');
     await expect(items.last()).toContainText('CMO');
@@ -2138,6 +2146,33 @@ test('상담 경고는 본인 일정만 브라우저로 알리고 중복·민감
     await expect(panel).toBeHidden();
     expect(state.calls.filter(c => c.type === 'counselor_list_written_agenda')).toHaveLength(before);
     expect(await notices()).toHaveLength(3);
+});
+
+test('내 서면상담 일정은 운영과 개발 예약을 함께 알리고 다른 상담자 예약은 제외한다', async ({ page, context }) => {
+    await mockAgendaNotifications(context);
+    const state = await prepare(page, '', withTeamAgenda);
+    const mine = (phase, patch = {}) => appointment(21, '2026-12-20T14:00', phase, '숨*름', {environment:'PROD', ...patch});
+    const dev = appointment(22, '2026-12-20T12:00', 'overdue', '가*생', {environment:'DEV'});
+    state.agenda = {...agendaFixture([dev, mine('entry_ready')]), serverTime:'2026-12-20T04:50:00.000Z'};
+    state.teamAgenda.roles = ['CTO','CMO','CEO'];
+    Object.assign(state.teamAgenda.items[1], {environment:'DEV', teamRole:'CEO', phase:'entry_ready'});
+    await enterConsulting(page);
+    const panel = page.locator('#consultingAgenda');
+    const production = panel.locator('#agendaList li').filter({hasText:'14:00'});
+    await expect(panel.getByRole('button', {name:'오늘 2'})).toBeVisible();
+    await expect(panel.locator('#agendaAlerts')).toContainText('운영 · 14:00 상담 · 지금 입장 가능');
+    await expect(production.getByRole('link')).toHaveAttribute('href', '/2027-jungsi-consulting/written-session?caseId=' + state.agenda.items[1].caseId);
+    await openNativeDisclosure(panel.locator('#agendaTeam'));
+    const teamRows = panel.locator('#agendaTeamList');
+    await expect(teamRows).toContainText('CEO');
+    await expect(teamRows.locator('button,a')).toHaveCount(0);
+    await enableAgendaNotices(page);
+    const notices = () => page.evaluate(() => window.shown.map(n => n.body));
+    await expect.poll(notices).toEqual(['[운영] 10분 이내에 상담이 시작됩니다. [개발] 완료 처리가 필요한 상담이 있습니다.']);
+    state.agenda = {...agendaFixture([dev, mine('in_progress',{attentionReason:'no_counselor_reply'})]), serverTime:'2026-12-20T05:05:00.000Z'};
+    await panel.getByRole('button', {name:'일정 새로고침'}).click();
+    await expect.poll(notices).toHaveLength(2);
+    expect((await notices())[1]).toBe('[운영] 첫 답변을 확인해주세요.');
 });
 
 test('상담 경고는 같은 계정의 두 탭에서 한 번만 알리고 새 예약은 다시 알린다', async ({ page, context }) => {

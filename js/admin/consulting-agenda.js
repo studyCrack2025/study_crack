@@ -21,6 +21,8 @@ window.consultingAgenda = (() => {
     let active = false, owner, request, wakeup, data, refreshDue = 0;
     let filter = 'today', page = null, collapsed = false, returningId = null;
     const names = new Map();
+    const sourceLabel = item => item.environment === 'PROD' ? '운영' : item.environment === 'DEV' ? '개발' : '';
+    const withSource = (item, text) => [sourceLabel(item), text].filter(Boolean).join(' · ');
 
     function make(tag, className, text) {
         const node = document.createElement(tag);
@@ -60,7 +62,7 @@ window.consultingAgenda = (() => {
             return source?.readOnly === true && source.timeZone === 'Asia/Seoul' && Number.isFinite(Date.parse(source.serverTime))
                 && [source.today, source.tomorrow].every(value => /^\d{4}-\d\d-\d\d$/.test(value))
                 && Number.isSafeInteger(source.unavailableCount) && source.unavailableCount >= 0
-                && Array.isArray(source.roles) && source.roles.length <= 2 && new Set(source.roles).size === source.roles.length
+                && Array.isArray(source.roles) && source.roles.length <= 3 && new Set(source.roles).size === source.roles.length
                 && source.roles.every(r => ['CEO', 'CTO', 'CMO'].includes(r)) && Array.isArray(source.items)
                 && source.items.every(item => source.roles.includes(item?.teamRole) && Object.hasOwn(phases, item.phase)
                     && /^\d{4}-\d\d-\d\d$/.test(item.dateKey) && Date.parse(item.startAt) < Date.parse(item.endAt));
@@ -83,7 +85,7 @@ window.consultingAgenda = (() => {
                 interval.dateTime = item.startAt;
                 const label = ['entry_ready', 'scheduled'].includes(item.phase) ? '예약 확정'
                     : item.phase === 'overdue' ? '종료 미확정' : phases[item.phase];
-                line.append(make('strong', '', item.teamRole), interval, make('span', '', label));
+                line.append(make('strong', '', item.teamRole), interval, make('span', '', withSource(item, label)));
                 return line;
             }));
             more.hidden = matches.length <= limit;
@@ -139,7 +141,7 @@ window.consultingAgenda = (() => {
         const ready = data.items.find(item => item.phase === 'entry_ready' && item.entryAllowed && !item.readOnly);
         const unanswered = data.items.filter(item => item.attentionReason === 'no_counselor_reply').length;
         const overdue = data.items.filter(item => item.phase === 'overdue').length;
-        const next = ready ? time(ready.startAt) + ' 상담 · 지금 입장 가능' : '';
+        const next = ready ? withSource(ready, time(ready.startAt) + ' 상담 · 지금 입장 가능') : '';
         const warning = [unanswered && '첫 답변 확인 ' + unanswered + '건', overdue && '완료 지연 ' + overdue + '건'].filter(Boolean).join(' · ');
         const actions = [];
         function action(text, className, key) {
@@ -220,9 +222,10 @@ window.consultingAgenda = (() => {
             const events = await Promise.all(candidates.map(async item => {
                 const kind = item.attentionReason || 'entry';
                 const key = JSON.stringify([owner, item.sessionId, item.startAt, kind]);
-                if (!window.crypto?.subtle) return { kind, key };
+                const source = sourceLabel(item);
+                if (!window.crypto?.subtle) return { kind, key, source };
                 const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
-                return { kind, key: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('') };
+                return { kind, source, key: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('') };
             }));
             function send() {
                 if (!enabled || token !== generation || snapshot !== data || owner !== consultingDirectoryOwner()) return;
@@ -236,9 +239,14 @@ window.consultingAgenda = (() => {
                 const fresh = events.filter(event => !seen.has(event.key) && !recent[event.key]);
                 if (!fresh.length) return;
                 const text = [];
-                if (fresh.some(event => event.kind === 'entry')) text.push('10분 이내에 상담이 시작됩니다.');
-                if (fresh.some(event => event.kind === 'no_counselor_reply')) text.push('첫 답변을 확인해주세요.');
-                if (fresh.some(event => event.kind === 'not_completed')) text.push('완료 처리가 필요한 상담이 있습니다.');
+                for (const [kind, message] of [['entry', '10분 이내에 상담이 시작됩니다.'],
+                    ['no_counselor_reply', '첫 답변을 확인해주세요.'], ['not_completed', '완료 처리가 필요한 상담이 있습니다.']]) {
+                    const matching = fresh.filter(event => event.kind === kind);
+                    if (!matching.length) continue;
+                    const sources = [...new Set(matching.map(event => event.source).filter(Boolean))].join('·');
+                    text.push(sources ? '[' + sources + '] ' + message : message);
+                }
+                if (!text.length) return;
                 const notice = new Notification('StudyCrack · 서면상담', { body: text.join(' ') });
                 live.add(notice);
                 notice.onclose = () => live.delete(notice);
@@ -319,6 +327,7 @@ window.consultingAgenda = (() => {
             consultingWorkspaceNavigate({ caseId: item.caseId, tab: 'written' });
         });
         const badges = make('div', 'agenda-tags', '');
+        if (sourceLabel(item)) badges.append(make('span', 'agenda-info', sourceLabel(item)));
         let label = phases[item.phase];
         if (data.nextSessionId === item.sessionId) label = '다음 · ' + label;
         badges.append(make('span', 'agenda-phase', label));
@@ -365,7 +374,7 @@ window.consultingAgenda = (() => {
             const item = data.items[index];
             const shortcut = make('button', 'agenda-jump', '');
             shortcut.type = 'button';
-            shortcut.append(make('strong', '', title + ' 상담'), date(item.startAt) + ' ' + time(item.startAt), nameNode(item), '→');
+            shortcut.append(make('strong', '', title + ' 상담'), withSource(item, date(item.startAt) + ' ' + time(item.startAt)), nameNode(item), '→');
             shortcut.addEventListener('click', () => {
                 filter = 'all';
                 page = Math.floor(index / pageSize);
