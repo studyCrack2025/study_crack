@@ -58,23 +58,42 @@ function safePossibility(value, row, body) {
 }
 
 function safePreviewCutoff(value, row, body, target, comparisonScores) {
+  const single = value?.singleAnchor === true;
+  const singleCurrent = single && value.sourceYear === 2027 && value.cutoffs?.registered70 === null
+    && Number.isFinite(value.cutoffs.pass) && value.cutoffs.pass > 0;
   if (!value || !target.selection || comparisonScores.basis !== 'official'
     || row.reasonCodes.includes('SELECTION_EXTERNAL_REFERENCE_PENDING')
-    || !Number.isFinite(value.convertedScore) || value.convertedScore < 0 || !validCutoffs(value.cutoffs)
+    || !Number.isFinite(value.convertedScore) || value.convertedScore < 0 || (!validCutoffs(value.cutoffs) && !singleCurrent)
     || value.scoreScope !== undefined && value.scoreScope !== 'csat_component') return null;
   const modeled = value.model === '2027-cohort-cut-estimate-v1';
+  const displayOnly = value.cutoffPrecision !== undefined;
+  if (displayOnly && (!modeled || !['full', 'hundredths'].includes(value.cutoffPrecision)
+    || body.basis !== 'official' || body.execution?.inputBasis !== 'official' || body.execution.comparisonBasis !== 'official'
+    || value.comparisonOnly !== true || !digest(body.estimateSetDigest) || value.historicalGuideComparison
+    || value.peerEstimate !== undefined || value.csvCalibrated !== undefined || !safeOfferEstimate(value.offerEstimate, value.scoreScope))) return null;
   if (modeled ? !['development_preview', 'published_estimate'].includes(body.execution?.mode) || !digest(value.modelDigest)
     || value.calculatorCatalogDigest !== target.selection.catalogDigest || value.selectionKey !== target.selection.key
     || value.admissionUnitId !== target.admissionUnitId || value.targetYear !== 2027
-    || !Number.isInteger(value.sourceYear) || value.sourceYear < 2000 || value.sourceYear >= 2027
-    || typeof value.peerEstimate !== 'boolean' || typeof value.projectedInputs !== 'boolean'
+    || !Number.isInteger(value.sourceYear) || value.sourceYear < 2000 || (value.sourceYear >= 2027 && !singleCurrent)
+    || (!displayOnly && typeof value.peerEstimate !== 'boolean') || typeof value.projectedInputs !== 'boolean'
     || !['available', 'unavailable'].includes(row.status) || row.reasonCodes.includes('UNIT_SELECTION_CHANGED')
     : body.basis !== 'raw' || row.status !== 'unavailable' || !row.reasonCodes.includes('RAW_SCOREBOARD_NOT_RELEASED')
       || !boundCutoff(value, body.release, target.admissionUnitId)) return null;
+  const scoredComponent = singleCurrent && Boolean(target.selection.recordId) && value.scoreScope === 'csat_component'
+    && row.referenceComparison?.recordId === target.selection.recordId
+    && row.referenceComparison?.candidateAdmissionIdentity?.admissionUnitId === target.admissionUnitId
+    && row.referenceComparison?.convertedScore === value.convertedScore
+    && row.referenceComparison?.status === 'academic_score_without_cut'
+    && row.referenceComparison?.assumptions?.length === 1
+    && row.referenceComparison.assumptions[0] === 'preliminary_annual_score_inputs';
   const tied = value.cutoffs.pass === value.cutoffs.registered70;
+  if (single && (!modeled || body.basis !== 'official' || body.execution?.inputBasis !== 'official'
+    || body.execution.comparisonBasis !== 'official' || value.comparisonOnly !== true || !digest(body.estimateSetDigest)
+    || (!singleCurrent && !tied) || value.peerEstimate || (value.projectedInputs && !scoredComponent) || value.historicalGuideComparison
+    || !(value.cutoffs.pass > 0) || !safeOfferEstimate(value.offerEstimate, value.scoreScope))) return null;
   const status = value.status ?? (tied ? 'reference_only' : 'available');
   if (status === 'reference_only' ? value.riskBand != null
-    : status !== 'available' || tied || (modeled || value.riskBand !== undefined) && !riskBands.has(value.riskBand)) return null;
+    : status !== 'available' || (tied && !single) || (modeled || value.riskBand !== undefined) && !riskBands.has(value.riskBand)) return null;
   const historicalGuideComparison = value.historicalGuideComparison === true;
   if (value.historicalGuideComparison !== undefined && (!historicalGuideComparison || !modeled || status !== 'reference_only'
     || value.peerEstimate || value.projectedInputs)) return null;
@@ -83,9 +102,12 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
   const mixedInquiry = modeled && !historicalGuideComparison && value.projectedInputs
     && target.selection.universityName === '명지대학교' && (value.scoreEstimateBasis === 'preliminary_mixed_inquiry'
       || typeof value.scoreEstimateBasis === 'string' && /^[a-z]{1,16}_20261129_mixed_inquiry$/.test(value.scoreEstimateBasis));
-  return { status, convertedScore: value.convertedScore,
+  const conditional = value.comparisonOnly === true && row.referenceComparison?.currentEligibilityStatus === 'manual_review'
+    && Array.isArray(row.referenceComparison.currentReasonCodes)
+    && row.referenceComparison.currentReasonCodes.includes('SPECIAL_REQUIREMENT_REVIEW_REQUIRED');
+  return { status, convertedScore: value.convertedScore, ...(conditional ? { conditional } : {}), ...(single ? { singleAnchor: true } : {}),
     cutoffs: { pass: value.cutoffs.pass, registered70: value.cutoffs.registered70 }, sourceYear: value.sourceYear, targetYear: value.targetYear,
-    ...(modeled ? { modeled, modelDigest: value.modelDigest, peerEstimate: value.peerEstimate, projectedInputs: value.projectedInputs, inputBasis: body.basis }
+    ...(modeled ? { modeled, modelDigest: value.modelDigest, ...(displayOnly ? { cutoffPrecision:value.cutoffPrecision } : { peerEstimate:value.peerEstimate }), projectedInputs: value.projectedInputs, inputBasis: body.basis }
       : { publicationDigest: value.publicationDigest }),
     ...(historicalGuideComparison ? { historicalGuideComparison } : {}),
     ...(mixedInquiry ? { scoreEstimateBasis: 'preliminary_mixed_inquiry' } : {}),
@@ -197,7 +219,13 @@ async function requestCalculatorConversionBatch({ apiFetch, analysisApiUrl, scor
     const preview = safePreviewCutoff(previewCutoff, row, response.data, target, comparisonScores);
     const possibility = safePossibility(row.possibility, row, response.data);
     const external = safeExternalCutoff(externalCutoff, row, target, preview, possibility);
-    return { ...rest, possibility,
+    const ref = row.referenceComparison;
+    const needsForeign = !preview && row.status === 'unavailable' && comparisonScores.basis === 'official'
+      && !comparisonScores.exam?.foreign && target.selection?.recordId && ref?.recordId === target.selection.recordId
+      && ref?.candidateAdmissionIdentity?.admissionUnitId === target.admissionUnitId
+      && ((Array.isArray(ref.currentReasonCodes) && ref.currentReasonCodes.includes('SNU_FOREIGN_GRADE_REQUIRED'))
+        || (Array.isArray(ref.reasonCodes) && ref.reasonCodes.includes('BASELINE_FOREIGN_METRICS_REQUIRED')));
+    return { ...rest, possibility, ...(needsForeign ? { foreignGradeRequired: true } : {}),
       referenceComparison: safeCalculatorReference(row.referenceComparison, target, comparisonScores),
       ...(preview ? { previewCutoff: preview } : {}), ...(external ? { externalCutoff: external } : {}) };
   }) } };

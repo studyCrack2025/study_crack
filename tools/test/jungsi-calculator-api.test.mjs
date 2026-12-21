@@ -267,3 +267,85 @@ test('temporary recheck errors keep a suspended workspace but access denials dis
   const denied = { access: { allowed: false, source: 'none' } };
   assert.equal(calculatorAccessAfterRefresh(ready, { ok: true, data: denied }).data, denied);
 });
+
+test('single reference display requires a reviewed official estimate and keeps the second line absent', async () => {
+  const { body, target } = modeledCutoffFixture();
+  body.estimateSetDigest = 'sha256:' + '8'.repeat(64);
+  const raw = body.results[0].previewCutoff;
+  const preview = async () => (await run(body, {targets:[target]})).data.results[0].previewCutoff;
+  Object.assign(raw, { singleAnchor:true, comparisonOnly:true, status:'available', riskBand:'appropriate',
+    cutoffs:{pass:740,registered70:740},offerEstimate:{scope:'converted_score',policy:'consulting-offer-estimate-1.1.0',percent:68,low:65,high:71} });
+  assert.equal((await preview()).riskBand, 'appropriate');
+  raw.singleAnchor = false;
+  assert.equal(await preview(), undefined);
+  Object.assign(raw, { singleAnchor:true, sourceYear:2027, cutoffs:{pass:740,registered70:null}, status:'reference_only',riskBand:null });
+  const shown = await preview();
+  assert.equal(shown.offerEstimate.percent,68);
+  assert.deepEqual(calculatorCutoffLines(null,shown).map(r=>r.label),['예상 합격 컷','추정 합격 가능성']);
+  for (const edit of [{sourceYear:2026},{offerEstimate:null},{projectedInputs:true},{peerEstimate:true},{comparisonOnly:false}]) {
+    const copy = {...raw};
+    Object.assign(raw,edit);
+    assert.equal(await preview(),undefined);
+    Object.assign(raw,copy);
+  }
+});
+
+test('official single-line component estimates require the same score and selection when annual inputs are pending', async () => {
+  const { body, target } = modeledCutoffFixture();
+  target.selection.recordId = 'REC_EXAMPLE';
+  body.estimateSetDigest = 'sha256:' + '8'.repeat(64);
+  const row=body.results[0], raw=row.previewCutoff;
+  Object.assign(raw, { singleAnchor:true, comparisonOnly:true, projectedInputs:true, sourceYear:2027, scoreScope:'csat_component',
+    cutoffs:{pass:740,registered70:null}, offerEstimate:{scope:'csat_component',policy:'consulting-offer-estimate-1.1.0',percent:68,low:65,high:71} });
+  row.referenceComparison = {recordId:target.selection.recordId, candidateAdmissionIdentity:{admissionUnitId:target.admissionUnitId},
+    convertedScore:raw.convertedScore, status:'academic_score_without_cut', assumptions:['preliminary_annual_score_inputs']};
+  const get = async () => (await run(body,{targets:[target]})).data.results[0].previewCutoff;
+  assert.ok(previewScoreNote(await get()).includes('추정치'));
+  const ref = row.referenceComparison;
+  for (const changed of [{recordId:'OTHER'}, {candidateAdmissionIdentity:{}}, {convertedScore:0}, {assumptions:[]}, {status:'held'}]) {
+    row.referenceComparison={...ref,...changed};
+    assert.equal(await get(),undefined);
+  }
+  row.referenceComparison={...ref,currentEligibilityStatus:'manual_review',currentReasonCodes:['SPECIAL_REQUIREMENT_REVIEW_REQUIRED']};
+  assert.match(previewScoreNote(await get()),/지원 자격/);
+});
+
+test('a missing optional subject gets a prompt only for an unscored bound selection requiring it',async()=>{
+  const { calculatorSelectionNotice } = await import('../../studycrack-mobile-app/src/features/jungsi-calculator/calculator-indicators.js');
+  const {body,target}=modeledCutoffFixture();
+  target.selection.recordId='REC_EXAMPLE';
+  const row=body.results[0];
+  delete row.previewCutoff;
+  Object.assign(row,{status:'unavailable',reasonCodes:['DATA_RELEASE_NOT_READY'],convertedScore:null,maximumScore:null,
+    referenceComparison:{recordId:target.selection.recordId,candidateAdmissionIdentity:{admissionUnitId:target.admissionUnitId},
+      currentReasonCodes:['SNU_FOREIGN_GRADE_REQUIRED']}});
+  const get = async () => (await run(body,{targets:[target]})).data.results[0];
+  assert.equal(calculatorSelectionNotice(await get()).label,'제2외국어·한문 확인');
+  row.referenceComparison.currentReasonCodes=[];
+  assert.equal((await get()).foreignGradeRequired,undefined);
+  row.referenceComparison.reasonCodes=['BASELINE_FOREIGN_METRICS_REQUIRED'];
+  assert.equal((await get()).foreignGradeRequired,true);
+  row.referenceComparison.recordId='OTHER';
+  assert.equal((await get()).foreignGradeRequired,undefined);
+});
+
+test('display precision requires a verified comparison and preserves the supplied precision',async()=>{
+  const {body,target}=modeledCutoffFixture();
+  body.estimateSetDigest='sha256:'+'7'.repeat(64);
+  const raw=body.results[0].previewCutoff;
+  delete raw.peerEstimate;
+  delete raw.csvCalibrated;
+  Object.assign(raw,{cutoffPrecision:'full',comparisonOnly:true,
+    offerEstimate:{scope:'converted_score',policy:'consulting-offer-estimate-1.1.0',percent:68,low:65,high:71}});
+  const get = async () => (await run(body,{targets:[target]})).data.results[0].previewCutoff;
+  const result=await get();
+  assert.equal(calculatorCutoffLines(null,result)[0].value,'740.255점');
+  raw.cutoffPrecision='hundredths';
+  assert.equal(calculatorCutoffLines(null,await get())[0].value,'740.25점');
+  for(const patch of [{cutoffPrecision:'bad'},{comparisonOnly:false},{peerEstimate:false},{offerEstimate:null}]){
+    const saved={...raw};Object.assign(raw,patch);
+    assert.equal(await get(),undefined);
+    for(const key of Object.keys(patch))delete raw[key];
+    Object.assign(raw,saved);
+  }
+});
