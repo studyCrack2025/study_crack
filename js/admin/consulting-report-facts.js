@@ -601,20 +601,41 @@ async function searchConsultingReportPortfolio(more = false, school = '', index 
     finally { if (request === consultingReportPortfolioRequest) { consultingReportPortfolioBusy = false; updateConsultingReportSourceButtons(); } }
 }
 
-function renderConsultingReportPortfolioComparison(data) {
+function reportPortfolioScoreCard(item, score) {
+    const card = reportFactElement('article', undefined, 'consulting-report-fact-card');
+    const head = reportFactElement('div', undefined, 'consulting-report-fact-head');
+    head.append(reportFactElement('p', '수능 점수 참고', 'consulting-eyebrow'),
+        reportFactElement('h4', item.university), reportFactElement('p', item.major, 'consulting-report-fact-major'),
+        reportFactElement('p', [item.campus, item.track].filter(Boolean).join(' · '), 'consulting-caption'));
+    const metrics = reportFactElement('dl', undefined, 'consulting-report-fact-metrics');
+    const row = document.createElement('div');
+    row.append(reportFactElement('dt', '수능 환산점수'), reportFactElement('dd', reportFactNumber(score) + '점'));
+    metrics.append(row);
+    card.append(head, metrics, reportFactElement('p', '올해 예상 합격선이 검증되지 않아 점수만 비교할 수 있습니다. 이 후보는 포트폴리오에 넣을 수 없습니다.', 'consulting-report-source-notice'));
+    return card;
+}
+
+function renderConsultingReportPortfolioComparison(data, unitId) {
     const slot = consultingReportPortfolioSlot, candidate = data.candidate;
     const pane = reportFactsNode('consultingReportPortfolioComparison');
     const result = consultingReportFacts.record.result;
     const previousId = result[`plan${slot.plan}`].slots.find(row => row.group === slot.group)?.factId;
     const previous = result.facts.find(item => item.admissionUnitId === previousId);
-    slot.candidate = candidate;
+    const score = data.scorePreview;
+    const item = score && slot.items.find(row => row.unitId === unitId);
+    if (score && (!item || score.unitId !== unitId || score.group !== slot.group
+        || !Number.isFinite(score.convertedScore) || score.convertedScore < 0)) {
+        throw new Error('후보 정보를 다시 확인해주세요.');
+    }
+    slot.candidate = score ? null : candidate;
     const grid = reportFactElement('div', undefined, 'consulting-report-candidate-compare');
     grid.append(previous ? reportFactCard(previous, '현재 후보') : reportFactElement('p', '현재 선택한 후보 없음', 'consulting-caption'),
-        reportFactCard(candidate, candidate.admissionUnitId === previousId ? '현재 선택' : '비교 후보'));
+        score ? reportPortfolioScoreCard(item, score.convertedScore) : reportFactCard(candidate, candidate.admissionUnitId === previousId ? '현재 선택' : '비교 후보'));
     pane.replaceChildren(grid);
     pane.hidden = false;
     pane.parentElement.scrollTop = 0;
     showPortfolioPane('compare');
+    if (score) return;
     if (data.plan?.complete && data.plan.riskSatisfied === false) pane.append(reportFactElement('p', '이 조합의 안정·적정·상향 배분을 다시 확인해주세요.', 'consulting-report-source-notice'));
     if (candidate.admissionUnitId === previousId) return;
     const actions = reportFactElement('div', undefined, 'consulting-actions');
@@ -648,6 +669,7 @@ async function editConsultingReportPortfolio(action, unitId, excludePrevious = f
     try {
         const data = await requestConsultingAdmin('admin_edit_report_portfolio', {
             ...reportPortfolioBasis(source, consultingReportFacts), plan: slot.plan, group: slot.group, action,
+            ...(action === 'preview' ? { includeScoreOnly: true } : {}),
             ...(unitId ? { unitId } : {}), ...(excludePrevious ? { excludePrevious } : {})
         });
         if (!reportPortfolioOwns(slot, source)) return;
@@ -662,8 +684,9 @@ async function editConsultingReportPortfolio(action, unitId, excludePrevious = f
             return;
         }
         if (numeric) {
-            renderConsultingReportPortfolioComparison(data);
-            reportPortfolioStatus('후보 계산 완료', 'success');
+            if (request !== consultingReportPortfolioRequest) return;
+            renderConsultingReportPortfolioComparison(data, unitId);
+            reportPortfolioStatus(data.scorePreview ? '환산점수 비교 전용' : '후보 계산 완료', 'success');
         } else {
             source.caseRevision = data.caseRevision;
             renderConsultingReportFacts({ ...consultingReportFacts, portfolio: data.portfolio });

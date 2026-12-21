@@ -29,10 +29,10 @@ function EvidenceRows({ evidence, claims, catalog, official, emptyText }) {
     {!claims.length && !catalog.length && !official.length && emptyText ? <p>{emptyText}</p> : claims.map(claim => {
       const unit = evidence.units.find(row => row.admissionUnitId === claim.admissionUnitId), lines = claim.kind === 'cut_comparison' ? unit.referenceLines : null;
       return <article key={unit.admissionUnitId} className="consulting-reply-unit"><h4>{unit.universityName}</h4><p>{unit.campusName} · {unit.admissionUnitName}</p><small>{unit.admissionYear}학년도 · {evidenceGroup(unit.admissionGroup)}{unit.admissionTrackName ? ' · ' + unit.admissionTrackName : ''}{unit.assessment && !unit.calculator ? ' · ' + assessmentLabel(unit.assessment) : ''}</small>
-        <dl><div><dt>{unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd>{formatWrittenScore(unit.convertedScore)} {unit.maximumScore !== null && <small>/ {formatWrittenScore(unit.maximumScore)}</small>}</dd></div>
-          {lines ? <><div><dt>{passLineLabel(unit)}</dt><dd>{formatWrittenScore(lines.passLine)}</dd></div><div><dt>{registeredLineLabel(unit)}</dt><dd>{formatWrittenScore(lines.registered70Line)}</dd></div>
-            <div><dt>{unit.assessment ? '합격 컷 대비 차이' : '추정선 대비 차이'}</dt><dd>{signedVisibleDifference(unit.convertedScore, lines.passLine)}</dd></div>
-            {unit.assessment && <div><dt>등록자 70%선 대비 차이</dt><dd>{signedVisibleDifference(unit.convertedScore, lines.registered70Line)}</dd></div>}
+        <dl><div><dt>{unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd>{formatWrittenScore(unit.convertedScore, lines?.precision, 'score')} {unit.maximumScore !== null && <small>/ {formatWrittenScore(unit.maximumScore)}</small>}</dd></div>
+          {lines ? <><div><dt>{passLineLabel(unit)}</dt><dd>{formatWrittenScore(lines.passLine, lines.precision, 'cut')}</dd></div><div><dt>{registeredLineLabel(unit)}</dt><dd>{formatWrittenScore(lines.registered70Line, lines.precision, 'cut')}</dd></div>
+            <div><dt>{unit.assessment ? '합격 컷 대비 차이' : '추정선 대비 차이'}</dt><dd>{signedVisibleDifference(unit.convertedScore, lines.passLine, lines.precision)}</dd></div>
+            {unit.assessment && <div><dt>등록자 70%선 대비 차이</dt><dd>{signedVisibleDifference(unit.convertedScore, lines.registered70Line, lines.precision)}</dd></div>}
             {unit.calculator && <>
               {unit.calculator.assumed > 0 && <div><dt>학생부 {unit.calculator.assumed}점 가정 총점</dt><dd>{formatWrittenScore(unit.convertedScore + unit.calculator.assumed)}</dd></div>}
               <div><dt>계산기 지원 단계</dt><dd>{calculatorStageLabel(unit.calculator)}{unit.calculator.floor && <small>등록자 70% 컷 도달로 적정 하한 적용</small>}</dd></div>
@@ -60,7 +60,12 @@ export function WrittenReplyEvidence({ evidence, style }) {
   const official = evidence.officialEvidence ?? [];
   const basis = { official_reviewed: '검수 성적 기준', historical_reference: '2026학년도 수능 참고 성적 기준', student_reported: '학생 입력 성적 기준', unavailable: '성적 근거 확인 필요' }[evidence.scoreBasis];
   const cover = evidence.questions;
-  const counts = cover ? ['공식 근거 ' + official.filter(row => row.sourceIds.length).length + '건', claims.length ? '컷 비교 ' + claims.length + '건' : ''].filter(Boolean).join(' · ')
+  const sources = official.filter(row => row.sourceIds.length).length;
+  const counts = cover ? [
+    claims.length && `컷 비교 ${claims.length}건`,
+    catalog.length && `모집단위 확인 ${catalog.length}건`,
+    sources && `공식 근거 ${sources}건`
+  ].filter(Boolean).join(' · ') || '상담 내용 확인'
     : official.length ? `${claims.length + catalog.length + official.length}개 근거` : `${claims.length + catalog.length}개 학과`;
   return <details className="consulting-reply-evidence"><summary>이 답변의 수치·출처 보기 <span>{counts}</span></summary>
     <p>추천 생성 당시의 자료입니다. {claims.length ? basis : ''}</p>

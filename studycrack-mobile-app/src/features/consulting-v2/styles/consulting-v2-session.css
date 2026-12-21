@@ -16,7 +16,7 @@ html.jungsi-app-root[data-written-chat="open"] { --consulting-page-height:100%; 
 .consulting-session-picker { min-width:0; display:flex; align-items:center; gap:10px; color:var(--sc-ink-muted); font-size:.8rem; }
 .consulting-session-picker select { min-width:0; max-width:100%; min-height:42px; padding:0 8px; border:1px solid var(--sc-line-subtle); border-radius:8px; background:var(--sc-surface-card); color:var(--sc-ink); font:inherit; }
 .consulting-chat-tabs { display:var(--consulting-chat-tabs-display,none); width:100%; gap:6px; }
-.consulting-chat-tabs button { flex:1; min-height:40px; padding:8px; border:1px solid var(--sc-line-subtle); border-radius:8px; color:var(--sc-ink-muted); background:var(--sc-surface-card); font:inherit; font-size:.85rem; }
+.consulting-chat-tabs button { flex:1 1 auto; min-height:42px; padding:6px 3px; white-space:nowrap; border:1px solid var(--sc-line-subtle); border-radius:8px; color:var(--sc-ink-muted); background:var(--sc-surface-card); font:inherit; font-size:.85rem; }
 .consulting-chat-tabs button[aria-pressed="true"] { color:var(--sc-on-brand); background:var(--sc-brand-navy); border-color:var(--sc-brand-navy); }
 .consulting-written-messages { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; overflow-anchor:none; padding:var(--consulting-chat-log-padding,18px); display:flex; flex-direction:column; gap:12px; background:var(--sc-surface-subtle); }
 .consulting-written-messages article { flex-shrink:0; align-self:flex-start; max-width:min(86%,620px); min-width:80px; padding:12px 14px; border:1px solid var(--sc-line-subtle); border-radius:14px 14px 14px 3px; background:var(--sc-surface-card); color:var(--sc-ink); overflow-wrap:anywhere; }
@@ -227,6 +227,7 @@ html.jungsi-app-root[data-written-chat="open"] { --consulting-page-height:100%; 
 .jcalc-numeric-candidate > header small { display:block; color:var(--sc-ink-muted); line-height:1.4; }
 .jcalc-numeric-candidate > header > span { flex-shrink:0; color:var(--sc-brand-navy); font-size:.75rem; font-weight:700; }
 .jcalc-numeric-candidate-actions { display:flex; justify-content:space-between; align-items:center; gap:8px; color:var(--sc-ink-muted); }
+.consulting-written[data-tab="picks"] { --consulting-chat-tools-display:none; --consulting-chat-display:var(--consulting-mobile-chat-hidden,flex); }
 .consulting-written[data-tab="chat"] { --consulting-chat-tools-display:var(--consulting-mobile-tools-hidden,grid); }
 .consulting-written[data-tab="preparation"] { --consulting-chat-display:var(--consulting-mobile-chat-hidden,flex); --consulting-chat-notes-display:var(--consulting-mobile-notes-hidden,grid); --consulting-reply-display:var(--consulting-mobile-reply-hidden,grid); }
 .consulting-written[data-tab="notes"] { --consulting-chat-display:var(--consulting-mobile-chat-hidden,flex); --consulting-chat-materials-display:var(--consulting-mobile-materials-hidden,block); --consulting-reply-display:var(--consulting-mobile-reply-hidden,grid); }

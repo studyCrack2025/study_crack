@@ -36,11 +36,20 @@ export const catalogReason = code => ({ AMBIGUOUS_ENTITY: '캠퍼스·모집단�
 const writtenPoints = { maximumFractionDigits: 2 };
 const writtenScoreFormatter = new Intl.NumberFormat('ko-KR', writtenPoints);
 const writtenDifferenceFormatter = new Intl.NumberFormat('ko-KR', { ...writtenPoints, signDisplay: 'exceptZero' });
-export const formatWrittenScore = value => writtenScoreFormatter.format(value) + '점';
+const truncatedPoints = new Intl.NumberFormat('ko-KR', { ...writtenPoints, roundingMode: 'trunc', useGrouping: false });
+const fullPoints = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 20 });
+export const formatWrittenScore = (value, precision, kind) => {
+  if (!precision) return writtenScoreFormatter.format(value) + '점';
+  return (precision === kind ? fullPoints : truncatedPoints).format(value) + '점';
+};
 export const signedScore = value => writtenDifferenceFormatter.format(value) + '점';
 const visiblePoints = new Intl.NumberFormat('ko-KR', { ...writtenPoints, useGrouping: false });
 const hundredths = value => Math.round(Number(visiblePoints.format(value)) * 100);
-export const signedVisibleDifference = (score, line) => signedScore((hundredths(score) - hundredths(line)) / 100);
+export const signedVisibleDifference = (score, line, precision) => {
+  if (!precision) return signedScore((hundredths(score) - hundredths(line)) / 100);
+  const shown = (value, kind) => precision === kind ? value : Number(truncatedPoints.format(value));
+  return signedScore(Number((shown(score, 'score') - shown(line, 'cut')).toFixed(9)));
+};
 export const passLineLabel = unit => unit.proof.cut?.passStatistic === 'final_admission_minimum' ? '최종 합격 최저선' : '합격권 추정선';
 export const registeredLineLabel = unit => unit.proof.cut?.registered70Statistic === 'registered_70pct_estimate' ? '등록자 70% 추정선' : '등록자 70%선';
 export function evidenceUrl(value) {

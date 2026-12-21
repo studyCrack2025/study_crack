@@ -476,7 +476,7 @@ test('질문마다 공식 출처와 검토가 필요한 초안을 확인하고 �
   await expect(page.getByLabel('상담 메시지', { exact: true })).toHaveValue(bodies[0]);
   expect(sent(s)).toHaveLength(0);
 });
-test('계산기 지원 단계와 상담사의 조합 판단을 구분한다', async ({ page }) => {
+for (const scoped of [false, true]) test(scoped ? '공식 자료가 없는 학과 비교도 전형과 실제 비교 건수를 표시한다' : '계산기 지원 단계와 상담사의 조합 판단을 구분한다', async ({ page }) => {
   const s = fixture(), sample = structuredClone(numericalReply), unit = sample.evidence.units[0];
   Object.assign(unit, { admissionTrackName: '일반전형', preferenceRank: 1, scoreScope: 'admission_score', projectedInputs: false,
     peerEstimate: false, scoreInputEstimated: false, possibilityIndex: null, riskBand: 'unknown',
@@ -486,12 +486,30 @@ test('계산기 지원 단계와 상담사의 조합 판단을 구분한다', as
   s.numerical = { drafts: bodies.map((body, index) => ({ style: index ? 'empathic' : 'core', body, sourceRefs: ['S1', 'M03'] })), evidence: {
     ...sample.evidence, version: 'written-reply-evidence-v2', units: [unit], searchIncomplete: false, catalogMatches: [],
     uses: ['core', 'empathic'].map(style => ({ style, claims: sample.evidence.uses[0].claims, catalogMatchIds: [] })) } };
-  await enter(page, s, { desktop: true });
-  await panel(page).getByRole('button', { name: '최근 학생 질문 선택' }).click();
+  if (scoped) {
+    unit.peerEstimate = true;
+    unit.convertedScore = 63.019;
+    unit.referenceLines.passLine = 60.001;
+    Object.assign(unit.assessment, { passDelta: 3.018, registered70Delta: -1.981 });
+    unit.referenceLines.precision = 'standard';
+    Object.assign(s.numerical.evidence, {
+      draftPolicyVersion: 3,
+      questions: [{ id: 'Q1', kind: 'admission_comparison', status: 'comparable', sourceRefs: ['M03'], conditions: [], review: null,
+        unitIds: [unit.admissionUnitId], catalogMatchIds: [], officialIndexes: [] }]
+    });
+  }
+  await enter(page, s, { desktop: !scoped });
+  if (scoped) await recent(page); else await panel(page).getByRole('button', { name: '최근 학생 질문 선택' }).click();
   await generate(page);
   const evidence = panel(page).locator('.consulting-reply-card').first().locator('.consulting-reply-evidence');
   await evidence.locator(':scope > summary').click();
   await expect(evidence).toContainText('소신 · 약 63% (60~66%)');
+  if (scoped) {
+    await expect(evidence.locator(':scope > summary')).toContainText('컷 비교 1건');
+    await expect(evidence.locator(':scope > summary')).not.toContainText('공식 근거 0건');
+    await expect(evidence).toContainText('유사 모집단위 참고');
+    await expect(evidence).toContainText('+3.01점');
+  }
   await expect(evidence).toContainText('원서 조합');
   await expect(evidence).toContainText('컷 근처');
   await expect(evidence).not.toContainText('적정 검토');

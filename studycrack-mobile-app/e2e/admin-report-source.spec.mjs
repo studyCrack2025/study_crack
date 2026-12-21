@@ -345,13 +345,15 @@ async function prepare(page, options = {}) {
                 const candidate = state.portfolioCandidate;
                 const allowed = { unitId: candidate.admissionUnitId, university: candidate.universityName, major: candidate.admissionUnitName,
                     campus: candidate.campusName, track: candidate.trackName };
-                data = { schools: [{ name: allowed.university, key: 'UNIV_' + 'd'.repeat(32), count: 1 }], items: options.legacyPortfolio ? [{ ...allowed, unitId: 'UNIT_BLOCKED_GA', university: '겹쳤던대학교', universityLimitReached: true }, allowed] : [allowed], nextOffset: null };
+                data = { schools: [{ name: allowed.university, key: 'UNIV_' + 'd'.repeat(32), count: 1 }], items: options.legacyPortfolio ? [{ ...allowed, unitId: 'UNIT_BLOCKED_GA', university: '겹쳤던대학교', universityLimitReached: true }, allowed] : options.scoreOnly ? [allowed, { ...allowed, unitId: 'UNIT_SCORE_NA', major: '참고학과' }] : [allowed], nextOffset: null };
             } else if (input.type === 'admin_edit_report_portfolio') {
                 const { action, plan, group } = input.data, workspace = state.ws.reportFacts;
                 if (action === 'lock') {
                     workspace.portfolio.locks.push(`${plan}.${group}`);
                     workspace.canRegenerate = false;
                     data = { portfolio: structuredClone(workspace.portfolio), caseRevision: ++state.ws.caseRevision };
+                } else if (action === 'preview' && input.data.unitId === 'UNIT_SCORE_NA' && input.data.includeScoreOnly === true) {
+                    data = { scorePreview: { unitId: 'UNIT_SCORE_NA', group, convertedScore: 811.23 } };
                 } else if (action === 'preview' || action === 'recommend') {
                     data = { candidate: state.portfolioCandidate, plan: { riskSatisfied: true } };
                 } else if (action === 'select') {
@@ -1646,6 +1648,28 @@ test('플랜 재추천은 본문을 생성하지 않고 확정 버튼만 최신 
     await next.getByRole('button', { name: '보고서 생성', exact: true }).click();
     const generation = await page.evaluate(() => window.__reportSource.calls.find(call => call.type === 'admin_queue_report_content').data);
     expect(generation.factsDigest).toBe('sha256:' + 'e'.repeat(64));
+});
+
+test('점수 참고 후보로 바꾸면 직전 채택 버튼을 없애고 환산점수만 비교한다', async ({ page }) => {
+    await prepare(page, { facts: true, withFactsResult: true, withContent: true, portfolio: true, scoreOnly: true });
+    const before = await page.evaluate(() => window.__reportSource.ws.reportFacts.record);
+    await page.locator('[data-portfolio-slot="B.na"]').getByRole('button', { name: 'B안 나군 후보 바꾸기', exact: true }).click();
+    const edit = page.getByRole('dialog', { name: 'B안 나군 후보 비교' });
+    await edit.getByRole('list', { name: '모집군 대학 목록' }).getByRole('button', { name: '새로운대학교' }).click();
+    const units = edit.getByRole('list', { name: '대학·학과 검색 결과' });
+    await units.getByRole('button', { name: /경영학과.*점수 비교/ }).click();
+    await expect(edit.getByRole('button', { name: '이 후보 채택' })).toBeVisible();
+    await edit.getByLabel('대학·캠퍼스·학과', { exact: true }).fill('참고학과');
+    await edit.getByRole('button', { name: '검색', exact: true }).click();
+    await units.getByRole('button', { name: /참고학과.*점수 비교/ }).click();
+    const reference = edit.locator('#consultingReportPortfolioComparison article').filter({ hasText: '수능 점수 참고' });
+    await expect(reference).toContainText('참고학과');
+    await expect(reference).toContainText('811.23점');
+    await expect(reference).toContainText('포트폴리오에 넣을 수 없습니다');
+    await expect(reference.locator('dd')).toHaveCount(1);
+    await expect(reference).not.toContainText(/합격률|합격 가능성|70%|안정|적정|상향/);
+    await expect(edit.getByRole('button', { name: /이 후보 채택|이 후보 추천에서 제외/ })).toHaveCount(0);
+    expect(await page.evaluate(() => window.__reportSource.ws.reportFacts.record)).toEqual(before);
 });
 
 test('가군 고정 후 나군 후보만 검색·비교·교체하고 저장한 구성으로 초안을 요청한다', async ({ page }, testInfo) => {
