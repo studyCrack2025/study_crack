@@ -923,6 +923,7 @@ async function showConsultingStudentTab(requested) {
             data.milestones?.activation && '인증 완료 ' + progressDate(data.milestones.activation)].filter(Boolean).join(' · ');
         activation.after?.(document.getElementById('consultingInviteActions'));
     } else document.getElementById('consultingPaymentCorrection').after?.(document.getElementById('consultingInviteActions'));
+    if (tab !== 'written') window.consultingPreparation?.close?.();
     if (tab !== 'report' && typeof closeConsultingReportScoreReview === 'function') closeConsultingReportScoreReview();
     if (tab === 'written') {
         if (data.case.hasWrittenSession || data.case.hasWrittenHistory || ['AVAILABILITY_REQUIRED', 'SCHEDULING', 'WRITTEN_SESSION_BOOKED', 'WRITTEN_SESSION_COMPLETED'].includes(data.case.workflowState)) {

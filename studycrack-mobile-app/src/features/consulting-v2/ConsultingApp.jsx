@@ -13,6 +13,7 @@ import { ConsultingReportScreen } from './screens/ConsultingReportScreen.jsx';
 import './styles/consulting-v2-survey.css';
 import './styles/consulting-v2-schedule.css';
 import './styles/consulting-v2-session.css';
+import './styles/consulting-v2-candidates.css';
 import './styles/consulting-v2-report.css';
 import { CONSULTING_ROUTES, navigateConsulting, resolveConsultingRoute } from './route-model.js';
 import { getConsultingRuntimeContext } from '../../shared/browser/consulting-runtime.js';
