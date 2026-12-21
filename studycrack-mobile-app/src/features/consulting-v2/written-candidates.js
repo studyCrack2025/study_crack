@@ -37,7 +37,7 @@ export function recommended(board, filters) {
 
 export function comparisonOnly(row) {
   return Boolean(row && !row.excluded && row.kind==='preview'
-    && ['track_review','school_record_review','eligibility_review'].includes(row.requirement)
+    && ['track_review','school_record_review','eligibility_review','practical_review','interview_review'].includes(row.requirement)
     && (row.availability==='review' && Object.hasOwn(bands,row.band) || row.availability==='pending' && row.band==null)
     && [row.score,row.pass,row.difference,row.percent].every(Number.isFinite) && row.percent>=0 && row.percent<=100
     && row.scoreDisplay && row.passDisplay);
@@ -52,8 +52,12 @@ export const marker = row => [groups[row.group],row.university,row.campus,row.un
 export const gap = row => row.difference===0?'예상선과 동일':(row.difference>0?'+':'')+row.difference.toFixed(2)+'점';
 export function conditions(row) {
   const lines = [];
+  if (comparisonOnly(row) && row.scoreScope==='csat_component' && !row.excludedSchoolRecordPercent && row.assumedSchoolRecordPoints==null)
+    lines.push('수능 점수만 비교한 값이에요. 최종 선발에 반영되는 다른 평가도 확인해 주세요.');
   if (row.requirement==='school_record_review' && !row.excludedSchoolRecordPercent && row.assumedSchoolRecordPoints==null)
     lines.push('학생부 반영 조건을 별도로 확인해 주세요.');
+  if (row.requirement==='practical_review') lines.push('실기·체력 점수는 포함하지 않았어요.');
+  if (row.requirement==='interview_review') lines.push('면접은 별도로 확인해 주세요.');
   if (row.requirement==='eligibility_review') lines.push('전형별 자격을 충족한 경우에만 비교할 수 있어요.');
   if (row.excludedSchoolRecordPercent) lines.push('수능 반영분만 비교했고 학생부 '+row.excludedSchoolRecordPercent+'%는 포함하지 않았어요.');
   if (row.assumedSchoolRecordPoints!=null) lines.push('학생부는 '+row.assumedSchoolRecordPoints+'점으로 가정했어요.');

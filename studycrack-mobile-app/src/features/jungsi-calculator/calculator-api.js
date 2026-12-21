@@ -79,6 +79,9 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
     || !['available', 'unavailable'].includes(row.status) || row.reasonCodes.includes('UNIT_SELECTION_CHANGED')
     : body.basis !== 'raw' || row.status !== 'unavailable' || !row.reasonCodes.includes('RAW_SCOREBOARD_NOT_RELEASED')
       || !boundCutoff(value, body.release, target.admissionUnitId)) return null;
+  const assessmentScope = displayOnly && ['academic', 'first_round'].includes(value.assessmentScope) ? value.assessmentScope : null;
+  if (value.assessmentScope !== undefined && (!assessmentScope || (assessmentScope === 'first_round'
+    && (!singleCurrent || value.scoreScope !== 'csat_component')))) return null;
   const scoredComponent = singleCurrent && Boolean(target.selection.recordId) && value.scoreScope === 'csat_component'
     && row.referenceComparison?.recordId === target.selection.recordId
     && row.referenceComparison?.candidateAdmissionIdentity?.admissionUnitId === target.admissionUnitId
@@ -89,7 +92,7 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
   const tied = value.cutoffs.pass === value.cutoffs.registered70;
   if (single && (!modeled || body.basis !== 'official' || body.execution?.inputBasis !== 'official'
     || body.execution.comparisonBasis !== 'official' || value.comparisonOnly !== true || !digest(body.estimateSetDigest)
-    || (!singleCurrent && !tied) || value.peerEstimate || (value.projectedInputs && !scoredComponent) || value.historicalGuideComparison
+    || (!singleCurrent && !tied) || value.peerEstimate || (value.projectedInputs && !scoredComponent && !(assessmentScope === 'academic' && value.scoreScope === 'csat_component')) || value.historicalGuideComparison
     || !(value.cutoffs.pass > 0) || !safeOfferEstimate(value.offerEstimate, value.scoreScope))) return null;
   const status = value.status ?? (tied ? 'reference_only' : 'available');
   if (status === 'reference_only' ? value.riskBand != null
@@ -105,7 +108,7 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
   const conditional = value.comparisonOnly === true && row.referenceComparison?.currentEligibilityStatus === 'manual_review'
     && Array.isArray(row.referenceComparison.currentReasonCodes)
     && row.referenceComparison.currentReasonCodes.includes('SPECIAL_REQUIREMENT_REVIEW_REQUIRED');
-  return { status, convertedScore: value.convertedScore, ...(conditional ? { conditional } : {}), ...(single ? { singleAnchor: true } : {}),
+  return { status, convertedScore: value.convertedScore, ...(assessmentScope ? { assessmentScope } : {}), ...(conditional ? { conditional } : {}), ...(single ? { singleAnchor: true } : {}),
     cutoffs: { pass: value.cutoffs.pass, registered70: value.cutoffs.registered70 }, sourceYear: value.sourceYear, targetYear: value.targetYear,
     ...(modeled ? { modeled, modelDigest: value.modelDigest, ...(displayOnly ? { cutoffPrecision:value.cutoffPrecision } : { peerEstimate:value.peerEstimate }), projectedInputs: value.projectedInputs, inputBasis: body.basis }
       : { publicationDigest: value.publicationDigest }),

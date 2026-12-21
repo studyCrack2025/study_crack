@@ -38,9 +38,11 @@ export function calculatorOfferLine(possibility) {
   if (!estimate) return null;
   const percent = `약 ${estimate.percent}%`;
   return {
-    label: '추정 합격 가능성',
+    label: possibility.assessmentScope === 'first_round' ? '1단계 수능 기준 추정 가능성'
+      : possibility.assessmentScope === 'academic' ? '수능 기준 추정 가능성' : '추정 합격 가능성',
     value: `${percent} (${estimate.low}~${estimate.high}%)`,
-    summary: percent
+    summary: possibility.assessmentScope === 'first_round' ? '1단계 ' + percent
+      : possibility.assessmentScope === 'academic' ? '수능 ' + percent : percent
   };
 }
 
@@ -81,6 +83,8 @@ export function previewScoreLabel(cutoff) {
   return cutoff.inputBasis === 'official' ? '예상 환산점수' : '가채점 환산점수';
 }
 export function previewScoreNote(cutoff) {
+  if (cutoff.assessmentScope === 'first_round') return '1단계 수능 점수만 비교한 추정치입니다. 최종 선발에는 별도 평가가 반영됩니다.';
+  if (cutoff.assessmentScope === 'academic') return '지원 자격 충족 시 수능 성적만 비교한 추정치입니다. 학생부·실기·면접 등은 별도로 확인해 주세요.';
   if (cutoff.conditional) return '지원 자격을 충족한 경우의 수능 성적 기준 추정치입니다. 면접 등 별도 평가와 지원 요건을 확인해 주세요.';
   if (cutoff.singleAnchor && cutoff.projectedInputs) return '수능 반영점수와 합격 가능성은 추정치입니다. 실제 반영점수에 따라 달라질 수 있습니다.';
   if (cutoff.singleAnchor) return cutoff.scoreScope === 'csat_component'

@@ -62,7 +62,8 @@ test('comparison figures are readable without granting recommendation or combina
   const review = { ...sample, kind:'preview', availability:'review', requirement:'track_review' };
   for (const row of [review, { ...review, availability:'pending', band:null }]) {
     assert.equal(comparisonOnly(row), true);
-    for (const requirement of ['school_record_review','eligibility_review']) {
+    assert.match(conditions({...row,scoreScope:'csat_component',excludedSchoolRecordPercent:null,assumedSchoolRecordPoints:null}).join(' '),/수능 점수만/);
+    for (const requirement of ['school_record_review','eligibility_review','practical_review','interview_review']) {
       const conditional = {...row,requirement};
       assert.equal(comparisonOnly(conditional),true);
       assert.equal(eligible(conditional),false);

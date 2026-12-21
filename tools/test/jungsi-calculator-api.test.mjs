@@ -349,3 +349,28 @@ test('display precision requires a verified comparison and preserves the supplie
     Object.assign(raw,saved);
   }
 });
+
+test('first-round and academic estimates keep their scope on the card and reject an unrelated assessment', async () => {
+  const { body,target } = modeledCutoffFixture();
+  body.estimateSetDigest = 'sha256:' + '8'.repeat(64);
+  const raw = body.results[0].previewCutoff;
+  Object.assign(raw, { singleAnchor:true, comparisonOnly:true, cutoffPrecision:'hundredths', projectedInputs:false, sourceYear:2027,
+    assessmentScope:'first_round', scoreScope:'csat_component', cutoffs:{pass:740,registered70:null},
+    offerEstimate:{scope:'csat_component',policy:'consulting-offer-estimate-1.1.0',percent:68,low:65,high:71} });
+  delete raw.peerEstimate;
+  delete raw.csvCalibrated;
+  const get = async () => (await run(body,{targets:[target]})).data.results[0].previewCutoff;
+  const first = await get();
+  assert.match(calculatorOfferLine(first).label,/1단계 수능/);
+  assert.match(calculatorOfferLine(first).summary,/1단계/);
+  assert.match(previewScoreNote(first),/최종 선발/);
+  raw.assessmentScope='academic';
+  raw.projectedInputs=true;
+  const academic=await get();
+  assert.match(calculatorOfferLine(academic).label,/수능 기준/);
+  assert.match(previewScoreNote(academic),/지원 자격/);
+  for(const scope of ['first_round','unknown',undefined]){
+    raw.assessmentScope=scope;
+    assert.equal(await get(),undefined);
+  }
+});
