@@ -32,6 +32,10 @@ async function install(page, role, s) {
     const request = route.request().postDataJSON(), { type, data = {} } = request; s.calls.push({ role, type, data });
     if (type.startsWith('get_calculator_') && s.calculator) return route.fulfill({ json: s.calculator(type, data) });
     let result = {}, status = 200;
+    if (s.candidates && type.endsWith('_preparation_board')) {
+      const response = await s.candidates(type,data);
+      return route.fulfill({json:response.http?{success:false,code:'REQUEST_FAILED'}:{success:true,data:response},status:response.http || 200}).catch(()=>{});
+    }
     if (s.denied && type.endsWith('list_written_messages')) return route.fulfill({ status: 403, json: { success: false, code: 'FORBIDDEN' } });
     if (type === 'student_get_report_reference_id') result = { caseId, loginId:s.referenceId || null, version:s.referenceVersion || null };
     else if (type === 'student_change_report_reference_id') {
@@ -91,6 +95,12 @@ for (const [role, archived, rightLabel] of [
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(log).toBeVisible();
+    // WebKit can report intermediate flex positions while switching from the mobile layout.
+    await page.waitForFunction(expected => window.innerWidth === expected, width);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
     const rows = await bubbles.evaluateAll(nodes => nodes.map(node => {
       const rect = node.getBoundingClientRect();
       return { label: node.querySelector('strong').textContent, left: rect.left, right: rect.right, color: getComputedStyle(node).backgroundColor };
@@ -675,5 +685,221 @@ test('상담 종료 뒤 선택 아이디를 동의 후 등록·수정·삭제하
   await expect(form).toBeHidden(); expect(s.referenceId).toBeNull();
   await expect(page.getByRole('log')).not.toContainText('demo_');
   expect(s.calls.some(r=>r.type==='student_send_written_message')).toBe(false);
+  await fits(page);
+});
+
+function candidateFixture() {
+  const state = fixture();
+  state.sessionTimes = { revision:4, endAt:new Date(Date.now()+900000).toISOString() };
+  const row = (key,unit,group,band,percent,difference)=>({
+    key,university:'예시대학교',unit,campus:'본교',admission:'일반전형',tracks:['공학'],regions:['REGION_SEOUL'],
+    group,band,percent,score:730,scoreDisplay:'730.00',pass:730-difference,passDisplay:(730-difference).toFixed(2),difference,availability:'eligible'
+  });
+  const rows = [row('a','건축공학과','ga','stable',95,10),row('b','도시공학과','na','appropriate',73,2),
+    row('c','환경공학과','da','stable',87,6),row('d','소프트웨어학과','ga','neutral',45,-4)];
+  const board = { status:'ready',resultId:'sample-v1',year:2027,verified:true,revision:6,selected:4,
+    profile:{explicit:{riskTolerance:'safe'},wishes:[{rank:1,university:'예시대학교'}]},rejected:[],missing:0,
+    criteria:{tracks:['공학']},options:{tracks:['공학','자연'],regions:['REGION_SEOUL','REGION_GYEONGGI']},
+    cells:rows.map(r=>({group:r.group,track:'공학',priority:1,rows:[r]})) };
+  state.candidates=async (type,data)=>{
+    if(type==='counselor_get_preparation_board') return board;
+    if(type!=='counselor_search_preparation_board') throw Error(type);
+    if(data.query.keys) {
+      if(state.conflict)return {http:409};
+      return {rows:data.query.keys.map(k=>rows.find(r=>r.key===k))};
+    }
+    return {total:1,rows:[rows[1]]};
+  };
+  return state;
+}
+
+const pickButton=(root,name)=>root.getByRole('button',{name,exact:true});
+const pickPanel=page=>page.getByRole('complementary',{name:'담당자 지원 후보'});
+const pickCard=(root,name)=>root.getByRole('article').filter({hasText:name});
+for (const width of [320,390,1280]) test('지원 후보 · 세 군 비교, 교체, 초안 보존과 직접 전송 '+width,async({page},testInfo)=>{
+  const s=candidateFixture();
+  await page.setViewportSize({width,height:850});
+  await enter(page,'manager',s);
+  const composer=page.locator('#written-message');
+  await composer.fill('작성하던 답변');
+  const panel=pickPanel(page);
+  await pickButton(page,'지원 후보').click();
+  await expect(panel).toContainText('4개 전형');
+  await fits(page);
+  await expect.poll(()=>panel.locator('.sc-picks-body').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await pickButton(pickCard(panel,'건축공학과'),'가군에 담기').click();
+  await pickButton(pickCard(panel,'도시공학과'),'나군에 담기').click();
+  await pickButton(pickCard(panel,'환경공학과'),'다군에 담기').click();
+  await pickButton(panel,'조합 3/3').click();
+  await expect(panel).toContainText('목표와 다름');
+  await expect(panel.getByLabel('목표 조합')).toHaveValue('safe');
+  await panel.getByLabel('목표 조합').selectOption('balanced');
+  await expect(panel).toContainText('목표와 다름');
+  await panel.getByLabel('나군 등록 의향').selectOption('yes');
+  await pickButton(panel,'추천표 4').click();
+  await pickButton(pickCard(panel,'소프트웨어학과'),'교체 비교').click();
+  await expect(panel.locator('.sc-picks-replace')).toContainText('건축공학과');
+  await pickButton(panel,'이 군만 교체').click();
+  await pickButton(panel,'조합 3/3').click();
+  await expect(panel).toContainText('목표와 일치');
+  await expect(panel.getByLabel('나군 등록 의향')).toHaveValue('yes');
+  await pickButton(panel,'조합 근거 보기').click();
+  await expect(panel).not.toContainText('건축공학과');
+  await expect(panel).toContainText('734.00점');
+  await expect(panel).not.toContainText('등록 의향');
+  await pickButton(panel,'입력창에 넣기').click();
+  await expect(composer).toHaveValue(/^작성하던 답변\n가군 .*소프트웨어학과/);
+  expect(await composer.inputValue()).toContain('환경공학과');
+  expect(await composer.inputValue()).not.toContain('학생에게 보이지');
+  expect(s.calls.filter(c=>c.type.endsWith('_written_message'))).toHaveLength(0);
+  const check=s.calls.find(c=>c.data.query?.keys);
+  expect(check.data).toMatchObject({caseId,sessionRevision:4,revision:6,resultId:'sample-v1',query:{keys:['d','b','c']}});
+  await pickButton(page,'지원 후보').click();
+  await expect(panel).toContainText('목표와 일치');
+  await expect(panel).not.toContainText('전송 확인');
+  await pickButton(panel,'닫기').click();
+  await pickButton(page,'전송').click();
+  await expect(page.getByRole('log')).toContainText('소프트웨어학과');
+  await pickButton(page,'지원 후보').click();
+  await expect(panel.getByText('전송 확인',{exact:true})).toHaveCount(3);
+  expect(s.calls.filter(c=>c.type.endsWith('_written_message'))).toHaveLength(1);
+  expect(s.calls.some(c=>c.type.includes('edit_preparation') || c.type.includes('generate'))).toBe(false);
+  await panel.screenshot({path:testInfo.outputPath('comparison-'+width+'.png'),scale:'css'});
+});
+
+test('지원 후보 · 검색 필터 유지, 긴 초안 보호와 이전 자료 차단',async({page})=>{
+  const s=candidateFixture();
+  await enter(page,'manager',s);
+  const panel=pickPanel(page), composer=page.locator('#written-message');
+  await composer.fill('기'.repeat(1990));
+  await pickButton(page,'지원 후보').click();
+  await pickButton(panel,'서울 여대').click();
+  await expect(panel).toContainText('1개 전형');
+  expect(s.calls.find(c=>c.data.query)?.data.query).toMatchObject({schoolSet:'women',region:'REGION_SEOUL'});
+  await panel.locator('summary').click();
+  await panel.getByLabel('대학·학과·전형 검색').fill('도시공학');
+  await pickButton(panel,'검색').click();
+  await pickButton(panel,'근거 보기').click();
+  await expect(pickButton(panel,'입력창에 넣기')).toBeDisabled();
+  await pickButton(panel,'닫기').click();
+  await expect(composer).toHaveValue('기'.repeat(1990));
+  await composer.fill('보존할 내용');
+  await pickButton(page,'지원 후보').click();
+  await pickButton(panel,'근거 보기').click();
+  expect(s.calls.filter(c=>c.data.query).at(-1).data.query.text).toBe('도시공학');
+  s.conflict=true;
+  await pickButton(panel,'입력창에 넣기').click();
+  await expect(panel).toContainText('최신 자료');
+  await expect(panel).not.toContainText('도시공학과');
+  await pickButton(panel,'닫기').click();
+  await expect(composer).toHaveValue('보존할 내용');
+  expect(s.messages).toHaveLength(0);
+});
+
+for (const [role,phase] of [['student','open'],['observer','open'],['manager','held'],['manager','completed']]) test('지원 후보 · 접근 제한 '+role+' '+phase,async({page})=>{
+  const s=candidateFixture(); s.phase=phase;
+  await enter(page,role,s);
+  await expect(pickButton(page,'지원 후보')).toHaveCount(0);
+  await expect(page.locator('.sc-picks')).toHaveCount(0);
+  expect(s.calls.some(c=>c.type.endsWith('_preparation_board'))).toBe(false);
+});
+
+test('지원 후보 · 모바일에서 채팅 위치 유지, 닫은 뒤 도착한 검증 결과 무시',async({page})=>{
+  const s=candidateFixture();
+  const initial=s.candidates;
+  s.candidates=async(type,data)=>{
+    if (data.query?.keys) await new Promise(resolve=>{s.resumeCheck=resolve;});
+    return initial(type,data);
+  };
+  s.messages=Array.from({length:35},(_,i)=>({
+    messageId:'01K'+String(i+1).padStart(23,'0'),sessionId:session(s,'manager').sessionId,
+    senderRole:'student',body:'상담 질문 '+i,createdAt:new Date().toISOString()
+  }));
+  await page.setViewportSize({width:360,height:740});
+  await enter(page,'manager',s);
+  const panel=pickPanel(page), composer=page.locator('#written-message'), log=page.getByRole('log');
+  await expect(log).toContainText('상담 질문 34');
+  await composer.fill('남겨 둔 초안');
+  await log.evaluate(el=>{el.scrollTop=170;});
+  await expect.poll(()=>log.evaluate(el=>el.scrollTop)).toBeCloseTo(170,0);
+  await pickButton(page,'지원 후보').click();
+  await pickButton(pickCard(panel,'건축공학과'),'근거 보기').click();
+  await pickButton(panel,'입력창에 넣기').click();
+  await expect.poll(()=>!!s.resumeCheck).toBe(true);
+  await pickButton(panel,'닫기').click();
+  s.resumeCheck();
+  await expect(log).toBeVisible();
+  await expect.poll(()=>log.evaluate(el=>el.scrollTop)).toBeCloseTo(170,0);
+  await pickButton(page,'지원 후보').click();
+  await expect(panel).toContainText('4개 전형');
+  await pickButton(panel,'닫기').click();
+  await expect(composer).toHaveValue('남겨 둔 초안');
+  expect(s.calls.some(c=>c.type.endsWith('send_written_message'))).toBe(false);
+});
+
+test('지원 후보 · 조회 도중 참관자로 전환되면 패널과 후보가 사라진다',async({page})=>{
+  const s=candidateFixture();
+  await enter(page,'manager',s);
+  await pickButton(page,'지원 후보').click();
+  await expect(pickPanel(page)).toContainText('건축공학과');
+  s.sessionTimes={...s.sessionTimes,canManage:false,observer:true,readOnly:true,writable:false,canCompose:false};
+  await expect(page.locator('.sc-picks')).toHaveCount(0);
+  await expect(pickButton(page,'지원 후보')).toHaveCount(0);
+  await expect(page.getByRole('log')).toBeVisible();
+  await expect(page.locator('#written-message')).toBeDisabled();
+});
+
+test('지원 후보 · 같은 전형의 점수가 바뀌면 이전 근거를 추가하지 않는다',async({page})=>{
+  const s=candidateFixture(), initial=s.candidates;
+  s.candidates=async(type,data)=>{
+    const result=await initial(type,data);
+    if(data.query?.keys) return {rows:result.rows.map(row=>({...row,score:728,scoreDisplay:'728.00',difference:row.difference-2}))};
+    return result;
+  };
+  await enter(page,'manager',s);
+  const panel=pickPanel(page), composer=page.locator('#written-message');
+  await composer.fill('수정 전 답변');
+  await pickButton(page,'지원 후보').click();
+  await pickButton(pickCard(panel,'환경공학과'),'근거 보기').click();
+  await expect(panel).toContainText('730.00점');
+  await pickButton(panel,'입력창에 넣기').click();
+  await expect(panel).toContainText('최신 자료');
+  await expect(panel).not.toContainText('730.00점');
+  await pickButton(panel,'닫기').click();
+  await expect(composer).toHaveValue('수정 전 답변');
+  expect(s.messages).toHaveLength(0);
+});
+
+test('지원 후보 · 준비 대기, 전체 전형 조건과 페이지, 다른 자격 확인',async({page})=>{
+  const s=candidateFixture(), initial=s.candidates;
+  let waiting=true;
+  s.candidates=async(type,data)=>{
+    if(waiting) return {status:'working'};
+    const result=await initial(type,data);
+    if(!data.query) return result;
+    if(data.query.page) return {rows:[{...result.rows[0],availability:'review',unit:'확인학과'}],total:13};
+    return {rows:Array.from({length:12},(_,i)=>({...result.rows[0],key:'option'+i,unit:'후보학과 '+i})),total:13};
+  };
+  await page.setViewportSize({width:320,height:700});
+  await enter(page,'manager',s);
+  const panel=pickPanel(page);
+  await pickButton(page,'지원 후보').click();
+  await expect(panel).toContainText('계산하고 있어요');
+  waiting=false;
+  await pickButton(panel,'새로고침').click();
+  await pickButton(panel,'전체 전형').click();
+  await panel.locator('summary').click();
+  for(const [label,value] of [['모집군','na'],['계열','공학'],['지역','REGION_SEOUL'],['지원 자격','']]){
+    await panel.getByRole('combobox',{name:label,exact:true}).selectOption(value);
+  }
+  await pickButton(panel,'검색').click();
+  await expect(panel).toContainText('후보학과 11');
+  await pickButton(panel,'다음 쪽').click();
+  const hold=pickCard(panel,'확인학과');
+  await expect(hold).toContainText('자격 확인');
+  await expect(hold.getByRole('button')).toHaveCount(0);
+  expect(s.calls.filter(c=>c.data.query).at(-1).data.query).toMatchObject({group:'na',region:'REGION_SEOUL',track:'공학',availability:'',page:1});
+  await pickButton(panel,'이전 쪽').click();
+  await expect(panel).toContainText('후보학과 0');
   await fits(page);
 });

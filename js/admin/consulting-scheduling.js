@@ -257,6 +257,7 @@ async function loadConsultingScheduleCandidates() {
         const data = await requestConsultingAdmin('admin_list_schedule_candidates', { caseId }, request.signal);
         if (generation !== consultingScheduleGeneration) return;
         currentConsultingSchedule = data;
+        window.consultingPreparation?.attach?.(data);
         renderConsultingCurrentSession(data);
         renderConsultingWrittenHistory(data.pastSessions);
         renderConsultingScheduleCandidates(data);
@@ -280,6 +281,7 @@ async function loadConsultingScheduleCandidates() {
         setConsultingScheduleStatus(message, missing ? 'error' : '');
     } catch (error) {
         if (generation !== consultingScheduleGeneration) return;
+        window.consultingPreparation?.close?.();
         currentConsultingSchedule = null;
         renderConsultingCurrentSession(null);
         renderConsultingWrittenHistory();
@@ -672,6 +674,7 @@ function openConsultingFinalCall() {
 }
 
 function resetConsultingSchedule() {
+    window.consultingPreparation?.close?.();
     consultingScheduleRequest?.abort();
     consultingScheduleRequest = null;
     clearTimeout(consultingScheduleEndTimer);

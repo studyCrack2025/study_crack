@@ -118,7 +118,7 @@ test('초대 취소 확인은 정확한 문구를 받고 취소된 신청을 별
 const applicationId = n => `APP_${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
 const caseId = 'CASE_22222222-2222-4222-8222-222222222222';
 const record = n => `RESPONSE_SYNTHETIC_${n}`;
-const scripts = ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/notices.js', 'js/admin/consulting.js', 'js/admin/consulting-supplements.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-scheduling.js', 'js/admin/consulting-operations.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js'];
+const scripts = ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/notices.js', 'js/admin/consulting.js', 'js/admin/consulting-supplements.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-preparation.js', 'js/admin/consulting-scheduling.js', 'js/admin/consulting-operations.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js'];
 async function prepare(page, hash = '', configure = () => {}) {
     const response = await page.request.get('/admin_index.html'); expect(response.ok()).toBe(true);
     const html = (await response.text()).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
@@ -302,6 +302,9 @@ async function prepare(page, hash = '', configure = () => {}) {
             state.board.team.revision++;
             state.board.team.self.blockedSlots = request.data.blockedSlots;
             data = { revision: state.board.team.revision };
+        } else if (state.preparation && request.type.endsWith('_preparation_board')) {
+            if (state.conflict && request.type === 'counselor_edit_preparation_board') return route.fulfill({status:409,json:{code:'PREPARATION_CONFLICT'}});
+            data = await state.preparation(request.type, request.data);
         } else if (request.type === 'admin_list_schedule_candidates') {
             if (state.delaySchedule) await new Promise(resolve => { state.releaseSchedule = resolve; });
             data = { selfId: 'synthetic-admin', canManage: true, ...state.scheduleCandidates };
@@ -2191,4 +2194,128 @@ test('상담 경고는 같은 계정의 두 탭에서 한 번만 알리고 새 �
     await page.getByRole('button', {name:'일정 새로고침'}).click();
     await expect.poll(total).toBe(2);
     await other.close();
+});
+
+function mockPreparation() {
+    const defaults = {order:'preference',tracks:['공학','사회과학','인문'],regions:[],exclude:[]};
+    const row = (key,unit) => ({key,unit,group:'ga',university:'가상대학교',campus:'본교',admission:'일반전형',regions:['REGION_SEOUL'],
+        tracks:['공학'],availability:'eligible',band:'stable',percent:84,score:721.5,pass:717,difference:4.5,capacity:10,pinned:false});
+    const original = row('first','컴퓨터공학부');
+    const other = row('second','에너지공학과');
+    const candidate = {...row('new','인공지능소프트웨어융합학부'),targets:[0]};
+    const cells = defaults.tracks.flatMap((track,index)=>['ga','na','da'].flatMap(group=>['stable','appropriate','neutral','high'].map(risk=>({
+        priority:index+1,track,group,risk,rows:[],reason:'no_match',remaining:0
+    }))));
+    Object.assign(cells[0],{rows:[original,other],remaining:1,reason:'limited',explanation:{strategy:'지원 부담을 낮출 수 있어요.'}});
+    let board = {status:'ready',year:2027,resultId:'synthetic',revision:0,createdAt:'2026-12-20T01:20:00Z',verified:true,
+        selected:2,locked:0,totals:{review:1},options:{tracks:defaults.tracks,regions:['REGION_SEOUL','REGION_GYEONGGI']},
+        profile:{explicit:{riskTolerance:'balanced',regionIds:[]},inferredRegions:[],wishes:[{rank:1,university:'가상대학교',track:'공학',eligibleBands:{stable:2},review:1,ineligible:0,pending:0}]},
+        criteria:defaults,defaults,cells,references:[],excluded:[]};
+    let previous;
+    return (type,{action,query,revision,resultId})=>{
+        if (type==='counselor_get_preparation_board') return board;
+        expect({revision,resultId}).toEqual({revision:board.revision,resultId:board.resultId});
+        if (query) return {page:0,limit:12,total:1,rows:[query.rank ? {...candidate,availability:'review',targets:[],requirement:'interview_review'} : candidate]};
+        if (action.type==='undo') board = {...previous,revision,canUndo:false};
+        else {
+            previous = structuredClone(board);
+            board.canUndo = true;
+            if (action.type==='criteria') board.criteria = action.criteria;
+            else {
+                const r = board.cells[action.cell].rows[action.position];
+                expect(r.key).toBe(action.key);
+                if (action.type==='pin') {r.pinned=action.pinned; board.locked+=action.pinned ? 1 : -1;}
+                if (action.type==='replace') {
+                    expect(action.candidate).toBe('new');
+                    board.cells[action.cell].rows[action.position] = candidate;
+                }
+            }
+        }
+        board.revision++;
+        return board;
+    };
+}
+async function openPreparation(page) {
+    const state = await prepare(page);
+    Object.assign(state.students[1].case,{workflowState:'WRITTEN_SESSION_BOOKED',hasWrittenSession:true});
+    state.scheduleCandidates={caseId,canPrepare:true,canChange:false,workflowState:'WRITTEN_SESSION_BOOKED',recommendationStatus:'session_in_progress',
+        candidates:[],serverTime:'2026-12-21T01:30:00Z',session:{sessionId:'SESSION_1c0a8acc-f845-4bd1-ad54-556f3c3f2dab',status:'open',
+            startAt:'2026-12-21T01:25:00Z',endAt:'2026-12-21T01:55:00Z',revision:1}};
+    state.preparation=mockPreparation();
+    await enterConsulting(page);
+    await openStudent(page,1);
+    await expect(page.locator('#consultingPreparation')).toContainText('2개 추천');
+    return state;
+}
+for (const width of [320,390,1280]) test('상담 준비표 · 고정과 교체, 재진입, 조건 저장 및 충돌 '+width,async({page},testInfo)=>{
+    await page.setViewportSize({width,height:900});
+    const state = await openPreparation(page);
+    const root=page.getByRole('region',{name:'서면상담 준비'});
+    const dialog=page.getByRole('dialog');
+    const button=(scope,name)=>scope.getByRole('button',{name,exact:true});
+    const show=()=>button(root,'가군 · 공학 · 안정 후보 2개').click();
+    const fits=async el=>expect(await el.evaluate(v=>v.scrollWidth-v.clientWidth)).toBeLessThanOrEqual(1);
+    await fits(root);
+    await expect(page.locator('html')).toBeVisible();
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+    await root.screenshot({path:testInfo.outputPath('board-'+width+'.png')});
+    if (width<500) {
+        await button(root,'나군').click();
+        await expect(button(root,'나군 · 공학 · 적정 후보 0개')).toBeVisible();
+        await button(root,'가군').click();
+    }
+    await root.getByRole('button',{name:/1지망/}).click();
+    await expect(dialog).toContainText('면접 확인 필요');
+    await button(dialog,'닫기').click();
+    await show();
+    const first=dialog.locator('.prep-facts').filter({hasText:'컴퓨터공학부'});
+    await button(first,'고정').click();
+    await expect(button(first,'직접 교체')).toBeDisabled();
+    const second=dialog.locator('.prep-facts').filter({hasText:'에너지공학과'});
+    await button(second,'재추천').click();
+    await button(dialog,'교체 전후 비교').click();
+    await fits(dialog);
+    await expect(dialog).toContainText('에너지공학과');
+    await dialog.screenshot({path:testInfo.outputPath('compare-'+width+'.png')});
+    await button(dialog,'이 자리만 교체').click();
+    await expect(dialog).toContainText('선택한 자리만 교체');
+    await button(dialog,'닫기').click();
+    await page.locator('[data-student-tab="overview"]').click();
+    await page.locator('[data-student-tab="written"]').click();
+    await expect(root).toContainText('1개 고정');
+    await show();
+    await expect(button(first,'고정 해제')).toBeVisible();
+    await expect(dialog).toContainText('인공지능소프트웨어융합학부');
+    await button(dialog,'닫기').click();
+    await button(root,'되돌리기').click();
+    await expect(root).toContainText('직전 변경을 되돌렸어요.');
+    await show();
+    await button(second,'직접 교체').click();
+    await dialog.getByLabel('대학·학과·전형 검색').fill('인공지능');
+    await button(dialog,'검색').click();
+    await button(dialog,'교체 전후 비교').click();
+    await button(dialog,'이 자리만 교체').click();
+    await expect(dialog).toContainText('교체했어요');
+    await button(dialog,'닫기').click();
+    await button(root,'추천 조건 변경').click();
+    await dialog.getByLabel('서울',{exact:true}).check();
+    await dialog.getByLabel('추천 순서').selectOption('probability');
+    await fits(dialog);
+    await button(dialog,'저장하고 재추천').click();
+    await expect(root).toContainText('합격 가능성 우선 · 서울');
+    await button(root,'전체 목록').click();
+    await root.getByLabel('고정 여부').selectOption('yes');
+    await button(root,'검색').click();
+    await expect(root.locator('tbody tr')).toHaveCount(1);
+    await fits(root);
+    await button(root,'추천표').click();
+    await show();
+    state.conflict=true;
+    await button(first,'고정 해제').click();
+    await expect(root).toContainText('최신 표');
+    state.scheduleCandidates.canPrepare=false;
+    const count=state.calls.filter(c=>c.type.endsWith('_preparation_board')).length;
+    await button(root,'다시 불러오기').click();
+    await expect(root).toBeHidden();
+    expect(state.calls.filter(c=>c.type.endsWith('_preparation_board'))).toHaveLength(count);
 });
