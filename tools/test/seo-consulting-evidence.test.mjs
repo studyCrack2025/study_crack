@@ -16,6 +16,7 @@ test('consulting structured answers and offer remain grounded in visible service
  assert.match(service.offers.description,/200,000원/);
  assert.match(service.offers.description,/12월 18일/);
  assert.match(service.offers.description,/결제·입금 완료 순 선착순 70명/);
+ assert.match(service.offers.description,/종료/);
  assert.equal([...html.matchAll(/<h1\b/g)].length,1);
  assert.match(html,/<h1[^>]*>정시컨설팅/);
  assert.match(html,/href="https:\/\/www\.adiga\.kr\/cct\/stp\/guide\/novicePopupMain.do"/);
