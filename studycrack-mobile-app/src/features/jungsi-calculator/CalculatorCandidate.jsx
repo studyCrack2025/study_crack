@@ -14,7 +14,7 @@ export function CalculatorCandidateDetails({ target, entry, indicator, represent
   const status = entry?.status === 'loading' ? '계산 중' : entry?.status === 'error' ? '조회 실패' : '계산 대기';
   return <>
     <header className="jcalc-candidate-summary">
-      <div className="jcalc-candidate-title">{(label || representative) && <small>{label || '대표'}</small>}<strong>{universityName}</strong><span>{unitName}</span></div>
+      <div className="jcalc-candidate-title">{(label || representative) && <small>{label || '대표'}</small>}<strong>{universityName}</strong><span>{unitName}</span>{result?.previewCutoff?.conditional && <small>지원 자격 확인</small>}</div>
       <div className="jcalc-candidate-status">
         {indicator ? <CalculatorRiskScale band={indicator.band} label={indicator.label} /> : <small>{status}</small>}
         {offer && <strong className="jcalc-candidate-estimate" aria-label={offer.label + ' ' + offer.value}>{offer.summary}</strong>}

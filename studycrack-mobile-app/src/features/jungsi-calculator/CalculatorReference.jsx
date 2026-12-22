@@ -70,7 +70,7 @@ export default function CalculatorReference({ university, reference, previewCuto
     {!available && !externalCutoff && <p className="jcalc-forecast-note">비교 보류 · 이 입력과 전형의 자료를 확인하고 있습니다.</p>}
     <CalculatorCautions actions={actions}>
       {scoreNote && <p className="jcalc-forecast-note">{scoreNote}</p>}
-      {previewCutoff?.scoreScope === 'csat_component' && !previewCutoff.assumedSchoolRecordPoints && !display.note && <p className="jcalc-forecast-note">내 점수와 예상 컷은 수능 반영분으로 비교합니다. 학생부·면접·실기는 별도 확인이 필요합니다.</p>}
+      {previewCutoff?.scoreScope === 'csat_component' && !previewCutoff.conditional && !previewCutoff.assumedSchoolRecordPoints && !display.note && <p className="jcalc-forecast-note">내 점수와 예상 컷은 수능 반영분으로 비교합니다. 학생부·면접·실기는 별도 확인이 필요합니다.</p>}
       {compact && !numericOnly && calculatorCardScoreComparison(convertedScore, previewCutoff) && <p className="jcalc-forecast-note">{CARD_SCORE_COMPARISON_NOTE}</p>}
       {offer && offerInDetails && <p className="jcalc-forecast-note">{offer.label} {offer.value}</p>}
       <p className="jcalc-forecast-note">{CALCULATOR_STAGE_NOTE}</p>

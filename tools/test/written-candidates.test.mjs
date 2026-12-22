@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canSeePicks, recommended, emptyFilters, evidence, marker, appendEvidence, distribution, confirmed }
+import { comparisonOnly, conditions, eligible, canSeePicks, recommended, emptyFilters, evidence, marker, appendEvidence, distribution, confirmed }
   from '../../studycrack-mobile-app/src/features/consulting-v2/written-candidates.js';
 
 const sample = {
@@ -55,5 +55,24 @@ test('동일 상담에서 실제 전달된 전형만 전송 확인으로 표시�
   assert.ok(confirmed([message],'s',sample));
   for(const change of [{sessionId:'previous'},{senderRole:'student'},{messageId:null},{body:marker(other)}]){
     assert.equal(confirmed([{...message,...change}],'s',sample),false);
+  }
+});
+
+test('comparison figures are readable without granting recommendation or combination access', () => {
+  const review = { ...sample, kind:'preview', availability:'review', requirement:'track_review' };
+  for (const row of [review, { ...review, availability:'pending', band:null }]) {
+    assert.equal(comparisonOnly(row), true);
+    assert.match(conditions({...row,scoreScope:'csat_component',excludedSchoolRecordPercent:null,assumedSchoolRecordPoints:null}).join(' '),/수능 점수만/);
+    for (const requirement of ['school_record_review','eligibility_review','practical_review','interview_review']) {
+      const conditional = {...row,requirement};
+      assert.equal(comparisonOnly(conditional),true);
+      assert.equal(eligible(conditional),false);
+      assert.ok(conditions(conditional).length);
+      assert.equal(evidence(conditional), '');
+      assert.equal(comparisonOnly({...conditional,availability:'ineligible'}),false);
+    }
+    assert.equal(eligible(row), false);
+    for (const edit of [{availability:'ineligible'}, {excluded:true}, {percent:null}, {score:null}, {pass:null}, {requirement:'other'}])
+      assert.equal(comparisonOnly({...row,...edit}), false);
   }
 });
