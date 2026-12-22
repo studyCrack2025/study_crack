@@ -21,6 +21,9 @@ const ineligibleNotice = { label: '지원 요건 미충족', note: '입력한 �
 
 export function calculatorSelectionNotice(result) {
   if (result?.status === 'available' || result?.previewCutoff) return null;
+  if (result?.foreignGradeRequired && result.status === 'unavailable') return {
+    label: '제2외국어·한문 확인', note: '응시했다면 성적 입력에서 제2외국어·한문 과목과 등급을 추가해 주세요. 미응시자는 해당 전형의 필수 응시 영역을 확인해 주세요.'
+  };
   const reason = result?.reasonCodes?.find(code => selectionNotices.has(code));
   return selectionNotices.get(reason) ?? (result?.status === 'ineligible' ? ineligibleNotice : null);
 }

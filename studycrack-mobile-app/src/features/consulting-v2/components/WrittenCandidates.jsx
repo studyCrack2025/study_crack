@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getChatBoard, searchChatBoard } from '../written-session-api.js';
-import { area, bands, groups, availability, emptyFilters, quickSearch, eligible, recommended, conditions,
+import { area, bands, groups, availability, emptyFilters, quickSearch, eligible, comparisonOnly, recommended, conditions,
   targets, distribution, evidence, gap, confirmed, appendEvidence } from '../written-candidates.js';
 
 const Button = ({children,...props}) => <button type="button" {...props}>{children}</button>;
@@ -38,21 +38,24 @@ function QueryForm({board,full,filters,search}) {
 
 function Facts({row,sent}) {
   const ok=eligible(row);
+  const compare=comparisonOnly(row);
+  const label=compare ? ['비교용',bands[row.band],row.percent+'%'].filter(Boolean).join(' · ') : availability[row.availability];
   return <>
     <div className="sc-picks-tags">
       <span>{groups[row.group]}</span>
-      <span data-level={ok?row.band:'hold'}>{row.excluded?'제외 조건':ok?bands[row.band]+' · '+row.percent+'%':availability[row.availability] || '확인 필요'}</span>
+      <span data-level={ok?row.band:'hold'}>{row.excluded?'제외 조건':ok?bands[row.band]+' · '+row.percent+'%':label || '확인 필요'}</span>
       {row.pinned && <span>고정</span>}{sent && <span>전송 확인</span>}
     </div>
     <strong>{row.university} · {row.unit}</strong>
     <small>{[row.campus,row.regions.map(area).join('·'),row.admission,row.slot || row.tracks.join('·')].filter(Boolean).join(' · ')}</small>
-    {ok && <div className="sc-picks-metrics">
+    {(ok || compare) && <div className="sc-picks-metrics">
       <span>{row.scoreScope==='csat_component'?'수능 반영점수':'환산점수'}<b>{row.scoreDisplay}</b></span>
       <span>예상 합격선<b>{row.passDisplay}</b></span><span>차이<b>{gap(row)}</b></span>
     </div>}
-    {ok && conditions(row).map(text=><small key={text}>{text}</small>)}
+    {(ok || compare) && conditions(row).map(text=><small key={text}>{text}</small>)}
     {row.entryNote && <small>{row.entryNote}</small>}
-    {!ok && <small>{row.excluded?'학생 상세에서 제외한 전형입니다.':'자격과 판정을 확인하기 전에는 조합에 넣을 수 없어요.'}</small>}
+    {compare && <small>{row.band?'추정 가능성은 비교용입니다. 지원 자격을 따로 확인해 주세요.':'비교 기준에 따라 지원 단계가 달라져 추정 가능성만 표시합니다.'}</small>}
+    {!ok && !compare && <small>{row.excluded?'학생 상세에서 제외한 전형입니다.':'자격과 판정을 확인하기 전에는 조합에 넣을 수 없어요.'}</small>}
   </>;
 }
 
