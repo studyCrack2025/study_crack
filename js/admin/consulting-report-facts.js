@@ -3,6 +3,12 @@ let consultingReportFactsBusy = false;
 let consultingReportFactsGeneration = 0;
 const reportFactsNode = id => document.getElementById(id);
 const reportFactNumber = n => Number.isFinite(n) ? n.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) : '—';
+const reportCalculationNumber = (r, kind, value) => {
+    if (!Number.isFinite(value) || r.status !== 'calculator_estimate'
+        || !['standard', 'score', 'cut', 'both'].includes(r.displayPrecision)) return reportFactNumber(value);
+    const full = r.displayPrecision === kind || r.displayPrecision === 'both';
+    return value.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: full ? 20 : 2, roundingMode: 'trunc' });
+};
 const reportFactDelta = n => `${n >= 0.005 ? '+' : ''}${reportFactNumber(Math.abs(n) < 0.005 ? 0 : n)}점`;
 const reportFactBandLabels = { stable: '안정', appropriate: '적정', neutral: '중립', challenge: '도전', risky: '위험' };
 function reportFactIndexReady(fact) {
@@ -145,7 +151,7 @@ function reportFactReviewedCard(card, head, fact) {
     const band=r.referenceIndex===null?'unknown':r.referenceIndex>=80?'stable':r.referenceIndex>=65?'appropriate':r.referenceIndex>=45?'neutral':r.referenceIndex>=25?'challenge':'risky';
     const label = current ? ({neutral:'소신',challenge:'상향'})[band] : null;
     const risk=reportFactElement('p',label||reportFactBandLabels[band]||'판단 보류','consulting-report-fact-risk');risk.dataset.band=band;head.append(risk);
-    const rows = [['환산점수', reportFactNumber(r.convertedScore)], ['예상 합격선', reportFactNumber(r.passReference)], ['70% 참고선', reportFactNumber(r.registered70Reference)],
+    const rows = [['환산점수', reportCalculationNumber(r, 'score', r.convertedScore)], ['예상 합격선', reportCalculationNumber(r, 'cut', r.passReference)], ['70% 참고선', reportCalculationNumber(r, 'cut', r.registered70Reference)],
         ['예상 합격선 대비', r.passReference === null ? '—' : reportFactDelta(r.convertedScore - r.passReference)]];
     const notes = [states[r.status]];
     if (r.targetYear === 2027 && fact.universityName === '한양대학교' && fact.campusName === '서울'
