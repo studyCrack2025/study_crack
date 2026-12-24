@@ -34,9 +34,14 @@ export function useWrittenChat(binding, caseId, manager) {
         setResource(value => ({ ...value, starterQuestions: null, session: { ...value.session, writable: false, readOnly: true } }));
         throw Object.assign(new Error('Session changed'), { sessionChanged: true });
       }
-      sessionRef.current = session;
-      setResource(value => ({ status: 'ready', session, note: note || value.note,
-        starterQuestions: manager || session.readOnly || !session.entryAllowed || !session.writable ? null
+      const merged = sessionRef.current && session.sessionId === sessionRef.current.sessionId
+        ? { ...(sessionRef.current.studentName && !session.studentName ? { studentName: sessionRef.current.studentName } : {}),
+            ...(sessionRef.current.studentPhoneLast4 && !session.studentPhoneLast4 ? { studentPhoneLast4: sessionRef.current.studentPhoneLast4 } : {}),
+            ...session }
+        : session;
+      sessionRef.current = merged;
+      setResource(value => ({ status: 'ready', session: merged, note: note || value.note,
+        starterQuestions: manager || merged.readOnly || !merged.entryAllowed || !merged.writable ? null
           : starters === undefined ? value.starterQuestions : starters }));
     };
     const schedule = delay => { clearTimeout(timer); if (!stopped) timer = setTimeout(poll, delay); };

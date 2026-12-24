@@ -305,8 +305,8 @@ test('공개 메인은 여덟 화면 크기에서 운영과 같은 탭·가격·
     await page.evaluate(() => document.fonts.ready);
     await fits(page);
     await expect(page.getByRole('tab', { name: '정시 컨설팅', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#consultingPrice')).toContainText('20만원');
     await expect(page.locator('#consultingPrice')).toContainText('30만원');
+    await expect(page.locator('#consultingPrice')).toContainText('얼리버드 종료');
     expect(await page.locator('.header').evaluate(node => node.getBoundingClientRect().height)).toBeLessThanOrEqual(width <= 700 ? 103 : 85);
     expect(await page.locator('#consultingApply').evaluate(node => node.getBoundingClientRect().bottom)).toBeLessThan(900);
     await expect(page.locator('#consultingPanel')).toBeVisible();
@@ -566,7 +566,7 @@ test('조회 실패 시 사이트 신청 진입에서 안내·입금 전 차단�
   await page.route('https://api.example.invalid/public', route => route.fulfill({ status: 503, json: { success: false } }));
   const response = page.waitForResponse('https://api.example.invalid/public'); await page.goto('/2027-jungsi-consulting');
   expect((await response).status()).toBe(503); await expect(page.locator('#consultingApply')).toHaveAttribute('href', '#application');
-  await expect(page.locator('#consultingPrice')).toContainText('20만원'); await expect(page.locator('#offer')).toContainText('70');
+  await expect(page.locator('#consultingPrice')).toContainText('30만원'); await expect(page.locator('#offer')).toContainText('얼리버드 종료');
   await page.getByRole('tab', { name: '합격 계산기', exact: true }).click();
   await expect(page.locator('#calculatorApply')).toHaveAttribute('href', '#application');
   await page.locator('#calculatorApply').click();
