@@ -96,22 +96,35 @@ for (const [width, height] of [[320, 700], [360, 800], [390, 844], [430, 932], [
   });
 }
 
-for (const day of [1, 7, 15, 30, 50, 100]) {
-  test(`배경 ${day}의 전체 원본 비율과 preview 구도를 검수한다`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width: 1540, height: 660 });
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.route('**/aquarium-background-fixture', route => route.fulfill({ contentType: 'text/html', body: fixturePages.get(day) }));
-    await page.goto('/aquarium-background-fixture');
-    await expect(page.locator('.aquarium-scene-background')).toHaveCount(4);
-    await expect.poll(() => page.locator('.aquarium-scene-background').evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0))).toBe(true);
-    const images = await page.locator('.aquarium-scene-background').evaluateAll(images => images.map(image => ({ src: image.currentSrc, fit: getComputedStyle(image).objectFit })));
-    expect(new Set(images.map(image => image.src)).size).toBe(1);
-    expect(images.map(image => image.fit)).toEqual(['cover', 'cover', 'cover', 'cover']);
-    const full = await page.locator('.aquarium-scene').first().boundingBox();
-    expect(full.height).toBeCloseTo(Math.min(326, Math.max(294, page.viewportSize().width * .8)), 1);
-    await page.screenshot({ path: testInfo.outputPath(`background-stage-${day}.png`), animations: 'disabled' });
-  });
-}
+test.describe('수조 배경 미리보기', () => {
+  test.use({ viewport: { width: 1540, height: 660 }, reducedMotion: 'reduce' });
+
+  for (const day of [1, 7, 15, 30, 50, 100]) {
+    test(`배경 ${day}의 전체 원본 비율과 preview 구도를 검수한다`, async ({ page }, testInfo) => {
+      await page.route('**/aquarium-background-fixture', route => route.fulfill({ contentType: 'text/html', body: fixturePages.get(day) }));
+      await page.goto('/aquarium-background-fixture');
+      const backgrounds = page.locator('.aquarium-scene-background');
+      await expect(backgrounds).toHaveCount(4);
+      const images = await backgrounds.evaluateAll(async elements => {
+        await Promise.all([document.fonts.ready, ...elements.map(image => image.decode())]);
+        // Allow a paint between decoding the backgrounds and capturing the viewport.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return elements.map(image => ({
+          src: image.currentSrc, fit: getComputedStyle(image).objectFit,
+          width: image.naturalWidth, height: image.naturalHeight
+        }));
+      });
+      expect(new Set(images.map(image => image.src)).size).toBe(1);
+      expect(images[0].src).toContain(`/day-${String(day).padStart(2, '0')}-`);
+      for (const image of images) {
+        expect(image).toMatchObject({ fit: 'cover', width: day === 100 ? 376 : 377, height: 502 });
+      }
+      const full = await page.locator('.aquarium-scene').first().boundingBox();
+      expect(full.height).toBeCloseTo(Math.min(326, Math.max(294, page.viewportSize().width * .8)), 1);
+      await page.screenshot({ path: testInfo.outputPath(`background-stage-${day}.png`), animations: 'disabled' });
+    });
+  }
+});
 
 test('배경 로드 실패 중에도 물고기 선택을 유지하고 명시적으로 재시도한다', async ({ page }) => {
   const api = await setup(page);
