@@ -182,6 +182,9 @@ async function prepare(page, hash = '', configure = () => {}) {
         } else if (request.type === 'counselor_list_written_agenda') {
             if (state.agendaError) return route.fulfill({ status: state.agendaError, json: { success: false, code: state.agendaError === 403 ? 'FORBIDDEN' : 'AGENDA_UNAVAILABLE' } });
             data = state.agenda || agendaFixture();
+        } else if (request.type === 'admin_manage_written_handoff') {
+            if (state.handoffError) return route.fulfill({ status: 409, json: { success: false, code: state.handoffError } });
+            data = state.onHandoff(request.data);
         } else if (request.type === 'admin_list_written_team_agenda') {
             if (state.teamError) return route.fulfill({ status: state.teamError, json: { success: false, code: state.teamError === 403 ? 'FORBIDDEN' : 'AGENDA_UNAVAILABLE' } });
             data = state.teamAgenda;
@@ -1825,6 +1828,94 @@ function withAgenda(state) {
         appointment(6, '2026-12-22T14:00', 'on_hold', '윤*호')
     ]);
 }
+
+test('서면상담 인계는 내 예약 한 건만 요청하고 승인 대기 중에는 취소할 수 있다', async ({ page }, testInfo) => {
+    const slot = appointment(9, '2026-12-20T14:00', 'scheduled', '배*자', { environment: 'PROD' });
+    const requestId = 'HANDOFF_11111111-2222-4333-8444-111111111111';
+    const info = { roles: ['CEO', 'CMO'], sessionRevision: 2 };
+    slot.handoff = info;
+    const state = await prepare(page, '', state => {
+        state.agenda = agendaFixture([slot, appointment(10, '2026-12-20T15:00', 'scheduled', '정*생', { environment: 'DEV' })]);
+        state.onHandoff = ({ action, targetRole }) => {
+            slot.handoff = action === 'request' ? { roles: [], sessionRevision: 2, requestId, toRole: targetRole } : info;
+            return { status: action === 'request' ? 'pending' : 'cancelled', requestId };
+        };
+    });
+    await enterConsulting(page);
+    const list = page.getByRole('list', { name: '내 상담 일정 목록' });
+    await expect(list.getByText('인계 요청', { exact: true })).toHaveCount(1);
+    await list.getByText('인계 요청', { exact: true }).click();
+    const send = list.getByRole('button', { name: 'CEO에게 요청' });
+    await expect(send).toBeVisible();
+    await expect(list.getByRole('button', { name: 'CTO에게 요청' })).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 680 });
+    await expect.poll(() => list.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await list.screenshot({ path: testInfo.outputPath('handoff-request.png') });
+    const mutations = () => state.calls.filter(call => call.type === 'admin_manage_written_handoff').map(call => call.data);
+    page.once('dialog', d => d.dismiss());
+    await send.click();
+    expect(mutations()).toEqual([]);
+    page.once('dialog', d => d.accept());
+    await send.click();
+    await expect(list.getByText('CEO 승인 대기 중')).toBeVisible();
+    await expect(list.getByText('배*자')).toBeVisible();
+    const ref = { caseId: slot.caseId, sessionId: slot.sessionId, sessionRevision: 2 };
+    expect(mutations()).toEqual([{ ...ref, action: 'request', targetRole: 'CEO' }]);
+    page.once('dialog', d => d.accept());
+    await list.getByRole('button', { name: '인계 요청 취소' }).click();
+    await expect(list.getByText('인계 요청', { exact: true })).toBeVisible();
+    expect(mutations()[1]).toEqual({ ...ref, action: 'cancel', requestId });
+    expect(mutations()).toHaveLength(2);
+});
+
+test('서면상담 인계는 빈 일정에도 표시하며 거절·충돌·승인 후 최신 배정을 구분한다', async ({ page }, testInfo) => {
+    const slot = appointment(8, '2026-12-21T14:00', 'scheduled', '박*생', { environment: 'DEV' });
+    const ref = { caseId: slot.caseId, sessionId: slot.sessionId, sessionRevision: 2, requestId: 'HANDOFF_11111111-2222-4333-8444-111111111111' };
+    const offer = { ...ref, startAt: slot.startAt, endAt: slot.endAt, fromRole: 'CEO', environment: 'DEV', blocked: false };
+    const state = await prepare(page, '', state => {
+        state.agenda = agendaFixture();
+        state.onHandoff = ({ action }) => {
+            state.agenda = agendaFixture(action === 'approve' ? [slot] : []);
+            return { status: action === 'approve' ? 'approved' : 'rejected', requestId: ref.requestId };
+        };
+    });
+    await enterConsulting(page);
+    const agenda = page.getByRole('region', { name: '내 서면상담 일정' });
+    const inbox = agenda.getByRole('region', { name: '받은 인계 요청' });
+    const refresh = agenda.getByRole('button', { name: '일정 새로고침' });
+    await expect(refresh).toBeEnabled();
+    state.agenda.incomingHandoffs = [{ ...offer, blocked: true }];
+    await refresh.click();
+    await expect(inbox).toContainText('CEO 요청');
+    await expect(inbox.getByRole('button', { name: '승인' })).toBeDisabled();
+    await expect(agenda).not.toContainText('박*생');
+    page.once('dialog', d => d.accept());
+    await inbox.getByRole('button', { name: '거절' }).click();
+    await expect(inbox).toBeHidden();
+    ref.requestId = 'HANDOFF_11111111-2222-4333-8444-111111111112';
+    state.agenda.incomingHandoffs = [{ ...offer, ...ref }];
+    await refresh.click();
+    await expect(inbox).toBeVisible();
+    for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 820 });
+        await expect.poll(() => inbox.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await inbox.screenshot({ path: testInfo.outputPath('handoff-inbox-' + width + '.png') });
+    }
+    state.handoffError = 'SLOT_CONFLICT';
+    page.once('dialog', d => d.accept());
+    await inbox.getByRole('button', { name: '승인' }).click();
+    await expect(agenda).toContainText('다른 상담과 겹치거나');
+    await expect(inbox).toBeVisible();
+    await expect(refresh).toBeEnabled();
+    state.handoffError = null;
+    page.once('dialog', d => d.accept());
+    await inbox.getByRole('button', { name: '승인' }).click();
+    await expect(inbox).toBeHidden();
+    await expect(agenda.getByRole('list', { name: '내 상담 일정 목록' })).toContainText('박*생');
+    expect(state.calls.filter(call => call.type === 'admin_manage_written_handoff').map(call => call.data)).toEqual([
+        { ...ref, requestId: offer.requestId, action: 'reject' }, { ...ref, action: 'approve' }, { ...ref, action: 'approve' }
+    ]);
+});
 
 test('내 서면상담 일정은 KST와 로그인한 계정 기준으로 표시하고 명단 필터와 별도로 동작한다', async ({ page }, testInfo) => {
     const state = await prepare(page, '', withAgenda);

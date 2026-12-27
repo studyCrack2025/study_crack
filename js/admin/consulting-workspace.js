@@ -702,6 +702,7 @@ async function loadConsultingWorkspaceStudent(route) {
             : data.student?.applicationId !== route.applicationId || data.student?.sourceResponseId !== route.sourceResponseId || data.application?.applicationId !== route.applicationId)
             || !data.contact || data.case && !/^CASE_[0-9a-f-]{36}$/i.test(data.case.caseId || '')) throw new Error('학생 상세를 확인할 수 없습니다.');
         consultingWorkspaceStudent = data;
+        if (typeof renderStudentReference === 'function') renderStudentReference(data);
         document.getElementById('consultingStudentTitle').textContent = `${data.contact.studentName || data.student.studentNameMask} · 학생 상세`;
         const stage = document.getElementById('consultingStudentStage');
         const journey = data.student.progress;
@@ -893,6 +894,7 @@ function renderConsultingSteps(data, tab, allowed, current) {
 }
 
 async function showConsultingStudentTab(requested) {
+    if (typeof concealStudentReference === 'function') concealStudentReference();
     const data = consultingWorkspaceStudent;
     if (!data) return;
     const canWork = Boolean(data.case && !data.readOnly);
