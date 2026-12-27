@@ -529,7 +529,7 @@ async function reviewConsultingReference(action) {
     const send = action === 'request';
     if (send && consultingReportNode('consultingReferenceReentry').hidden) return;
     if (!window.confirm(send ? '신청서에 등록된 연락처로 진학사 계정 재입력 알림톡을 보낼까요? 같은 등록 건에는 한 번만 요청할 수 있습니다.' :
-        '등록한 게정이 유효한지 직접 확인하셨나요? 현재 계정을 확정합니다.')) return;
+        '등록한 계정이 유효한지 직접 확인하셨나요? 현재 계정을 확정합니다.')) return;
     if (request.signal.aborted || consultingReferenceRecord !== record) return;
     consultingReferenceRecord = null;
     clearTimeout(consultingReferenceTimer);
