@@ -886,7 +886,7 @@
                                 <button id="consultingReportNextAction" type="button" class="consulting-btn consulting-btn-primary" onclick="followConsultingReportNextStep()" hidden></button>
                                 <button id="consultingReportNextPlans" type="button" class="consulting-btn consulting-btn-secondary" onclick="selectConsultingReportStage('portfolio', true)" hidden>계산 결과 보기</button>
                                 <a id="consultingReportSessionLink" class="consulting-btn consulting-btn-primary" hidden>서면상담 대화 열기</a>
-                                <button id="consultingReportDraftStart" type="button" class="consulting-btn consulting-btn-primary" onclick="requestConsultingReportDraft()" hidden>상담 기록에서 초안 만들기</button>
+                                <button id="consultingReportDraftStart" type="button" class="consulting-btn consulting-btn-primary" onclick="requestConsultingReportDraft()" hidden>상담 기록으로 초안 만들기</button>
                             </div>
                         </section>
                         <section data-report-stage="strategy" aria-labelledby="consultingReportStrategyTitle">
@@ -897,15 +897,19 @@
                         </div>
                         <div id="consultingReportDraftPanel" hidden>
                             <p id="consultingReportDraftStatus" class="consulting-status" role="status" aria-live="polite"></p>
+                            <p id="consultingReportDraftSources" class="consulting-caption" hidden></p>
                             <section id="consultingReportDraftPreview" class="consulting-report-source-entry" aria-labelledby="consultingReportDraftTitle" hidden>
-                                <div class="consulting-heading-row"><h3 id="consultingReportDraftTitle">상담 정리 초안</h3>
-                                    <button id="consultingReportDraftApply" type="button" class="consulting-btn consulting-btn-primary" onclick="applyConsultingReportDraft()">초안을 상담 정리에 반영</button>
-                                </div>
+                                <h3 id="consultingReportDraftTitle">상담 정리 초안</h3>
                                 <div id="consultingReportDraftItems" class="consulting-report-draft-items"></div>
+                                <div class="consulting-actions">
+                                    <button id="consultingReportDraftApply" type="button" class="consulting-btn consulting-btn-primary" onclick="applyConsultingReportDraft()" hidden>빈 항목만 초안으로 채우기</button>
+                                    <button id="consultingReportDraftSave" type="submit" form="consultingReportSummaryForm" class="consulting-btn consulting-btn-primary" hidden>검토한 상담 정리 저장</button>
+                                    <button id="consultingReportDraftEdit" type="button" class="consulting-btn consulting-btn-secondary" onclick="openConsultingReportSummaryEditor()" hidden>변경·누락 사항 보완</button>
+                                </div>
                             </section>
                         </div>
                         <details id="consultingReportSummaryEditor" class="consulting-original">
-                            <summary>상담 정리 직접 작성·수정</summary>
+                            <summary>상담 정리 보완 · 변경 사항과 빠진 내용</summary>
                             <form id="consultingReportSummaryForm" onsubmit="event.preventDefault(); saveConsultingReportSummary()">
                                 <fieldset id="consultingReportSummaryFields" class="consulting-report-source-fields" disabled>
                                     <details id="consultingReportExternalMeeting" class="consulting-original">
@@ -917,7 +921,7 @@
                                         <label class="consulting-contact-confirm consulting-report-source-wide"><input name="meetingConfirmed" type="checkbox">외부 상담을 실제로 마쳤으며, 아래 내용은 해당 상담을 직접 정리한 것입니다.</label>
                                         </div>
                                     </details>
-                                    <section class="consulting-report-source-section"><h3>상담 결론과 지원 조건</h3><p class="consulting-caption">실명·연락처 대신 정시 지원 판단에 필요한 내용만 작성해주세요. 입력 중에는 자동 저장하지 않습니다.</p><div class="consulting-report-source-grid">
+                                    <section class="consulting-report-source-section"><h3>상담 결론과 지원 조건</h3><p class="consulting-caption">상담 후 달라졌거나 빠진 내용만 수정하세요. 실명·연락처는 제외하고, 검토를 마치면 상담 정리를 저장하세요.</p><div class="consulting-report-source-grid">
                                         <label class="consulting-report-source-wide">상담 결론<textarea name="conclusion" maxlength="4000" rows="4" placeholder="학생이 최종적으로 중요하게 생각하는 선택 기준과 상담 결론"></textarea></label>
                                         <div class="consulting-report-required"><label>반드시 지킬 조건<textarea name="requiredConditions" maxlength="2500" rows="2"></textarea></label><button id="consultingReportNoRequiredConditions" type="button" class="consulting-btn consulting-btn-secondary" onclick="setConsultingReportNoRequiredConditions()" hidden>필수 조건 없음</button></div>
                                         <label>미해결 질문 여부<select name="unresolvedStatus" aria-label="미해결 질문 여부"><option value="unconfirmed">확인 전</option><option value="none">미해결 질문 없음</option><option value="open">추가 확인 필요</option></select></label>
