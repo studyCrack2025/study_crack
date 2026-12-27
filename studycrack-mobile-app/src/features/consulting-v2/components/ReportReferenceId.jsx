@@ -70,12 +70,12 @@ export function ReportReferenceId({ binding, caseId }) {
       {state === 'loading' && <p role="status">등록 정보를 확인하고 있어요.</p>}
       {record && <form autoComplete="off" onSubmit={event => { event.preventDefault(); void change(false); }}>
         {record.reentryRequested && <p role="status">담당자가 계정을 다시 확인해 달라고 요청했어요. 진학사에서 실제로 사용하는 계정을 확인하고 수정 저장해 주세요.</p>}
-        <p>담당자가 보고서를 준비할 때 참고할 수 있도록 진학사 계정을 남겨 주세요. 입력하지 않아도 보고서를 받을 수 있어요.</p>
+        <p>담당자가 보고서를 준비할 때 참고할 수 있도록 진학사 계정을 남겨 주세요. 입력하시면 더 정확한 보고서를 받을 수 있어요.</p>
         <label htmlFor="reference-id-input">진학사 계정</label>
         <input id="reference-id-input" type="text" value={value} onChange={event => setValue(event.target.value)}
           autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={128}
           aria-describedby="reference-id-hint" required disabled={saving} />
-        <p id="reference-id-hint">비밀번호나 인증번호는 입력하지 마세요. 진학사에 자동으로 로그인하거나 연동하지 않아요.</p>
+        <p id="reference-id-hint">아이디, 비밀번호 순으로 입력해 주세요.</p>
         <label className="consulting-reference-consent"><input type="checkbox" checked={consent} disabled={saving}
           onChange={event => setConsent(event.target.checked)} />
           <span>보고서 준비를 위해 진학사 계정을 수집·이용하는 데 동의합니다. 마지막 저장일부터 30일간 보관하며, 언제든 직접 삭제할 수 있습니다.</span>
