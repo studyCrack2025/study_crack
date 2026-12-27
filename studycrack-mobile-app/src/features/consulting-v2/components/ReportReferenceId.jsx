@@ -40,7 +40,7 @@ export function ReportReferenceId({ binding, caseId }) {
     if (state !== 'ready' || !record || (remove && !updated)) return;
     if (remove && !globalThis.confirm('저장한 진학사 계정을 삭제할까요? 보고서의 정확도에 영향이 갈 수 있어요.')) return;
     const loginId = value.trim();
-    if (!remove && (!consent || !/^[a-zA-Z0-9._+-]{1,64}(?:@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)?$/.test(loginId))) {
+    if (!remove) {
       setError('계정을 확인하고 선택 동의에 체크해 주세요.'); return;
     }
     const signal = start();
