@@ -217,7 +217,7 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
       {feedback ? <p className="consulting-written-feedback" role="status">{feedback}</p> : null}
       {studentHistory && connection !== 'changed' && (finished || session.status === 'review' || serverTime >= Date.parse(session.endAt)) ? <div className="consulting-chat-finished">
         <strong>상담을 마쳤어요</strong>
-        <p>나눈 내용을 바탕으로 보고서를 준비할게요. 진학사 아이디는 원하실 때만 남겨 주세요. 입력하지 않아도 보고서를 받을 수 있어요.</p>
+        <p>나눈 내용을 바탕으로 보고서를 준비할게요. 진학사 계정을 입력해주시면 더 정확한 보고서를 받으실 수 있습니다.</p>
         <div className="consulting-reference-actions">
           <ReportReferenceId binding={binding} caseId={session.caseId} />
           <button className="consulting-v2-primary" type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.home)}>나의 컨설팅</button>

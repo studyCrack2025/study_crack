@@ -359,6 +359,11 @@ const directoryGrid = (() => {
         displayName.id = description;
         link.setAttribute('aria-describedby', description);
         link.append(displayName,text('span',item.phoneMask || '연락처 확인 필요','directory-phone'));
+        if (!v.calc && !item.readOnly && item.referenceStatus) {
+            const badge = text('span','','directory-reference');
+            displayConsultingReferenceStatus(badge,item.referenceStatus,'진학사 · ');
+            link.append(badge);
+        }
         group.append(link); cell.append(group);
     }
     function render(v,body,items,empty,issues,open,checkbox) {

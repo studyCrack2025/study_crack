@@ -495,6 +495,11 @@
                     <p id="agendaStatus" role="status" class="agenda-status"></p>
                     <div id="agendaAlerts" aria-live="polite" aria-atomic="true"></div>
                     <div id="agendaBody">
+                        <p id="agendaHandoffStatus" role="status" class="agenda-status" hidden></p>
+                        <section id="agendaHandoffs" aria-labelledby="agendaHandoffTitle" hidden>
+                            <h4 id="agendaHandoffTitle">받은 인계 요청</h4>
+                            <ul id="agendaInbox"></ul>
+                        </section>
                         <div id="agendaFilters" role="group" aria-label="서면상담 일정 필터" hidden>
                             <button type="button" data-agenda-filter="today">오늘 <span></span></button>
                             <button type="button" data-agenda-filter="tomorrow">내일 <span></span></button>
@@ -646,6 +651,15 @@
                     <div id="consultingStudentProfile" hidden></div>
                 </header>
                 <p id="consultingStudentState" class="consulting-caption"></p>
+                <section id="consultingReferenceBox" class="consulting-reference-review" aria-label="진학사 아이디 검수" hidden>
+                    <strong>진학사 아이디</strong>
+                    <span id="consultingReferenceStatus" class="consulting-admin-badge" role="status"></span>
+                    <button id="consultingReferenceToggle" type="button" class="consulting-btn consulting-btn-secondary" aria-expanded="false" aria-controls="consultingReferenceValue" onclick="toggleConsultingReference()">진학사 아이디 확인</button>
+                    <bdi id="consultingReferenceValue" role="status" hidden></bdi>
+                    <button id="consultingReferenceConfirm" type="button" class="consulting-btn" onclick="reviewConsultingReference('confirm')" hidden>확정</button>
+                    <button id="consultingReferenceReentry" type="button" class="consulting-btn consulting-btn-secondary" onclick="reviewConsultingReference('request')" hidden>재입력 알림톡 보내기</button>
+                    <span id="consultingReferenceNotice" class="consulting-caption" role="status"></span>
+                </section>
                 <div id="consultingStudentHistory" hidden></div>
                 <div id="consultingStudentStatus" class="consulting-status" role="status" aria-live="polite"></div>
                 <dialog id="consultingDeleteApplicationDialog" class="consulting-export-dialog" aria-labelledby="consultingDeleteApplicationTitle" aria-describedby="consultingDeleteApplicationScope" oncancel="event.preventDefault(); closeConsultingApplicationDeletion()">
@@ -871,10 +885,6 @@
                     <input id="consultingReportCaseId" type="hidden">
                     <p id="consultingReportSourceStatus" class="consulting-status" role="status" aria-live="polite"></p>
                     <div id="consultingReportSourceBody" hidden>
-                        <div id="consultingReferenceBox" class="consulting-heading-row" hidden>
-                            <button id="consultingReferenceToggle" type="button" class="consulting-btn consulting-btn-secondary" aria-expanded="false" aria-controls="consultingReferenceValue" onclick="toggleConsultingReference()">진학사 아이디 확인</button>
-                            <span id="consultingReferenceValue" class="consulting-caption" role="status" dir="auto" hidden></span>
-                        </div>
                         <nav id="consultingReportSteps" class="consulting-report-steps" aria-label="보고서 작성 단계"></nav>
                         <div id="consultingReportWorkspace" class="consulting-report-workspace">
                         <div class="consulting-report-main">

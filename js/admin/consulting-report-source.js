@@ -442,44 +442,124 @@ function markConsultingReportSourceDirty() {
 }
 let consultingReferenceTimer = null;
 let consultingReferenceRequest = null;
+let consultingReferenceRecord = null;
+const consultingReferenceLabels = Object.freeze({
+    empty:'미입력', submitted:'입력 완료 · 확인 대기', confirmed:'확정', requested:'재입력 요청 중', unavailable:'상태 확인 필요'
+});
+function displayConsultingReferenceStatus(node,status,prefix = '') {
+    node.textContent = prefix + (Object.hasOwn(consultingReferenceLabels,status) ? consultingReferenceLabels[status] : '상태 확인 필요');
+    node.dataset.phase = status === 'confirmed' ? 'completed' : ['requested','unavailable'].includes(status) ? 'attention' : '';
+}
+
 function clearConsultingReference(hide = true) {
     clearTimeout(consultingReferenceTimer);
     consultingReferenceRequest?.abort();
     consultingReferenceRequest = null;
+    consultingReferenceRecord = null;
     const box = consultingReportNode('consultingReferenceBox');
     if (!box) return;
     box.hidden = hide;
     const button = consultingReportNode('consultingReferenceToggle'), value = consultingReportNode('consultingReferenceValue');
     button.setAttribute('aria-expanded', 'false');
-    button.textContent = '진학사 아이디 확인';
+    button.textContent = '진학사 계정 확인';
     value.hidden = true;
     value.textContent = '';
+    consultingReportNode('consultingReferenceNotice').textContent = '';
+    for (const id of ['consultingReferenceConfirm','consultingReferenceReentry']) {
+        const action = consultingReportNode(id);
+        action.hidden = true;
+        action.disabled = false;
+    }
+    if (hide) consultingReportNode('consultingReferenceStatus').textContent = '';
 }
 
+function renderStudentReference(data,reportAllowed = false) {
+    const status = data?.student?.referenceStatus;
+    const visible = Boolean(data?.case?.caseId && !data.readOnly && !data.case.serviceHold
+        && (reportAllowed || Object.hasOwn(consultingReferenceLabels,status)));
+    clearConsultingReference(!visible);
+    if (visible && status) displayConsultingReferenceStatus(consultingReportNode('consultingReferenceStatus'),status);
+}
+function updateStudentReference(status) {
+    if (!Object.hasOwn(consultingReferenceLabels,status)) return;
+    if (consultingWorkspaceStudent.student.referenceStatus !== status) markConsultingDirectoryChanged();
+    consultingWorkspaceStudent.student.referenceStatus = status;
+    displayConsultingReferenceStatus(consultingReportNode('consultingReferenceStatus'),status);
+}
 async function toggleConsultingReference() {
     if (consultingReferenceRequest) { clearConsultingReference(false); return; }
-    if (!consultingReportSource?.canViewReportReference || consultingReportSourceBusy) return;
-    const { caseId } = consultingReportSource, generation = consultingReportSourceGeneration;
+    const student = consultingWorkspaceStudent;
+    const caseId = student?.case?.caseId;
+    if (!caseId || student.readOnly || consultingReportNode('consultingReferenceBox').hidden) return;
     const button = consultingReportNode('consultingReferenceToggle'), value = consultingReportNode('consultingReferenceValue');
+    const notice = consultingReportNode('consultingReferenceNotice');
     const request = new AbortController();
     consultingReferenceRequest = request;
-    button.setAttribute('aria-expanded', 'true');
-    button.textContent = '아이디 숨기기';
-    value.hidden = false; value.textContent = '확인 중…';
-    const stillCurrent = () => !request.signal.aborted && consultingReferenceRequest === request &&
-        generation === consultingReportSourceGeneration && consultingReportSource?.caseId === caseId;
+    button.setAttribute('aria-expanded','true');
+    button.textContent = '계정 숨기기';
+    value.hidden = false; value.textContent = '확인 중…'; notice.textContent = '';
+    const stillCurrent = () => !request.signal.aborted && consultingReferenceRequest === request && student === consultingWorkspaceStudent;
     try {
-        const result = await requestConsultingAdmin('admin_get_report_reference_id', { caseId }, request.signal);
+        const result = await requestConsultingAdmin('admin_get_report_reference_id',{caseId,review:true},request.signal);
         if (!stillCurrent()) return;
         if (result.caseId !== caseId || !(result.loginId === null || typeof result.loginId === 'string')) throw new Error();
-        value.textContent = result.loginId === null ? '학생이 등록한 아이디가 없습니다. 보고서는 그대로 전달할 수 있습니다.' : result.loginId;
+        updateStudentReference(result.status);
+        value.textContent = result.loginId === null ? '등록한 계정이 없습니다. 보고서는 그대로 전달할 수 있습니다.' : result.loginId;
+        if (result.status === 'submitted' && result.loginId && result.version) {
+            consultingReferenceRecord = {caseId,version:result.version};
+            consultingReportNode('consultingReferenceConfirm').hidden = false;
+            consultingReportNode('consultingReferenceReentry').hidden = result.canRequest !== true;
+            notice.textContent = '계정이 유효한지 직접 확인한 뒤 확정해 주세요.';
+        } else if (result.status === 'requested') {
+            notice.textContent = result.delivery === 'pending' ? '알림톡 발송 대기 중입니다.' :
+                result.delivery === 'accepted' ? '알림톡 발송이 접수됐습니다. 학생이 다시 입력하면 확인 대기로 바뀝니다.' :
+                result.delivery === 'skipped' ? '학생 또는 상담 상태가 바뀌어 발송을 건너뛰었습니다.' :
+                '알림톡 발송 결과를 확인할 수 없습니다. 발송 내역을 확인해 주세요.';
+        }
     } catch {
-        if (stillCurrent()) value.textContent = '아이디를 확인하지 못했습니다. 보고서 전달에는 영향이 없습니다.';
+        if (stillCurrent()) value.textContent = '계정을 확인하지 못했습니다. 보고서 전달에는 영향이 없습니다.';
     }
-    if (stillCurrent()) consultingReferenceTimer = setTimeout(() => clearConsultingReference(false), 30000);
+    if (stillCurrent()) consultingReferenceTimer = setTimeout(() => clearConsultingReference(false),30000);
+}
+
+async function reviewConsultingReference(action) {
+    const record = consultingReferenceRecord, request = consultingReferenceRequest;
+    const student = consultingWorkspaceStudent;
+    if (!record || !request || record.caseId !== student?.case?.caseId || student.readOnly || !['request','confirm'].includes(action)) return;
+    const send = action === 'request';
+    if (send && consultingReportNode('consultingReferenceReentry').hidden) return;
+    if (!window.confirm(send ? '신청서에 등록된 연락처로 진학사 계정 재입력 알림톡을 보낼까요? 같은 등록 건에는 한 번만 요청할 수 있습니다.' :
+        '등록한 게정이 유효한지 직접 확인하셨나요? 현재 계정을 확정합니다.')) return;
+    if (request.signal.aborted || consultingReferenceRecord !== record) return;
+    consultingReferenceRecord = null;
+    clearTimeout(consultingReferenceTimer);
+    consultingReportNode('consultingReferenceConfirm').disabled = true;
+    consultingReportNode('consultingReferenceReentry').disabled = true;
+    consultingReportNode('consultingReferenceValue').textContent = '처리 중…';
+    const notice = consultingReportNode('consultingReferenceNotice');
+    notice.textContent = '';
+    const stillCurrent = () => !request.signal.aborted && consultingReferenceRequest === request && student === consultingWorkspaceStudent;
+    markConsultingDirectoryChanged();
+    try {
+        const result = await requestConsultingAdmin('admin_review_report_reference_id',{...record,action},request.signal);
+        if (!stillCurrent()) return;
+        if (result.caseId !== record.caseId || result.version !== record.version || result.status !== (send ? 'requested' : 'confirmed')) throw new Error();
+        clearConsultingReference(false);
+        updateStudentReference(result.status);
+        notice.textContent = send ? '재입력 알림톡을 발송 대기열에 등록했습니다. 계정 확인을 눌러 발송 상태를 확인할 수 있습니다.' : '계정을 확정했습니다. 학생이 수정하면 다시 확인해야 합니다.';
+    } catch (error) {
+        if (!stillCurrent()) return;
+        clearConsultingReference(false);
+        updateStudentReference('unavailable');
+        notice.textContent = error?.status === 409 ? '이미 처리했거나 계정이 바뀌었습니다. 계정 확인을 눌러 최신 상태를 확인해 주세요.' :
+            '처리 결과를 확인하지 못했습니다. 계정 확인을 다시 눌러 최신 상태를 확인해 주세요.';
+    }
+}
+function concealStudentReference() {
+    if (consultingReferenceRequest) clearConsultingReference(false);
 }
 document.addEventListener('visibilitychange', () => {
-    if (document.hidden && consultingReferenceRequest) clearConsultingReference(false);
+    if (document.hidden) concealStudentReference();
 });
 
 function resetConsultingReportSource() {
@@ -838,7 +918,7 @@ function setConsultingReportNoRequiredConditions() {
 }
 
 function renderConsultingReportSource(data, revision) {
-    clearConsultingReference(data.canViewReportReference !== true);
+    renderStudentReference(consultingWorkspaceStudent, data.canViewReportReference === true && data.caseId === consultingWorkspaceStudent?.case?.caseId);
     if (reportAdmissionUnavailable(data.reportFacts) && ['preview', 'review'].includes(consultingReportStage)) consultingReportStage = 'portfolio';
     consultingReportSource = data; consultingReportSourceDirty = false; consultingReportDraftJobId = null;
     const form = consultingReportNode('consultingReportSummaryForm'), content = data.summary?.content || data.emptySummary;
@@ -924,7 +1004,7 @@ function collectConsultingReportSummary() {
 }
 
 async function loadConsultingReportSource(caseId, revision, successMessage = '', preserve = false) {
-    clearConsultingReference();
+    renderStudentReference(consultingWorkspaceStudent);
     const generation = ++consultingReportSourceGeneration;
     resetConsultingReportDraft();
     consultingReportSourceRequest?.abort(); consultingReportSourceRequest = new AbortController();

@@ -4,6 +4,8 @@ window.consultingAgenda = (() => {
     if (!root) return;
     const list = byId('agendaList'), status = byId('agendaStatus'), filters = byId('agendaFilters');
     const toggle = byId('agendaToggle'), refreshButton = byId('agendaRefresh');
+    const inbox = byId('agendaInbox'), handoffStatus = byId('agendaHandoffStatus');
+    let handoffRequest;
     const pageSize = 4;
     const phases = {
         scheduled: '예약 확정', upcoming: '시작 임박', entry_ready: '입장 가능', in_progress: '진행 중',
@@ -312,6 +314,101 @@ window.consultingAgenda = (() => {
         if (key === 'changes') return data.items.filter(item => item.changeKind === 'student');
         return data.items.filter(item => item.dateKey === data[key]);
     }
+    function handoffNotice(text, warn = false) {
+        handoffStatus.hidden = !text;
+        handoffStatus.dataset.warn = String(warn);
+        handoffStatus.textContent = text;
+    }
+    async function manageHandoff(button, item, action, role) {
+        if (!active || handoffRequest || !data || owner !== consultingDirectoryOwner()) return;
+        const info = item.handoff || item;
+        const when = withSource(item, date(item.startAt) + ' ' + time(item.startAt) + ' – ' + time(item.endAt));
+        const questions = {
+            request: role + '에게 인계를 요청할까요? 승인 전까지는 내가 담당합니다.',
+            approve: info.fromRole + '의 요청을 승인하고 이 상담을 맡을까요? 학생의 예약 시간은 그대로 유지됩니다.',
+            reject: info.fromRole + '의 인계 요청을 거절할까요?',
+            cancel: info.toRole + '에게 보낸 인계 요청을 취소할까요?'
+        };
+        if (!window.confirm(when + '\n' + questions[action])) return;
+        const current = handoffRequest = new AbortController();
+        button.disabled = true;
+        handoffNotice('인계 요청을 처리하고 있습니다.');
+        const payload = { caseId: item.caseId, sessionId: item.sessionId, sessionRevision: info.sessionRevision, action,
+            ...(action === 'request' ? { targetRole: role } : { requestId: info.requestId }) };
+        try {
+            const result = await requestConsultingAdmin('admin_manage_written_handoff', payload, current.signal);
+            if (current !== handoffRequest || owner !== consultingDirectoryOwner()) return;
+            const messages = {
+                pending: role + '에게 인계를 요청했습니다. 승인 전까지는 내가 담당합니다.',
+                approved: '인계를 승인했습니다. 내 일정에서 상담을 확인하세요.',
+                cancelled: '인계 요청을 취소했습니다. 기존 배정은 유지됩니다.',
+                rejected: '인계 요청을 거절했습니다. 기존 배정은 유지됩니다.'
+            };
+            if (!Object.hasOwn(messages, result.status)) throw new Error();
+            if (result.status === 'approved') {
+                filter = 'all';
+                page = null;
+                returningId = item.sessionId;
+            }
+            handoffNotice(when + ' · ' + messages[result.status]);
+        } catch (error) {
+            if (current !== handoffRequest || owner !== consultingDirectoryOwner()) return;
+            const errors = {
+                SLOT_UNAVAILABLE: '상담이 불가능한 시간입니다. 담당자의 가능 시간을 확인해주세요.',
+                SLOT_CONFLICT: '다른 상담과 겹치거나 하루 상담 한도에 도달했습니다.',
+                WRITTEN_HANDOFF_CHANGED: '예약이나 인계 요청이 변경됐습니다. 최신 일정을 확인해주세요.',
+                WRITTEN_CHANGE_PENDING: '학생과 진행 중인 시간 변경을 먼저 마무리해주세요.',
+                FORBIDDEN: '현재 계정에서는 이 요청을 처리할 수 없습니다.'
+            };
+            handoffNotice(errors[error.code] || '인계 처리 결과를 확인할 수 없습니다. 최신 일정을 확인해주세요.', true);
+        } finally {
+            if (current === handoffRequest) {
+                handoffRequest = null;
+                button.disabled = false;
+                request?.abort();
+                request = null;
+                await refreshDashboard();
+            }
+        }
+    }
+    function handoffButton(item, action, text, role) {
+        const button = make('button', action === 'approve' ? 'agenda-accept' : '', text);
+        button.type = 'button';
+        button.addEventListener('click', () => void manageHandoff(button, item, action, role));
+        return button;
+    }
+    function showInbox(items) {
+        byId('agendaHandoffs').hidden = !items.length;
+        inbox.replaceChildren(...items.map(item => {
+            const row = make('li', '', '');
+            const label = make('strong', '', withSource(item, item.fromRole + ' 요청 · ' + date(item.startAt) + ' '));
+            const range = make('time', '', time(item.startAt) + ' – ' + time(item.endAt));
+            range.dateTime = item.startAt;
+            label.append(range);
+            const controls = make('div', 'agenda-handoff-actions', '');
+            const approve = handoffButton(item, 'approve', '승인');
+            approve.disabled = item.blocked;
+            if (item.blocked) controls.append(make('span', '', '불가 시간 또는 일정 변경 진행 중'));
+            controls.append(approve, handoffButton(item, 'reject', '거절'));
+            row.append(label, controls);
+            return row;
+        }));
+    }
+    function outgoing(item) {
+        const info = item.handoff;
+        const controls = make('div', 'agenda-handoff-actions', '');
+        if (info.requestId) {
+            controls.classList.add('agenda-handoff');
+            controls.append(make('strong', '', info.toRole + ' 승인 대기 중'), handoffButton(item, 'cancel', '인계 요청 취소'));
+            return controls;
+        }
+        const details = make('details', 'agenda-handoff', '');
+        const label = info.rejectedBy ? info.rejectedBy + ' 거절 · 다시 요청' : '인계 요청';
+        details.append(make('summary', '', label), controls);
+        controls.append(make('span', '', info.roles.length ? '상대가 승인하면 담당자만 바뀝니다.' : '이 시간에 요청할 수 있는 다른 담당자가 없습니다.'));
+        for (const role of info.roles) controls.append(handoffButton(item, 'request', role + '에게 요청', role));
+        return details;
+    }
     function rowFor(item) {
         const row = make('li', 'agenda-item', '');
         row.dataset.phase = item.phase;
@@ -347,6 +444,7 @@ window.consultingAgenda = (() => {
         } else {
             row.append(make('span', 'agenda-later', item.phase === 'on_hold' ? '입장 보류' : time(item.entryAt) + '부터 입장'));
         }
+        if (item.handoff) row.append(outgoing(item));
         return row;
     }
 
@@ -389,7 +487,10 @@ window.consultingAgenda = (() => {
         const counts = data.counts;
         const warning = data.unavailableCount ? '시간 확인이 필요한 예약 ' + data.unavailableCount + '건이 목록에서 제외됐습니다.' : '';
         const summary = collapsed ? '오늘 ' + counts.today + '건 · 미처리 ' + counts.attention + '건 · 변경 요청 ' + counts.changeRequests + '건' : '';
-        status.textContent = [summary, warning].filter(Boolean).join(' · ');
+        const incoming = data.incomingHandoffs || [];
+        showInbox(incoming);
+        status.textContent = [summary, warning, data.handoffUnavailable && '인계 요청을 불러오지 못했습니다. 일정을 새로고침해주세요.',
+            collapsed && incoming.length && '받은 인계 요청 ' + incoming.length + '건'].filter(Boolean).join(' · ');
         status.dataset.warn = String(Boolean(warning || collapsed && counts.attention));
         byId('agendaTime').textContent = date(data.serverTime) + ' ' + time(data.serverTime) + ' 기준 · 한국시간';
         filters.hidden = !data.items.length;
@@ -406,6 +507,7 @@ window.consultingAgenda = (() => {
 
     function clearRows() {
         data = null;
+        showInbox([]);
         list.replaceChildren();
         filters.hidden = byId('agendaPages').hidden = true;
         byId('agendaTime').textContent = byId('agendaEmpty').textContent = byId('agendaPage').textContent = '';
@@ -424,6 +526,10 @@ window.consultingAgenda = (() => {
     function scheduleTransition() {
         const now = Date.parse(data.serverTime);
         let next = Date.parse(data.tomorrow + 'T00:00:00+09:00');
+        for (const item of data.incomingHandoffs || []) {
+            const start = Date.parse(item.startAt);
+            if (start > now && start < next) next = start;
+        }
         for (const item of data.items) {
             if (['completed', 'on_hold', 'overdue'].includes(item.phase)) continue;
             const start = Date.parse(item.startAt);
@@ -454,6 +560,8 @@ window.consultingAgenda = (() => {
             if (!valid(result)) throw new Error('Invalid agenda');
             if (data && data.today !== result.today) page = null;
             const unchanged = data && data.today === result.today && data.unavailableCount === result.unavailableCount
+                && data.handoffUnavailable === result.handoffUnavailable
+                && JSON.stringify(data.incomingHandoffs) === JSON.stringify(result.incomingHandoffs)
                 && JSON.stringify(data.items) === JSON.stringify(result.items);
             data = result;
             scheduleTransition();
@@ -465,6 +573,10 @@ window.consultingAgenda = (() => {
             }
             const focus = document.activeElement;
             const focusedId = focus?.closest('#agendaList li')?.querySelector('[data-agenda-name]')?.dataset.agendaName;
+            if (returningId && filter === 'all') {
+                const index = data.items.findIndex(item => item.sessionId === returningId);
+                if (index >= 0) page = Math.floor(index / pageSize);
+            }
             render();
             if (focusedId) {
                 const student = [...list.querySelectorAll('[data-agenda-name]')].find(node => node.dataset.agendaName === focusedId);
@@ -494,6 +606,9 @@ window.consultingAgenda = (() => {
     }
     function leave() {
         active = false;
+        handoffRequest?.abort();
+        handoffRequest = null;
+        handoffNotice('');
         team.reset();
         if (!notices.enabled()) clearTimeout(wakeup);
         else if (request) {

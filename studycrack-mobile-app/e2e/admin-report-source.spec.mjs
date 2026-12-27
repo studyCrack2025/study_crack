@@ -201,12 +201,12 @@ async function prepare(page, options = {}) {
             const input = JSON.parse(request.body), state = window.__reportSource; state.calls.push(input);
             let data = {};
             if (input.type === 'counselor_list_written_agenda') data = agenda;
-            else if (input.type === 'admin_list_consulting_students') data = { items: [{ applicationId, sourceResponseId: responseId, phase: 'report', studentNameMask: '합*생', phoneMask: '010-****-0000', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }], nextCursor: null };
+            else if (input.type === 'admin_list_consulting_students') data = { items: [{ referenceStatus: options.referenceStatus, applicationId, sourceResponseId: responseId, phase: 'report', studentNameMask: '합*생', phoneMask: '010-****-0000', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }], nextCursor: null };
             else if (input.type === 'admin_get_consulting_student') data = { application: { applicationId, applicationState: 'CLAIMED', revision: 0, expectedAmount: 300000 }, contact: { studentName: '합성 학생' },
                 profile: options.scoreReview ? { status:'ready', review:'approved', rankedChoices:[],
                     scoreSource: state.ws.officialScore?.scores ? 'verified' : 'student',
                     scores: state.ws.officialScore?.scores || { examYear:2026, examType:'csat', records:[] } } : null,
-                student: { applicationId, sourceResponseId: responseId, phase: 'report', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }, case: { caseId, workflowState: state.ws.workflowState }, permissions: { report: true, materials: Boolean(options.scoreReview) } };
+                student: { referenceStatus: options.referenceStatus, applicationId, sourceResponseId: responseId, phase: 'report', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }, case: { caseId, workflowState: state.ws.workflowState }, permissions: { report: true, materials: Boolean(options.scoreReview) } };
             else if (input.type === 'admin_get_v2_material_detail') {
                 const scores = { examYear: 2026, examType: 'csat', records: [
                     ['korean', '국어', '언어와매체', 126, 91], ['math', '수학', '미적분', 130, 94], ['english', '영어', ''],
@@ -248,7 +248,13 @@ async function prepare(page, options = {}) {
                 state.ws.caseRevision++; state.syncPdfApproval(); data = { caseId, caseRevision: state.ws.caseRevision, approval: structuredClone(state.pdf.approval) };
             }
             else if (input.type === 'admin_start_report_pdf_correction') { if (state.failCorrectionStart) throw new Error('정정 시작 응답을 확인하지 못했습니다.'); state.pdf.correction.active = { correctionId: 'CORRECTION_' + 'c'.repeat(40), status: 'draft', baseVersion: 1, reason: input.data.reason, category: input.data.category }; state.pdf.correction.canStart = false; state.pdfPublished = false; state.pdfApprovedRoles = []; state.pdfApprovalTarget = 'sha256:' + '7'.repeat(64); state.syncPdfApproval(); state.ws.canEdit = true; state.ws.caseRevision++; data = { caseId, correction: structuredClone(state.pdf.correction.active) }; }
-            else if (input.type === 'admin_get_report_reference_id') data = {caseId:input.data.caseId,loginId:'demo_27'};
+            else if (input.type === 'admin_get_report_reference_id') data = {caseId:input.data.caseId,
+                loginId: options.referenceStatus === 'empty' ? null : 'demo_27', status:options.referenceStatus, version:'review-v1', canRequest:true};
+            else if (input.type === 'admin_review_report_reference_id') {
+                if (options.referenceConflict) throw Object.assign(new Error('stale'), { status:409 });
+                options.referenceStatus = input.data.action === 'request' ? 'requested' : 'confirmed';
+                data = {caseId:input.data.caseId, version:'review-v1',status:options.referenceStatus};
+            }
             else if (input.type === 'admin_get_report_source_workspace') {
                 if (state.deferGet) await new Promise(resolve => { state.resolveGet = () => { state.deferGet = false; resolve(); }; });
                 if (state.failGet) throw Object.assign(new Error('자료를 다시 불러오지 못했습니다.'), { status: 503 });
@@ -399,6 +405,11 @@ async function prepare(page, options = {}) {
     }, { caseId, options, agenda: agendaFixture() });
     for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
     await page.locator('a[onclick="showSection(\'consulting\')"]').click();
+    if (options.referenceStatus === 'submitted') {
+        const badge = page.locator('.directory-reference');
+        await expect(badge).toContainText('진학사 · 입력 완료');
+        await expect(badge).not.toContainText('demo_27');
+    }
     await page.getByRole('button', { name: '학생 상세', exact: true }).click();
     const reportTab = page.locator('[data-student-tab="report"]');
     if (['ended', 'external'].includes(options.completion)) await reportTab.click();
@@ -1891,15 +1902,63 @@ test('이전 중복 조합의 빈 자리에서 검색과 재추천을 열고 그
         .toEqual([['recommend', 'B', 'ga'], ['select', 'B', 'ga']]);
 });
 
-test('보고서 관리자만 진학사 아이디를 별도로 확인하고 가린다', async ({page}) => {
+function referenceReview(page) {
+    const box = page.getByRole('region', { name: '진학사 아이디 검수', exact: true });
+    const open = box.getByRole('button', { name: '진학사 계정 확인', exact: true });
+    return { box, open };
+}
+
+test('보고서 관리자만 진학사 계정을 별도로 확인하고 가린다', async ({page}) => {
     await prepare(page,{referenceView:true});
-    const box=page.locator('#consultingReferenceBox');
-    const open=box.getByRole('button',{name:'진학사 아이디 확인'});
+    const { box, open } = referenceReview(page);
     await expect(open).toBeVisible();
     expect(await page.evaluate(()=>window.__reportSource.calls.some(c=>c.type==='admin_get_report_reference_id'))).toBe(false);
     await open.click();
     await expect(box).toContainText('demo_27');
     await expect(page.locator('#consultingReportSummaryForm')).not.toContainText('demo_27');
-    await box.getByRole('button',{name:'아이디 숨기기'}).click();
+    await box.getByRole('button', { name: '계정 숨기기', exact: true }).click();
     await expect(box).not.toContainText('demo_27');
+});
+
+for (const [action,name,label] of [['confirm','확정','확정'],['request','재입력 알림톡 보내기','재입력 요청 중']]) {
+    test('진학사 목록 상태와 관리자 처리 · ' + name, async ({page}) => {
+        await prepare(page,{referenceView:true,referenceStatus:'submitted'});
+        const { box, open } = referenceReview(page);
+        await expect(box).toContainText('입력 완료 · 확인 대기');
+        await open.click();
+        await expect(box).toContainText('demo_27');
+        const button = box.getByRole('button',{name,exact:true});
+        page.once('dialog',dialog=>dialog.dismiss());
+        await button.click();
+        await expect(button).toBeVisible();
+        page.once('dialog',dialog=>dialog.accept());
+        await button.click();
+        await expect(box.locator('#consultingReferenceStatus')).toHaveText(label);
+        await expect(box).not.toContainText('demo_27');
+        await expect(button).toBeHidden();
+        const calls = await page.evaluate(()=>window.__reportSource.calls.filter(c=>c.type==='admin_review_report_reference_id'));
+        expect(calls).toHaveLength(1);
+        expect(calls[0].data).toEqual({caseId:expect.any(String),version:'review-v1',action});
+        await open.click();
+        await expect(box).toContainText('demo_27');
+        await expect(button).toBeHidden();
+    });
+}
+test('진학사 미입력 시 확정하지 않는다',async ({page})=>{
+    await prepare(page,{referenceView:true,referenceStatus:'empty'});
+    const { box, open } = referenceReview(page);
+    await expect(box).toContainText('미입력');
+    await open.click();
+    await expect(box).toContainText('등록한 계정이 없습니다');
+    await expect(box.getByRole('button',{name:'확정'})).toBeHidden();
+});
+test('진학사 동시 수정 후 재조회가 필요하다',async ({page})=>{
+    await prepare(page,{referenceView:true,referenceStatus:'submitted',referenceConflict:true});
+    const { box, open } = referenceReview(page);
+    await open.click();
+    page.once('dialog',dialog=>dialog.accept());
+    await box.getByRole('button',{name:'확정'}).click();
+    await expect(box).toContainText('최신 상태');
+    await expect(box).not.toContainText('demo_27');
+    await expect(box.getByRole('button',{name:'확정'})).toBeHidden();
 });
