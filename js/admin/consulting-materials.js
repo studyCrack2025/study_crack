@@ -804,7 +804,8 @@ async function verifyConsultingMaterials() {
     if (error) { status.textContent = error; status.dataset.state = 'error'; return; }
     const differences = consultingScoreDifferences(scores);
     if (differences.length && !reason) { status.textContent = '값을 바꾼 이유를 정정 사유에 적어주세요.'; status.dataset.state = 'error'; return; }
-    if (!confirm(data.correctionScoreDigest ? '정정 성적을 반영할까요? 계산과 승인을 다시 진행하며, 기존 공개 보고서는 그대로 유지됩니다.' : '성적표와 대조한 공식 성적을 저장할까요? 상담 일정은 그대로 유지됩니다.')) return;
+    const warning = inline && consultingReportSourceDirty ? '성적을 저장하면 작성 자료를 다시 불러와 상담 정리에서 직접 수정한 내용이 사라집니다. 수정 내용을 유지하려면 취소하고 상담 정리를 먼저 저장하세요.\n\n' : '';
+    if (!confirm(warning + (data.correctionScoreDigest ? '정정 성적을 반영할까요? 계산과 승인을 다시 진행하며, 기존 공개 보고서는 그대로 유지됩니다.' : '성적표와 대조한 공식 성적을 저장할까요? 상담 일정은 그대로 유지됩니다.'))) return;
     setConsultingMaterialBusy(data, true);
     try {
         const correction = Boolean(data.correctionScoreDigest);
