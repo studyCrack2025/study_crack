@@ -70,7 +70,7 @@ export function ReportReferenceId({ binding, caseId }) {
       {state === 'loading' && <p role="status">등록 정보를 확인하고 있어요.</p>}
       {record && <form autoComplete="off" onSubmit={event => { event.preventDefault(); void change(false); }}>
         {record.reentryRequested && <p role="status">담당자가 계정을 다시 확인해 달라고 요청했어요. 진학사에서 실제로 사용하는 계정을 확인하고 수정 저장해 주세요.</p>}
-        <p>보고서 준비 시 담당자가 참고할 수 있도록 아이디만 남겨 주세요. 입력하지 않아도 보고서를 받을 수 있어요.</p>
+        <p>담당자가 보고서를 준비할 때 참고할 수 있도록 진학사 계정을 남겨 주세요. 입력하지 않아도 보고서를 받을 수 있어요.</p>
         <label htmlFor="reference-id-input">진학사 계정</label>
         <input id="reference-id-input" type="text" value={value} onChange={event => setValue(event.target.value)}
           autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={128}
@@ -81,8 +81,8 @@ export function ReportReferenceId({ binding, caseId }) {
           <span>보고서 준비를 위해 진학사 계정을 수집·이용하는 데 동의합니다. 마지막 저장일부터 30일간 보관하며, 언제든 직접 삭제할 수 있습니다.</span>
         </label>
         <div className="consulting-reference-actions">
-          {updated && <button type="button" className="consulting-v2-secondary" disabled={saving} onClick={() => change(true)}>아이디 삭제</button>}
-          <button type="submit" className="consulting-v2-primary" disabled={saving || !value.trim() || !consent}>{saving ? '처리 중…' : updated ? '수정 저장' : '아이디 저장'}</button>
+          {updated && <button type="button" className="consulting-v2-secondary" disabled={saving} onClick={() => change(true)}>계정 삭제</button>}
+          <button type="submit" className="consulting-v2-primary" disabled={saving || !value.trim() || !consent}>{saving ? '처리 중…' : updated ? '수정 저장' : '계정 저장'}</button>
         </div>
       </form>}
       {error && <p role="alert">{error}</p>}

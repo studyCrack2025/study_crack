@@ -1,3 +1,4 @@
+import { openCalendarForm } from './support/calendar.mjs';
 import { setDisclosureOpen } from './support/disclosure.mjs';
 import { expect, test } from '@playwright/test';
 import { installApiMock, installAuthenticatedSession, expectNoHorizontalOverflow } from './support/mock-api.mjs';
@@ -99,7 +100,7 @@ test('홈은 공식 일정만 짧게 표시하고 개인 제목은 원문으로 
   await page.clock.setFixedTime(now);
   await installAuthenticatedSession(page, { now: now.getTime() });
   await installApiMock(page);
-  let events = [];
+  const events = [];
   await page.route('**/api/user', route => {
     const payload = route.request().postDataJSON();
     if (payload.type === 'get_admission_calendar') return route.fulfill({ json: { events, supportsClientRequestId: true } });
@@ -111,16 +112,28 @@ test('홈은 공식 일정만 짧게 표시하고 개인 제목은 원문으로 
     return route.fallback();
   });
   await page.goto('/studycrack-mobile.html?screen=timer');
-  const calendar = page.getByRole('button', { name: '다가오는 일정 확인 및 추가' });
-  await expect(calendar).toContainText('10월 학력평가');
-  await expect(calendar).not.toContainText('서울교육청');
+  const upcoming = page.getByRole('button', { name: '다가오는 일정 확인 및 추가', exact: true });
+  await expect(upcoming).toContainText('10월 학력평가');
+  await expect(upcoming).not.toContainText('서울교육청');
   await expect(page.locator('.timer-v2-target-summary')).not.toContainText('오늘의 공부를 목표와 연결');
-  await calendar.click();
-  await expect(page.getByLabel('선택한 날의 일정')).toContainText('10월 학력평가 (서울교육청)');
-  await page.getByRole('button', { name: '+ 내 일정 추가', exact: true }).click();
-  await page.getByLabel('일정 제목', { exact: true }).fill('내 면접 (원문 유지)');
-  await page.getByLabel('시작일', { exact: true }).fill('2026-10-06');
-  await page.getByRole('button', { name: '저장', exact: true }).click();
-  await page.locator('.tabbar [data-tab="timer"]').click();
-  await expect(calendar).toContainText('내 면접 (원문 유지)');
+  await upcoming.click();
+  const calendar = page.getByRole('region', { name: '일정 달력', exact: true });
+  const selected = calendar.getByLabel('선택한 날의 일정', { exact: true });
+  await expect(selected).toContainText('10월 학력평가 (서울교육청)');
+  const form = await openCalendarForm(calendar);
+  const title = '내 면접 (원문 유지)';
+  const date = '2026-10-06';
+  await form.getByLabel('일정 제목', { exact: true }).fill(title);
+  await form.getByLabel('시작일', { exact: true }).fill(date);
+  const [saved] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/api/user') &&
+      response.request().method() === 'POST' && response.request().postDataJSON()?.type === 'upsert_admission_calendar_event'),
+    form.getByRole('button', { name: '저장', exact: true }).click()
+  ]);
+  expect(saved.ok()).toBe(true);
+  await expect(form).toHaveCount(0);
+  await expect(selected).toContainText(title);
+  expect(events).toEqual([expect.objectContaining({ title, date })]);
+  await page.locator('.tabbar').getByRole('button', { name: '홈', exact: true }).click();
+  await expect(upcoming).toContainText(title);
 });
