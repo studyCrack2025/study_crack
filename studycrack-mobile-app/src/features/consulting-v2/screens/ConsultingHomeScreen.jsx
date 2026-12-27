@@ -61,9 +61,9 @@ export function ConsultingHomeScreen({ binding }) {
       </div> : null}
     </section>
     {!held && (preparingReport || resource.data.writtenHistoryAvailable && ['FINAL_CALL_SCHEDULING', 'FINAL_CALL_BOOKED', 'SERVICE_COMPLETED'].includes(workflowState)) &&
-      <section className="consulting-reference-card" aria-label="진학사 계정 관리">
+      <section className="consulting-reference-card" aria-label="진학사 아이디 관리">
         <div><h2>진학사 아이디 <small>선택</small></h2>
-          <p>{preparingReport ? '보고서 준비에 참고할 수 있도록 진학사 계정을 남길 수 있어요. 입력하시면 더 정확한 보고서를 받을 수 있어요.' : '이전에 등록한 진학사 계정을 확인할 수 있어요.'}</p>
+          <p>{preparingReport ? '보고서 준비에 참고할 수 있도록 진학사 아이디를 남길 수 있어요. 입력하지 않아도 보고서를 받을 수 있어요.' : '이전에 등록한 진학사 아이디를 확인하거나 삭제할 수 있어요.'}</p>
         </div>
         <ReportReferenceId binding={binding} />
       </section>}
