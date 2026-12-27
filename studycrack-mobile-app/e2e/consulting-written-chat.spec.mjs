@@ -37,7 +37,7 @@ async function install(page, role, s) {
       return route.fulfill({json:response.http?{success:false,code:'REQUEST_FAILED'}:{success:true,data:response},status:response.http || 200}).catch(()=>{});
     }
     if (s.denied && type.endsWith('list_written_messages')) return route.fulfill({ status: 403, json: { success: false, code: 'FORBIDDEN' } });
-    if (type === 'student_get_report_reference_id') result = { caseId, loginId:s.referenceId || null, version:s.referenceVersion || null };
+    if (type === 'student_get_report_reference_id') result = { caseId, loginId:s.referenceId || null, version:s.referenceVersion || null, reentryRequested:!!s.reentry };
     else if (type === 'student_change_report_reference_id') {
       if (data.caseId !== caseId || data.version !== (s.referenceVersion || null) || s.changedId) return route.fulfill({ status:409, json:{success:false,code:'REFERENCE_ID_CHANGED'} });
       s.referenceId = data.action === 'remove' ? null : data.loginId;
@@ -667,7 +667,9 @@ test('상담 종료 뒤 선택 아이디를 동의 후 등록·수정·삭제하
   await expect(form).toBeHidden();
   await expect(page.getByText('진학사 아이디를 저장했어요.')).toBeVisible();
   expect(s.referenceId).toBe('demo_27');
+  s.reentry=true;
   await open.click(); await expect(id).toHaveValue('demo_27');
+  await expect(form).toContainText('담당자가 아이디를 다시 확인해 달라고 요청했어요');
   await id.fill('demo_28'); await form.getByRole('checkbox').check();
   s.changedId=true;
   await form.getByRole('button',{name:'수정 저장'}).click();

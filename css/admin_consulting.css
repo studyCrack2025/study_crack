@@ -52,6 +52,13 @@
 .directory-funnel[aria-pressed="true"]::before, .directory-funnel:hover::before { background:var(--admin-primary,#1d4ed8); }
 .directory-header button:hover, .directory-person:hover strong { color:#1d4ed8; text-decoration:underline; }
 .directory-identity { grid-column:1; grid-row:1; display:flex; align-items:center; gap:4px; min-width:0; }
+.directory-reference { display:block; font-size:.76rem; font-weight:650; color:#345184; line-height:1.5; }
+.directory-reference[data-phase="completed"] { color:#047857; }
+.directory-reference[data-phase="attention"] { color:#93420c; }
+.consulting-reference-review:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:12px 14px; margin:12px 0; background:#f5f8ff; border:1px solid #d7e1f1; border-radius:12px; }
+.consulting-reference-review[hidden], .consulting-reference-review [hidden] { display:none; }
+.consulting-reference-review bdi { overflow-wrap:anywhere; max-width:100%; font-weight:650; }
+.consulting-reference-review .consulting-caption:not(:empty) { flex-basis:100%; margin:0; }
 .directory-person { min-width:0; text-align:left; overflow-wrap:anywhere; }
 .directory-person strong { color:#173e7b; font-weight:750; font-size:.94rem; }
 .directory-person strong::after { content:"›"; color:#5981ba; padding-left:5px; }
@@ -752,6 +759,18 @@ body:has(.consulting-report-portfolio-editor[open]) { overflow:hidden; }
 .consulting-agenda :focus-visible { outline:3px solid #2563eb; outline-offset:-3px; }
 .consulting-agenda button:disabled { opacity:.5; cursor:default; }
 .consulting-agenda button:enabled:hover { background:#eff4fb; }
+#agendaHandoffs { margin:8px 12px 14px; padding:12px 14px; border-radius:12px; border:1px solid #bad1f3; background:#f3f7ff; }
+#agendaHandoffTitle { margin:0; color:#183f83; font-size:.94rem; }
+#agendaInbox { margin:8px 0 0; padding:0; list-style:none; }
+#agendaInbox li { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; padding:8px 0; border-top:1px solid #d4e3fa; }
+#agendaInbox li strong { flex:1 1 210px; word-break:keep-all; }
+#agendaInbox time { display:inline-block; white-space:nowrap; }
+.agenda-handoff { grid-column:1/-1; min-width:0; color:#27528e; font-size:.85rem; }
+.agenda-handoff summary { width:fit-content; padding:12px 4px; font-weight:700; cursor:pointer; }
+.agenda-handoff-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.agenda-handoff-actions span { color:#465d79; word-break:keep-all; }
+.consulting-agenda .agenda-handoff-actions button { color:#234681; background:#fff; border:1px solid #b7cbe6; }
+.consulting-agenda .agenda-handoff-actions button.agenda-accept { color:#fff; background:#244e9b; border-color:#244e9b; }
 .agenda-head { display:flex; align-items:center; gap:4px; padding:10px clamp(10px,2cqi,22px); }
 .agenda-heading { display:flex; flex-wrap:wrap; flex:1; align-items:baseline; min-width:0; gap:3px 14px; }
 #agendaTitle { display:flex; align-items:center; margin:0; gap:8px; font-size:clamp(1rem,2.1cqi,1.14rem); color:#192d4b; }
