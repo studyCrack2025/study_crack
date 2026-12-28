@@ -44,6 +44,7 @@ async function install(page, role, s) {
       s.referenceVersion = s.referenceId ? 'version-' + s.calls.length : null;
       result = { caseId, version:s.referenceVersion };
     }
+    else if (type === 'admin_manage_written_handoff') result = s.onExtension(data);
     else if (type === 'counselor_list_written_sessions') result = { sessions: [session(s, role), ...(s.secondCase ? [session(s, role, s.secondCase)] : [])] };
     else if (type.endsWith('get_written_session')) result = { session: session(s, role, data.caseId || caseId), note: { body: '학생에게 보이지 않는 메모', revision: 0 },
       ...(role === 'student' && s.starterQuestions ? { starterQuestions: s.starterQuestions } : {}) };
@@ -905,4 +906,68 @@ test('지원 후보 · 준비 대기, 전체 전형 조건과 페이지, 다른 
   await pickButton(panel,'이전 쪽').click();
   await expect(panel).toContainText('후보학과 0');
   await fits(page);
+});
+
+const liveTime = {startAt:'2026-12-21T05:00:00.000Z',endAt:'2026-12-21T05:30:00.000Z',serverTime:'2026-12-21T05:12:00.000Z',revision:2};
+const nextTime = {startAt:liveTime.endAt,endAt:'2026-12-21T06:00:00.000Z'};
+
+test('서면상담 연장 · 상담방과 미전송 원고를 유지하고 학생에게 새 종료 시각을 알린다',async({page},testInfo)=>{
+  const s=fixture();
+  s.sessionTimes={...liveTime,canExtend:true};
+  s.onExtension=data=>{
+    if(data.action==='options') return {...nextTime,self:true,roles:['CTO']};
+    s.sessionTimes={...liveTime,canExtend:false,endAt:nextTime.endAt,extension:{startAt:nextTime.startAt,handed:false}};
+    return {...nextTime,status:'approved'};
+  };
+  await page.setViewportSize({width:1280,height:800});
+  await enter(page,'manager',s);
+  const compose=page.getByLabel('상담 메시지',{exact:true});
+  await compose.fill('이어서 설명드릴게요.');
+  await page.getByRole('button',{name:'30분 연장',exact:true}).click();
+  const panel=page.getByRole('dialog',{name:'서면상담 30분 연장'});
+  await expect(panel).toContainText('14:30 – 15:00');
+  await panel.screenshot({path:testInfo.outputPath('extension.png')});
+  await panel.getByRole('button',{name:'내가 30분 더 상담하기'}).click();
+  await expect(page.getByText('30분 연장 · 15:00까지')).toBeVisible();
+  await expect(compose).toHaveValue('이어서 설명드릴게요.');
+  await expect(page.getByRole('button',{name:'30분 연장',exact:true})).toHaveCount(0);
+  expect(s.calls.filter(x=>x.type==='admin_manage_written_handoff').map(x=>x.data)).toEqual(['options','extend'].map(action=>({
+    caseId,sessionId:session(s,'manager').sessionId,sessionRevision:2,action
+  })));
+  expect(s.calls.some(x=>x.type.endsWith('send_written_message'))).toBe(false);
+  const student=await page.context().newPage();
+  await enter(student,'student',s);
+  await expect(student.getByText('30분 연장 · 15:00까지')).toBeVisible();
+  await expect(student.getByRole('button',{name:'30분 연장'})).toHaveCount(0);
+  await student.close();
+});
+
+test('서면상담 연장 · 내 시간이 마감된 경우 인계를 요청하고 대기 중 취소한다',async({page},testInfo)=>{
+  const s=fixture();
+  s.sessionTimes={...liveTime,canExtend:true};
+  const requestId='HANDOFF_123e4567-e89b-42d3-a456-426614174003';
+  s.onExtension=data=>{
+    if(data.action==='options') return {...nextTime,self:false,roles:['CTO'],pending:s.sessionTimes.extensionRequest && {requestId,toRole:'CTO'}};
+    if(data.action==='requestExtension') s.sessionTimes.extensionRequest={status:'pending',toRole:'CTO'};
+    if(data.action==='cancel') delete s.sessionTimes.extensionRequest;
+    return {status:data.action==='cancel'?'cancelled':'pending',requestId,...nextTime};
+  };
+  await page.setViewportSize({width:360,height:760});
+  await enter(page,'manager',s);
+  await page.getByRole('button',{name:'30분 연장',exact:true}).click();
+  const panel=page.getByRole('dialog',{name:'서면상담 30분 연장'});
+  await expect(panel).toContainText('다음 시간에 직접 이어서 상담할 수 없습니다.');
+  await expect(panel.getByRole('button',{name:'내가 30분 더 상담하기'})).toHaveCount(0);
+  await fits(page);
+  await panel.screenshot({path:testInfo.outputPath('extension-request.png')});
+  await panel.getByRole('button',{name:'CTO에게 연장 인계 요청'}).click();
+  await expect(panel).toContainText('수락 전까지는 연장이 확정되지 않습니다.');
+  await panel.getByRole('button',{name:'닫기'}).click();
+  await page.getByRole('button',{name:'CTO 수락 대기'}).click();
+  await panel.getByRole('button',{name:'인계 요청 취소'}).click();
+  await expect(panel).toContainText('원래 종료 시각은 그대로입니다.');
+  const calls=s.calls.filter(x=>x.type==='admin_manage_written_handoff').map(x=>x.data);
+  expect(calls.map(x=>x.action)).toEqual(['options','requestExtension','options','cancel']);
+  expect(calls[1].targetRole).toBe('CTO');
+  expect(calls[3].requestId).toBe(requestId);
 });

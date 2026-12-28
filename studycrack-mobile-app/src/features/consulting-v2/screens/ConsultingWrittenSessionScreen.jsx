@@ -1,4 +1,5 @@
 import React from 'react';
+import { WrittenExtension } from '../components/WrittenExtension.jsx';
 import { ReportReferenceId } from '../components/ReportReferenceId.jsx';
 import { getBrowser } from '../../../shared/browser/mobile-runtime.js';
 import { completeCounselorWrittenSession, listCounselorWrittenSessions, saveCounselorSessionNote } from '../written-session-api.js';
@@ -103,8 +104,8 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
   const latestRead = React.useRef(() => {});
   latestRead.current = () => { if (bottom.current && (!manager || tab === 'chat' || innerWidth > 760)) void chat.markRead(messages.at(-1)?.messageId); };
   React.useEffect(() => {
-    if (note === null && resource.status === 'ready') { setNote(resource.note.body); setSavedNote(resource.note.body); setNoteRevision(resource.note.revision); }
-  }, [resource, note]);
+    if (resource.status === 'ready' && (note === null || note === savedNote && resource.note.revision > noteRevision)) { setNote(resource.note.body); setSavedNote(resource.note.body); setNoteRevision(resource.note.revision); }
+  }, [resource, note, savedNote, noteRevision]);
   React.useEffect(() => {
     const unload = event => { if (unsaved) { event.preventDefault(); event.returnValue = ''; } };
     browser.addEventListener('beforeunload', unload);
@@ -189,8 +190,13 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
     <header><button type="button" onClick={() => leave(() => manager ? browser.location.assign(binding.userRole === 'admin' ? '/admin#consulting' : '/mypage/tutor') : navigateConsulting(CONSULTING_ROUTES.home))}>{manager ? '← 돌아가기' : '← 나의 컨설팅'}</button><strong>StudyCrack 정시 컨설팅</strong><span className="consulting-chat-connection" data-state={connection} role="status">{connectionLabels[connection]}</span></header>
     {manager ? <div className="consulting-chat-switcher">{sessions.length > 1 ? <label className="consulting-session-picker">상담 선택<select value={caseId} onChange={event => switchSession(event.target.value)}>{!sessions.some(row => row.caseId === caseId) ? <option value={caseId}>검수 중인 상담</option> : null}{sessions.map(row => <option key={row.caseId} value={row.caseId}>{sessionPickerLabel(row)}</option>)}</select></label> : null}<nav className="consulting-chat-tabs" aria-label="상담 화면"><button type="button" aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>대화</button>{picksAllowed && <button type="button" aria-pressed={picksActive} onClick={openPicks}>지원 후보</button>}<button type="button" aria-pressed={tab === 'reply'} onClick={openReply}>답변 추천</button><button type="button" aria-pressed={tab === 'preparation'} onClick={() => setTab('preparation')}>자료</button><button type="button" aria-pressed={tab === 'notes'} onClick={() => setTab('notes')}>메모</button></nav></div> : null}
     <div className="consulting-written-layout"><section className="consulting-written-chat">
-      <div className="consulting-written-meta"><h1>서면상담</h1><p>{manager && studentLabel(session) ? `${studentLabel(session)} · ` : ''}{dateLabel(session.startAt)} ~ {formatWrittenMessageTime(session.endAt)} · 한국시간</p><span>{finished ? '상담 완료 · 기록 보관' : session.observer && manager ? '운영진 검수 · 읽기 전용' : session.serviceHold ? '서비스 보류 · 읽기 전용' : session.readOnly ? '상담 종료 · 읽기 전용' : preparing ? manager ? `상담 준비 중 · ${formatWrittenMessageTime(session.startAt)}부터 전송` : <>사전 입장 시간입니다. 질문은 미리 보내실 수 있으며, <strong>상담사 답변은 {formatWrittenMessageTime(session.startAt)}부터 시작됩니다.</strong></> : canWrite ? '상담 진행 중' : '시작 10분 전부터 입장할 수 있습니다'}</span>{studentHistory ? <p>이전 대화를 확인할 수 있어요. 다음 단계는 ‘나의 컨설팅’에서 확인해 주세요.</p> : null}</div>
+      <div className="consulting-written-meta"><h1>서면상담</h1><p>{manager && studentLabel(session) ? `${studentLabel(session)} · ` : ''}{dateLabel(session.startAt)} ~ {formatWrittenMessageTime(session.endAt)} · 한국시간</p><span>{finished ? '상담 완료 · 기록 보관' : session.observer && manager ? '운영진 검수 · 읽기 전용' : session.serviceHold ? '서비스 보류 · 읽기 전용' : session.readOnly ? '상담 종료 · 읽기 전용' : preparing ? manager ? `상담 준비 중 · ${formatWrittenMessageTime(session.startAt)}부터 전송` : <>사전 입장 시간입니다. 질문은 미리 보내실 수 있으며, <strong>상담사 답변은 {formatWrittenMessageTime(session.startAt)}부터 시작됩니다.</strong></> : canWrite ? '상담 진행 중' : '시작 10분 전부터 입장할 수 있습니다'}</span>
+        {session.extension && !finished && !session.readOnly && <div className="sc-extension-note" role="status">30분 연장 · {formatWrittenMessageTime(session.endAt)}까지
+          {session.extension.handed && (manager ? ' · ' + formatWrittenMessageTime(session.extension.startAt) + '부터 ' + session.extension.toRole + ' 담당' : ' · 같은 상담방에서 다음 상담사가 이어서 답변해요.')}</div>}
+        {session.extension?.handed && manager && session.observer && !finished && <div className="sc-extension-note">{formatWrittenMessageTime(session.extension.startAt)}부터 {session.extension.toRole} 담당 · {formatWrittenMessageTime(session.endAt)} 종료</div>}
+        {studentHistory ? <p>이전 대화를 확인할 수 있어요. 다음 단계는 ‘나의 컨설팅’에서 확인해 주세요.</p> : null}</div>
       {manager ? <div className="consulting-reply-toolbar">
+        {session.canExtend && canManage && canWrite && <WrittenExtension binding={binding} session={session} online={connection === 'connected'} refresh={chat.refresh} />}
         {picksAllowed && <button className="sc-picks-open" type="button" aria-pressed={picksActive} onClick={()=>picksActive ? setTab('chat') : openPicks()}>지원 후보</button>}
         {suggestion.selecting ? <><span>{suggestion.range?.end ? `${suggestion.selected.length}개 메시지 선택` : suggestion.range?.start ? '끝 메시지를 선택해주세요.' : '시작 메시지를 선택해주세요.'}</span><button type="button" disabled={Boolean(suggestion.issue) || ['pending', 'checking'].includes(suggestion.phase) || suggestion.retrySeconds > 0} onClick={generateReply}>선택 범위로 추천</button><button type="button" onClick={suggestion.clear}>선택 닫기</button></> : <button type="button" disabled={!replyAllowed} onClick={selectReplyRange}>대화를 선택해 답변 추천</button>}</div> : null}
       {['denied', 'reconnecting', 'offline', 'changed'].includes(connection) ? <div className="consulting-written-feedback">{connection === 'changed' ? '상담 일정이 변경됐어요. 미전송 내용을 확인하고 변경된 상담을 다시 열어주세요.' : connection === 'denied' ? '접근 권한을 확인한 뒤 다시 연결해주세요.' : '연결을 복구하면 마지막 대화부터 불러와요.'}<button type="button" onClick={() => leave(chat.refresh)}>다시 연결</button></div> : null}

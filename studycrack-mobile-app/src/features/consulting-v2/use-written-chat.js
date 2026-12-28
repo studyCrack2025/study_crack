@@ -76,6 +76,9 @@ export function useWrittenChat(binding, caseId, manager) {
               delay = result.data.hasMore ? 0 : nextWrittenPollDelay({ changed: Boolean(incoming.length), unchangedCount, writable: sessionRef.current.writable, preparing: sessionRef.current.canCompose === true });
               if (!result.data.hasMore && sessionRef.current.status === 'completed') stopped = true;
               else if (sessionRef.current.readOnly) delay = 30000;
+              const latest = sessionRef.current;
+              const switchIn = Date.parse(latest.extension?.startAt) - Date.parse(latest.serverTime);
+              if (manager && latest.extension?.handed && switchIn > 0) delay = Math.min(delay, switchIn + 50);
             }
           } else if (current) {
             const remaining = Date.parse(current.startAt) - 600000 - Date.parse(current.serverTime || new Date().toISOString());
