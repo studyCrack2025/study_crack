@@ -75,7 +75,7 @@ export function ReportReferenceId({ binding, caseId }) {
         <input id="reference-id-input" type="text" value={value} onChange={event => setValue(event.target.value)}
           autoCapitalize="none" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={128}
           aria-describedby="reference-id-hint" required disabled={saving} />
-        <p id="reference-id-hint">비밀번호나 인증번호는 입력하지 마세요. 진학사에 자동으로 로그인하거나 연동하지 않아요.</p>
+        <p id="reference-id-hint">아이디, 비밀번호 순으로 입력해 주세요.</p>
         <label className="consulting-reference-consent"><input type="checkbox" checked={consent} disabled={saving}
           onChange={event => setConsent(event.target.checked)} />
           <span>보고서 준비를 위해 진학사 계정을 수집·이용하는 데 동의합니다. 마지막 저장일부터 30일간 보관하며, 언제든 직접 삭제할 수 있습니다.</span>
