@@ -2433,3 +2433,18 @@ test('서면상담 연장 인계 수신함은 마감 시각과 이어서 맡는 
     await expect(agenda).toContainText('이어서 담당');
     expect(state.calls.filter(x=>x.type==='admin_manage_written_handoff').map(x=>x.data)).toEqual([{...ref,action:'approve'}]);
 });
+
+test('상담 준비표 · 관리자가 멈춘 준비표를 다시 계산하고 새 표를 확인한다',async({page})=>{
+    const state=await openPreparation(page), ready=state.preparation;
+    const root=page.getByRole('region',{name:'서면상담 준비'});
+    let done=false;
+    state.preparation=async(type,data)=>{
+        if(type==='counselor_retry_preparation_board'){done=true;return {status:'prepared'};}
+        return done?ready(type,data):{status:'delayed',canRetry:true,phase:'storage',attempts:4};
+    };
+    await root.getByRole('button',{name:'새로고침',exact:true}).click();
+    await expect(root).toContainText('후보표 저장');
+    await root.getByRole('button',{name:'후보 다시 계산'}).click();
+    await expect(root).toContainText('2개 추천');
+    expect(state.calls.filter(c=>c.type==='counselor_retry_preparation_board').map(c=>c.data.mode)).toEqual(['manual']);
+});
