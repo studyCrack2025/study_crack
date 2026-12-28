@@ -220,10 +220,13 @@ window.consultingAgenda = (() => {
             const token = generation;
             const candidates = snapshot.items.filter(item => item.needsAttention
                 || item.phase === 'entry_ready' && item.entryAllowed && !item.readOnly);
+            for (const item of snapshot.incomingHandoffs || []) {
+                if (item.extension) candidates.push({ ...item, attentionReason: 'extension' });
+            }
             if (!candidates.length) return;
             const events = await Promise.all(candidates.map(async item => {
                 const kind = item.attentionReason || 'entry';
-                const key = JSON.stringify([owner, item.sessionId, item.startAt, kind]);
+                const key = JSON.stringify([owner, item.sessionId, item.startAt, kind, ...(item.extension ? [item.requestId] : [])]);
                 const source = sourceLabel(item);
                 if (!window.crypto?.subtle) return { kind, key, source };
                 const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
@@ -241,7 +244,7 @@ window.consultingAgenda = (() => {
                 const fresh = events.filter(event => !seen.has(event.key) && !recent[event.key]);
                 if (!fresh.length) return;
                 const text = [];
-                for (const [kind, message] of [['entry', '10분 이내에 상담이 시작됩니다.'],
+                for (const [kind, message] of [['extension', '연장 인계 요청이 도착했습니다. 현재 회차 종료 전에 확인해주세요.'], ['entry', '10분 이내에 상담이 시작됩니다.'],
                     ['no_counselor_reply', '첫 답변을 확인해주세요.'], ['not_completed', '완료 처리가 필요한 상담이 있습니다.']]) {
                     const matching = fresh.filter(event => event.kind === kind);
                     if (!matching.length) continue;
@@ -325,7 +328,7 @@ window.consultingAgenda = (() => {
         const when = withSource(item, date(item.startAt) + ' ' + time(item.startAt) + ' – ' + time(item.endAt));
         const questions = {
             request: role + '에게 인계를 요청할까요? 승인 전까지는 내가 담당합니다.',
-            approve: info.fromRole + '의 요청을 승인하고 이 상담을 맡을까요? 학생의 예약 시간은 그대로 유지됩니다.',
+            approve: item.extension ? info.fromRole + '의 다음 30분을 맡을까요? 위 시작 시각부터 같은 상담방에서 답변합니다.' : info.fromRole + '의 요청을 승인하고 이 상담을 맡을까요? 학생의 예약 시간은 그대로 유지됩니다.',
             reject: info.fromRole + '의 인계 요청을 거절할까요?',
             cancel: info.toRole + '에게 보낸 인계 요청을 취소할까요?'
         };
@@ -340,7 +343,7 @@ window.consultingAgenda = (() => {
             if (current !== handoffRequest || owner !== consultingDirectoryOwner()) return;
             const messages = {
                 pending: role + '에게 인계를 요청했습니다. 승인 전까지는 내가 담당합니다.',
-                approved: '인계를 승인했습니다. 내 일정에서 상담을 확인하세요.',
+                approved: item.extension ? '연장 인계를 수락했습니다. 위 시작 시각부터 담당합니다.' : '인계를 승인했습니다. 내 일정에서 상담을 확인하세요.',
                 cancelled: '인계 요청을 취소했습니다. 기존 배정은 유지됩니다.',
                 rejected: '인계 요청을 거절했습니다. 기존 배정은 유지됩니다.'
             };
@@ -381,12 +384,13 @@ window.consultingAgenda = (() => {
         byId('agendaHandoffs').hidden = !items.length;
         inbox.replaceChildren(...items.map(item => {
             const row = make('li', '', '');
-            const label = make('strong', '', withSource(item, item.fromRole + ' 요청 · ' + date(item.startAt) + ' '));
+            const label = make('strong', '', withSource(item, item.fromRole + (item.extension ? ' 연장 인계 요청 · ' : ' 요청 · ') + date(item.startAt) + ' '));
             const range = make('time', '', time(item.startAt) + ' – ' + time(item.endAt));
             range.dateTime = item.startAt;
             label.append(range);
+            if (item.extension) label.append(make('span', 'agenda-alert', ' · ' + time(item.startAt) + ' 전까지 수락'));
             const controls = make('div', 'agenda-handoff-actions', '');
-            const approve = handoffButton(item, 'approve', '승인');
+            const approve = handoffButton(item, 'approve', item.extension ? '연장 인계 수락' : '승인');
             approve.disabled = item.blocked;
             if (item.blocked) controls.append(make('span', '', '불가 시간 또는 일정 변경 진행 중'));
             controls.append(approve, handoffButton(item, 'reject', '거절'));
@@ -431,6 +435,7 @@ window.consultingAgenda = (() => {
         if (item.attentionReason === 'no_counselor_reply') badges.append(make('span', 'agenda-alert', '첫 답변 확인 필요'));
         if (item.changeKind === 'student') badges.append(make('span', 'agenda-alert', '학생 변경 요청'));
         if (item.changeKind === 'admin') badges.append(make('span', 'agenda-info', '학생 응답 대기'));
+        if (item.extension) badges.append(make('span', 'agenda-info', item.extension === 'outgoing' ? '종료 후 인계' : item.extension === 'incoming' ? '이어서 담당' : '30분 연장'));
         if (item.hasUnread) badges.append(make('span', 'agenda-info', '새 메시지'));
         row.append(moment, detail, badges);
         if (item.entryAllowed && !['on_hold', 'scheduled', 'upcoming'].includes(item.phase)) {
@@ -489,9 +494,10 @@ window.consultingAgenda = (() => {
         const summary = collapsed ? '오늘 ' + counts.today + '건 · 미처리 ' + counts.attention + '건 · 변경 요청 ' + counts.changeRequests + '건' : '';
         const incoming = data.incomingHandoffs || [];
         showInbox(incoming);
+        const urgent = incoming.find(item => item.extension);
         status.textContent = [summary, warning, data.handoffUnavailable && '인계 요청을 불러오지 못했습니다. 일정을 새로고침해주세요.',
-            collapsed && incoming.length && '받은 인계 요청 ' + incoming.length + '건'].filter(Boolean).join(' · ');
-        status.dataset.warn = String(Boolean(warning || collapsed && counts.attention));
+            urgent ? '연장 인계 요청 · ' + time(urgent.startAt) + ' 전까지 수락' : collapsed && incoming.length && '받은 인계 요청 ' + incoming.length + '건'].filter(Boolean).join(' · ');
+        status.dataset.warn = String(Boolean(urgent || warning || collapsed && counts.attention));
         byId('agendaTime').textContent = date(data.serverTime) + ' ' + time(data.serverTime) + ' 기준 · 한국시간';
         filters.hidden = !data.items.length;
         for (const button of filters.querySelectorAll('button')) {
@@ -538,7 +544,7 @@ window.consultingAgenda = (() => {
                 if (at > now && at < next) next = at;
             }
         }
-        const delay = Math.min(60000, Math.max(1000, next - now + 250));
+        const delay = Math.min(data.incomingHandoffs?.length ? 15000 : 30000, Math.max(1000, next - now + 250));
         refreshDue = Date.now() + Math.min(30000, delay);
         wakeup = setTimeout(() => { if (!document.hidden || notices.enabled()) void refresh(); }, delay);
     }

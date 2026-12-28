@@ -2410,3 +2410,26 @@ for (const width of [320,390,1280]) test('상담 준비표 · 고정과 교체, 
     await expect(root).toBeHidden();
     expect(state.calls.filter(c=>c.type.endsWith('_preparation_board'))).toHaveLength(count);
 });
+
+test('서면상담 연장 인계 수신함은 마감 시각과 이어서 맡는 시간을 구분한다',async({page})=>{
+    const slot=appointment(8,'2026-12-21T14:00','scheduled','박*생',{environment:'DEV',extension:'incoming'});
+    const ref={caseId:slot.caseId,sessionId:slot.sessionId,sessionRevision:2,requestId:'HANDOFF_11111111-2222-4333-8444-111111111113'};
+    const state=await prepare(page,'',state=>{
+        state.agenda=agendaFixture();
+        state.agenda.incomingHandoffs=[{...ref,extension:true,startAt:slot.startAt,endAt:slot.endAt,fromRole:'CEO',environment:'DEV',blocked:false}];
+        state.onHandoff=()=>{
+            state.agenda=agendaFixture([slot]);
+            return { status:'approved',requestId:ref.requestId };
+        };
+    });
+    await enterConsulting(page);
+    const agenda=page.getByRole('region',{name:'내 서면상담 일정'});
+    const inbox=agenda.getByRole('region',{name:'받은 인계 요청'});
+    await expect(inbox).toContainText('14:00 전까지 수락');
+    await expect(inbox).toContainText('14:00 – 14:30');
+    page.once('dialog',d=>d.accept());
+    await inbox.getByRole('button',{name:'연장 인계 수락'}).click();
+    await expect(inbox).toBeHidden();
+    await expect(agenda).toContainText('이어서 담당');
+    expect(state.calls.filter(x=>x.type==='admin_manage_written_handoff').map(x=>x.data)).toEqual([{...ref,action:'approve'}]);
+});
