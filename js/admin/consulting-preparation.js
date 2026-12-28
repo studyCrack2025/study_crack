@@ -92,7 +92,7 @@
     window.addEventListener('pagehide',close);
 
     function workspace(root,key,scope) {
-        let board, track = 1, group = 'ga', mode = 'grid', page = 0, filters = {}, request, poll, tries = 0, disposed = false, saving = false;
+        let board, track = 1, group = 'ga', mode = 'grid', page = 0, filters = {}, request, poll, lastAuto = 0, disposed = false, saving = false;
         const dialog = node('dialog','dialog');
         dialog.classList.add('prep-ui');
         dialog.setAttribute('aria-labelledby','prepDialogTitle');
@@ -129,7 +129,7 @@
         async function send(op,payload,done) {
             request?.abort();
             const controller = request = new AbortController();
-            const write = op === 'edit';
+            const write = op === 'edit' || op === 'retry';
             saving = write;
             if (write) {
                 root.inert = true;
@@ -139,7 +139,7 @@
             const timer = setTimeout(()=>controller.abort(),27000);
             try {
                 const result = await requestConsultingAdmin('counselor_'+op+'_preparation_board',
-                    {...scope,...(op === 'get' ? {} : {revision:board.revision,resultId:board.resultId}),...payload},controller.signal);
+                    {...scope,...(op === 'get' || op === 'retry' ? {} : {revision:board.revision,resultId:board.resultId}),...payload},controller.signal);
                 if (!disposed && request === controller && !controller.signal.aborted) done(result);
             } catch (error) {
                 if (disposed || request !== controller || controller.signal.aborted && !write && op === 'search' && !dialog.open) return;
@@ -161,6 +161,11 @@
                 const changed = error.status === 409;
                 const message = changed ? '다른 창이나 기초 자료에서 변경이 생겼어요. 최신 표를 확인하세요.'
                     : write ? '저장 여부를 확인하지 못했어요. 다시 불러와 확인하세요.' : '추천표를 불러오지 못했어요.';
+                if (op === 'retry' && !changed) {
+                    status('재계산 처리 상태를 다시 확인하고 있어요.',button('상태 새로고침',()=>load()));
+                    poll = setTimeout(load,5000);
+                    return;
+                }
                 status(message,button('다시 불러오기',()=>changed ? loadConsultingScheduleCandidates() : load()));
             } finally {
                 clearTimeout(timer);
@@ -170,15 +175,39 @@
                 }
             }
         }
-        function load() {
+        function recalculate(mode) {
+            if (saving || disposed) return;
             clearTimeout(poll);
+            status(mode==='auto'?'지연된 후보 계산을 자동으로 다시 시도하고 있어요.':'지원 후보를 다시 계산하고 있어요.');
+            send('retry',{mode,...(board ? {resultId:board.resultId} : {})},()=>{
+                poll=setTimeout(load,0);
+            });
+        }
+        function load() {
+            if (disposed || saving) return;
+            clearTimeout(poll);
+            if (document.hidden) { poll=setTimeout(load,15000); return; }
             status('추천표를 불러오고 있어요.');
             send('get',{},result=>{
                 if (result.status === 'ready') { board = result; return render(); }
-                const messages = {queued:'예약이 확정되어 계산을 기다리고 있어요.',working:'지원 후보를 계산하고 있어요.',
-                    refreshing:'성적이나 입시자료가 바뀌어 다시 준비하고 있어요.',retry:'준비 작업을 다시 시도하고 있어요.',delayed:'준비가 지연되고 있어요. 일정과 상담방은 이용할 수 있어요.'};
-                status(messages[result.status] || '준비 상태를 확인해주세요.',button('상태 새로고침',load));
-                if (tries++ < 5 && result.status !== 'delayed') poll = setTimeout(load,15000);
+                board = null;
+                const messages = {queued:'예약된 후보 계산을 기다리고 있어요.',working:'지원 후보를 계산하고 있어요.',
+                    refreshing:'최신 성적과 전형 정보로 다시 계산해야 해요.',retry:'후보 계산을 다시 시도할 예정이에요.',
+                    delayed:'여러 번 시도했지만 후보 계산이 끝나지 않았어요.',stalled:'후보 계산이 지연되고 있어요.',
+                    missing:'이 상담의 후보 계산이 아직 등록되지 않았어요.',rebooked:'변경된 일정에 맞는 후보표가 없어요.',
+                    damaged:'저장된 후보표를 확인할 수 없어요.',source_error:'기초조사서와 성적 검수 상태를 확인해 주세요.',
+                    wrong_stage:'준비 자료의 운영 환경이 다릅니다. 운영 담당자에게 문의해 주세요.'};
+                const step = {survey:'기초조사서 확인',catalog:'전형 목록 확인',calculator:'환산점수 계산',validation:'계산 결과 검증',storage:'후보표 저장'}[result.phase];
+                const msg=[messages[result.status] || '준비 상태를 확인해주세요.',step && '중단 단계 · '+step,
+                    result.attempts>0 && result.status!=='working' && '시도 '+result.attempts+'회',
+                    result.retryIn>0 && '다음 시도까지 약 '+result.retryIn+'초'].filter(Boolean).join(' ');
+                status(msg,box('line',button('상태 새로고침',load),
+                    result.canRetry && button('후보 다시 계산',()=>recalculate('manual'))));
+                if (result.autoRetry && Date.now()-lastAuto>=60000) {
+                    lastAuto=Date.now();
+                    return recalculate('auto');
+                }
+                if (result.status!=='wrong_stage') poll=setTimeout(load,15000);
             });
         }
         function save(action,reopen) {
@@ -198,7 +227,7 @@
             if (track>c.tracks.length) track=1;
             const heading = node('h3','title','상담 준비',node('span','count',selected+'개 추천 · '+locked+'개 고정'));
             heading.tabIndex = -1;
-            const tools = box('line',button('새로고침',load),button('되돌리기',()=>save({type:'undo'}),'btn',!board.canUndo),
+            const tools = box('line',button('새로고침',load),button('후보 다시 계산',()=>recalculate('manual')),button('되돌리기',()=>save({type:'undo'}),'btn',!board.canUndo),
                 button('추천 조건 변경',()=>conditions(),'primary'));
             const strategy = {safe:'안정 중심',balanced:'균형',challenge:'도전 중심'}[p.explicit.riskTolerance] || '전략 미확인';
             root.replaceChildren(box('between',heading,tools));

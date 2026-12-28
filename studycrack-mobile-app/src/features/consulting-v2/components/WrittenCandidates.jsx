@@ -1,14 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { getChatBoard, searchChatBoard } from '../written-session-api.js';
+import { getChatBoard, retryChatBoard, searchChatBoard } from '../written-session-api.js';
 import { area, bands, groups, availability, emptyFilters, quickSearch, eligible, comparisonOnly, recommended, conditions,
   targets, distribution, evidence, gap, confirmed, appendEvidence } from '../written-candidates.js';
 
 const Button = ({children,...props}) => <button type="button" {...props}>{children}</button>;
 const groupKeys=Object.keys(groups);
 const statusText = {
-  queued:'상담 준비 요청이 접수됐어요.', working:'전형별 점수를 계산하고 있어요.', retry:'준비 자료를 다시 확인하고 있어요.',
-  delayed:'자료 준비가 지연되고 있어요.', refreshing:'변경된 성적과 자료를 다시 확인하고 있어요.'
+  queued:'예약된 후보 계산을 기다리고 있어요.', working:'전형별 점수를 계산하고 있어요.',
+  retry:'후보 계산을 마치지 못해 다시 시도할 예정이에요.', delayed:'여러 번 시도했지만 후보 계산이 끝나지 않았어요.',
+  stalled:'후보 계산이 지연되고 있어요.', missing:'이 상담의 후보 계산이 아직 등록되지 않았어요.',
+  rebooked:'변경된 상담 일정에 맞는 후보표가 없어요.', refreshing:'최신 성적과 전형 정보로 다시 계산해야 해요.',
+  damaged:'저장된 후보표를 확인할 수 없어 재계산이 필요해요.', source_error:'기초조사서와 성적 검수 상태를 확인해 주세요.',
+  wrong_stage:'상담과 준비 자료의 환경이 달라요. 운영 담당자에게 문의해 주세요.'
 };
+function progressText(data) {
+  const step = {survey:'기초조사서 확인',catalog:'전형 목록 확인',calculator:'환산점수 계산',validation:'계산 결과 검증',storage:'후보표 저장'}[data.phase];
+  return [statusText[data.status] || '준비 상태를 확인해 주세요.',step && '중단 단계 · '+step,
+    data.attempts>0 && data.status!=='working' && '시도 '+data.attempts+'회',
+    data.retryIn>0 && '다음 시도까지 약 '+data.retryIn+'초'].filter(Boolean).join(' ');
+}
 function Select({title,items,value,change,all}) {
   return <label>{title}<select value={value} onChange={e=>change(e.target.value)}>
     {all && <option value="">{all}</option>}
@@ -220,40 +230,69 @@ export default function WrittenCandidates({binding,session,active,close,...props
   const {caseId,sessionId,revision}=session;
   const scope=useMemo(()=>({caseId,sessionId,sessionRevision:revision}),[caseId,sessionId,revision]);
   const [board,setBoard]=useState(null), [status,setStatus]=useState(''), [attempt,retry]=useState(0);
+  const [canRetry,setCanRetry]=useState(false),[busy,setBusy]=useState(false);
+  const command=useRef(null), lastAuto=useRef(0);
   const stale=React.useCallback(code=>{
-    setBoard(null);
+    setCanRetry(false);setBoard(null);
     setStatus(code===409?'추천표나 상담 정보가 바뀌었어요. 최신 자료를 확인해 주세요.':'담당자 권한을 다시 확인해 주세요.');
   },[]);
   useEffect(()=>{
     if(!active) {setStatus('상담 준비표를 확인하고 있어요.');return;}
     const controller=new AbortController();
+    const signal=controller.signal;
     let timer;
-    async function load(count=0) {
-      setStatus('상담 준비표를 확인하고 있어요.');
+    const again=(ms=15000)=>{clearTimeout(timer);timer=setTimeout(()=>load(),ms);};
+    async function load(mode,resultId) {
+      clearTimeout(timer);
+      if(signal.aborted) return;
+      if(!mode && document.hidden) return again();
       try {
-        const res=await getChatBoard(binding,scope,controller.signal);
-        if(controller.signal.aborted) return;
+        if(mode) {
+          setBusy(true);setCanRetry(false);
+          setStatus(mode==='auto'?'지연된 후보 계산을 자동으로 다시 시도하고 있어요.':'지원 후보를 다시 계산하고 있어요.');
+          const retryResult=await retryChatBoard(binding,scope,mode,resultId,signal);
+          if(signal.aborted) return;
+          setBusy(false);
+          if(!retryResult.ok) {
+            if([401,403,404,409].includes(retryResult.status)) return stale(retryResult.status);
+            setStatus('재계산 요청 결과를 확인하지 못했어요. 처리 상태를 다시 확인하고 있어요.');
+            return again(5000);
+          }
+        }
+        const res=await getChatBoard(binding,scope,signal);
+        if(signal.aborted) return;
         if(!res.ok) {
           if([401,403,404,409].includes(res.status)) return stale(res.status);
           throw new Error();
         }
         if(res.data.status!=='ready') {
-          setBoard(null);setStatus(statusText[res.data.status] || '자료 확인이 필요해요.');
-          if(count<4) timer=setTimeout(()=>load(count+1),15000);
+          setBoard(null);setStatus(progressText(res.data));setCanRetry(res.data.canRetry===true);
+          if(!mode && res.data.autoRetry && Date.now()-lastAuto.current>=60000) {
+            lastAuto.current=Date.now();
+            return load('auto');
+          }
+          if(res.data.status!=='wrong_stage') again();
           return;
         }
         if (!Array.isArray(res.data.cells) || !res.data.profile?.wishes || !res.data.resultId) throw new Error();
-        setBoard(res.data);setStatus('');
-      } catch { if(!controller.signal.aborted)setStatus('추천표를 불러오지 못했어요. 다시 확인해 주세요.'); }
+        setBoard(res.data);setStatus('');setCanRetry(true);
+      } catch { if(!signal.aborted){setBusy(false);setStatus('추천표를 불러오지 못했어요. 잠시 후 다시 확인합니다.');again();} }
     }
-    void load();
+    const manual=command.current;command.current=null;
+    setBusy(false);setCanRetry(false);setStatus('상담 준비표를 확인하고 있어요.');
+    void load(manual?'manual':undefined,manual?.resultId);
     return ()=>{clearTimeout(timer);controller.abort();};
   },[scope,binding,active,attempt,stale]);
+  function requestAgain() {
+    if(busy || !canRetry) return;
+    command.current={resultId:board?.resultId};
+    setCanRetry(false);retry(n=>n+1);
+  }
   return <aside className="sc-picks" aria-label="담당자 지원 후보" hidden={!active}>
     <header><div><h2>지원 후보</h2><small>{board && !status ? [board.year+'학년도',board.verified?'성적 검수 완료':'성적 검수 전',board.preview && '미리보기'].filter(Boolean).join(' · '):'담당자 전용'}</small></div>
-      <Button onClick={()=>{setStatus('상담 준비표를 확인하고 있어요.');retry(n=>n+1);}}>새로고침</Button><Button onClick={close}>닫기</Button>
+      <Button disabled={busy} onClick={()=>retry(n=>n+1)}>새로고침</Button><Button onClick={close}>닫기</Button>
     </header>
-    {status && <p role="status">{status}</p>}
+    {status && <p role="status">{status}{canRetry && !busy && <><br/><Button onClick={requestAgain}>후보 다시 계산</Button></>}</p>}
     {board && <div className="sc-picks-workspace" hidden={!!status}>
       <CandidateWorkspace key={board.resultId+':'+board.revision} {...{binding,board,scope,...props}} active={active && !status} onStale={stale}/>
     </div>}

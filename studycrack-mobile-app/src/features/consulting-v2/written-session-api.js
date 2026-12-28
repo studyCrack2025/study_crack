@@ -22,6 +22,8 @@ export const markWrittenRead = (binding, data, manager, signal) => request(bindi
 export const getWrittenPreparation = (binding, caseId, signal) => request(binding, 'counselor_get_written_preparation', { caseId }, '기초조사서를 불러오지 못했습니다.', signal);
 export const getWrittenAdmissionComparison = (binding, caseId, signal) => request(binding, 'counselor_get_written_preparation', { caseId, includeComparison: true }, '지망별 컷 비교를 불러오지 못했습니다.', signal);
 
+export const retryChatBoard = (binding, scope, mode, resultId, signal) => request(binding, 'counselor_retry_preparation_board',
+  {...scope,mode,...(resultId?{resultId}:{})}, '재계산 요청 상태를 확인하지 못했어요.', signal);
 export const getChatBoard = (binding, scope, signal) => request(binding, 'counselor_get_preparation_board', scope, '추천표를 불러오지 못했어요.', signal);
 export const searchChatBoard = (binding, scope, board, query, signal) => request(binding, 'counselor_search_preparation_board',
   { ...scope, revision: board.revision, resultId: board.resultId, query }, '저장된 전형을 확인하지 못했어요.', signal);

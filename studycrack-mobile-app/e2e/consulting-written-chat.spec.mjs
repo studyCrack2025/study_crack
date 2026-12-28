@@ -971,3 +971,46 @@ test('서면상담 연장 · 내 시간이 마감된 경우 인계를 요청하�
   expect(calls[1].targetRole).toBe('CTO');
   expect(calls[3].requestId).toBe(requestId);
 });
+
+for (const mode of ['auto','manual']) test('지원 후보 · '+mode+' 복구로 대기열을 벗어나고 작성 중인 답변 유지',async({page})=>{
+  const s=candidateFixture(), ready=s.candidates;
+  let done=false;
+  s.candidates=async(type,data)=>{
+    if(type==='counselor_retry_preparation_board') {done=true;return {status:'prepared'};}
+    return done?ready(type,data):{status:mode==='auto'?'stalled':'retry',canRetry:true,autoRetry:mode==='auto',phase:'calculator',attempts:2};
+  };
+  await enter(page,'manager',s);
+  const draft=page.locator('#written-message');
+  await draft.fill('작성 중인 상담 답변');
+  await pickButton(page,'지원 후보').click();
+  const panel=pickPanel(page);
+  if(mode==='manual') {
+    await expect(panel).toContainText('환산점수 계산');
+    await pickButton(panel,'후보 다시 계산').click();
+  }
+  await expect(panel).toContainText('4개 전형');
+  await expect(draft).toHaveValue('작성 중인 상담 답변');
+  const calls=s.calls.filter(c=>c.type==='counselor_retry_preparation_board');
+  expect(calls).toHaveLength(1);
+  expect(calls[0].data).toEqual({...s.calls.find(c=>c.type==='counselor_get_preparation_board').data,mode});
+  expect(s.messages).toHaveLength(0);
+});
+
+test('지원 후보 · 1분을 지나서도 대기표를 다시 읽고 계산 중에는 중복 실행을 막는다',async({page})=>{
+  const s=candidateFixture(), ready=s.candidates;
+  let reads=0;
+  s.candidates=async(type,data)=>++reads<=5?{status:'working',canRetry:false,autoRetry:false}:ready(type,data);
+  await page.clock.install();
+  await enter(page,'manager',s);
+  await pickButton(page,'지원 후보').click();
+  const panel=pickPanel(page);
+  await expect(panel).toContainText('계산하고 있어요');
+  await expect(pickButton(panel,'후보 다시 계산')).toHaveCount(0);
+  for(let i=2;i<=6;i++){
+    await page.clock.fastForward(16000);
+    await expect.poll(()=>reads).toBeGreaterThanOrEqual(i);
+    if(i<6) await expect(panel).toContainText('계산하고 있어요');
+  }
+  await expect(panel).toContainText('4개 전형');
+  expect(s.calls.some(c=>c.type==='counselor_retry_preparation_board')).toBe(false);
+});
