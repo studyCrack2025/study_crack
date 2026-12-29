@@ -108,8 +108,11 @@ function safePreviewCutoff(value, row, body, target, comparisonScores) {
   const conditional = value.comparisonOnly === true && row.referenceComparison?.currentEligibilityStatus === 'manual_review'
     && Array.isArray(row.referenceComparison.currentReasonCodes)
     && row.referenceComparison.currentReasonCodes.includes('SPECIAL_REQUIREMENT_REVIEW_REQUIRED');
-  return { status, convertedScore: value.convertedScore, ...(assessmentScope ? { assessmentScope } : {}), ...(conditional ? { conditional } : {}), ...(single ? { singleAnchor: true } : {}),
-    cutoffs: { pass: value.cutoffs.pass, registered70: value.cutoffs.registered70 }, sourceYear: value.sourceYear, targetYear: value.targetYear,
+  const reference70 = single && assessmentScope !== 'first_round' && Number.isFinite(value.comparisonRegistered70)
+    && value.comparisonRegistered70 > value.cutoffs.pass && value.comparisonRegistered70 < 10000 ? value.comparisonRegistered70 : null;
+  return { status, convertedScore: value.convertedScore, ...(assessmentScope ? { assessmentScope } : {}), ...(conditional ? { conditional } : {}),
+    ...(reference70 !== null ? { registrationProjection: true } : single ? { singleAnchor: true } : {}),
+    cutoffs: { pass: value.cutoffs.pass, registered70: reference70 ?? value.cutoffs.registered70 }, sourceYear: value.sourceYear, targetYear: value.targetYear,
     ...(modeled ? { modeled, modelDigest: value.modelDigest, ...(displayOnly ? { cutoffPrecision:value.cutoffPrecision } : { peerEstimate:value.peerEstimate }), projectedInputs: value.projectedInputs, inputBasis: body.basis }
       : { publicationDigest: value.publicationDigest }),
     ...(historicalGuideComparison ? { historicalGuideComparison } : {}),
