@@ -211,6 +211,15 @@ async function prepare(page, hash = '', configure = () => {}) {
                 if (state.delayHistory) await new Promise(resolve => { state.releaseHistory = resolve; });
                 data = { applicationId: applicationId(index + 1), events: state.history };
             } else data = { ...structuredClone(state.students[index]), student: summary(state.students[index], index + 1) };
+        } else if (request.type === 'admin_preview_consulting_account_return' || request.type === 'admin_send_consulting_account_return') {
+            const send = request.type === 'admin_send_consulting_account_return';
+            if (state.deferReturn && !send) await new Promise(resolve => { state.releaseReturn = resolve; });
+            if (send) state.delivery = 'pending';
+            const base = { caseId, applicationId: applicationId(2), stage: 'DEV' };
+            data = state.returnReason ? { ...base, canSend: false, reason: state.returnReason }
+                : { ...base, emailMask: 'k***@example.invalid', delivery: state.delivery || 'none', canSend: !state.delivery,
+                    ...(state.delivery ? { requestedAt: '2026-12-29T05:05:01.000Z', retryAt: '2026-12-29T05:15:01.000Z' }
+                        : { confirmation: 'a'.repeat(64), validUntil: 2000000000000 }) };
         } else if (request.type === 'admin_preview_consulting_application_delete') {
             if (state.deletePreviewStatus) return route.fulfill({ status: state.deletePreviewStatus, json: { success: false, code: 'FORBIDDEN' } });
             const current = state.students.find(item => item.application.applicationId === request.data.applicationId);
@@ -392,6 +401,66 @@ async function openStudent(page, index = 0) {
     await page.locator('#consultingDirectoryBody').getByRole('button', { name: '학생 상세' }).nth(index).click();
     await expect(page.locator('#consultingStudentStatus')).toHaveAttribute('data-state', 'success');
 }
+
+test('기존 계정 로그인 안내 메일은 가입 주소 확인 후 한 번만 요청하고 상태를 구분한다', async ({ page }) => {
+    const state = await prepare(page);
+    await enterConsulting(page);
+    await openStudent(page, 1);
+    const panel = page.locator('#consultingAccountReturn');
+    const submit = panel.getByRole('button', { name: '로그인 안내 메일 보내기' });
+    const refresh = panel.getByRole('button', { name: '발송 상태 새로고침' });
+    const requests = () => state.calls.filter(r => r.type === 'admin_send_consulting_account_return');
+    await panel.locator('summary').click();
+    await expect(panel).toContainText('k***@example.invalid');
+    await expect(panel).not.toContainText('synthetic@example.invalid');
+    await expect(panel.locator('input')).toHaveCount(0);
+    for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 820 });
+        await expect(submit).toBeVisible();
+        await expectConsultingLayout(page);
+    }
+    page.once('dialog', dialog => dialog.dismiss());
+    await submit.click();
+    expect(requests()).toHaveLength(0);
+    page.once('dialog', dialog => dialog.accept());
+    await submit.click();
+    await expect(panel).toContainText('처리 대기 중');
+    await expect(submit).toBeHidden();
+    expect(requests().map(r => r.data)).toEqual([{ caseId, applicationId: applicationId(2), confirmation: 'a'.repeat(64), validUntil: 2000000000000 }]);
+    state.delivery = 'accepted';
+    await refresh.click();
+    await expect(panel).toContainText('메일 서비스 접수 완료');
+    state.returnReason = 'social';
+    await refresh.click();
+    await expect(panel).toContainText('소셜 로그인');
+    await expect(submit).toBeHidden();
+    expect(requests()).toHaveLength(1);
+});
+
+test('기존 계정 로그인 안내 메일을 조회하다 학생을 바꾸면 늦은 응답을 버린다', async ({ page }) => {
+    const state = await prepare(page);
+    await enterConsulting(page);
+    await openStudent(page, 1);
+    state.deferReturn = true;
+    await page.locator('#consultingAccountReturn summary').click();
+    await expect.poll(() => Boolean(state.releaseReturn)).toBe(true);
+    await page.getByRole('button', { name: '← 학생 목록', exact: true }).click();
+    await openStudent(page, 0);
+    const completed = page.waitForResponse(r => r.url().endsWith('/synthetic-api') && r.request().postDataJSON().type === 'admin_preview_consulting_account_return');
+    state.releaseReturn();
+    await completed;
+    await expect(page.locator('#consultingAccountReturn')).toBeHidden();
+    await expect(page.locator('#consultingAccountReturnStatus')).toBeEmpty();
+});
+
+test('기존 계정 메일 발송 점검에서 학생 상세로 돌아가도 자동 발송하지 않는다', async ({ page }) => {
+    const state = await prepare(page);
+    state.delivery = 'unknown';
+    await enterConsulting(page);
+    await page.evaluate(id => openConsultingWorkspaceCase({ caseId: id, destination: 'accountReturn' }), caseId);
+    await expect(page.locator('#consultingAccountReturnStatus')).toContainText('발송 결과를 확인할 수 없습니다');
+    expect(state.calls.filter(call => call.type === 'admin_send_consulting_account_return')).toHaveLength(0);
+});
 
 async function expectConsultingLayout(page) {
     expect(await page.locator('#section-consulting').evaluate(section => {

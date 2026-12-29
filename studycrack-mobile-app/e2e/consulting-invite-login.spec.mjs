@@ -11,7 +11,7 @@ const encode = value => Buffer.from(JSON.stringify(value)).toString('base64');
 const fixtureToken = encode({ alg: 'none' }) + '.' + encode({ sub: 'fixture-student', exp: 4070908800 }) + '.synthetic';
 const fixtureTokens = { accessToken: fixtureToken, idToken: fixtureToken, userId: 'fixture-student' };
 
-async function prepare(page, { productType } = {}) {
+async function prepare(page, { productType, returning = false } = {}) {
   const api = { active: false, claimed: false, calls: [] };
   await page.addInitScript(({ accessToken: token }) => {
     class Pool {
@@ -53,6 +53,10 @@ async function prepare(page, { productType } = {}) {
     const body = route.request().postDataJSON();
     api.calls.push({ type: body.type, data: body.data });
     const reply = json => route.fulfill({ json });
+    if (returning && ['send_pw_reset_code', 'reset_password'].includes(body.type)) {
+      expect(body.email).toBe('student@example.invalid');
+      return reply({ success: true });
+    }
     if (body.type === 'register_login_cookies' || body.type === 'social_callback') {
       api.active = true;
       return reply({ success: true, ...fixtureTokens, isNewUser: false });
@@ -63,7 +67,17 @@ async function prepare(page, { productType } = {}) {
     }
     if (!api.active) return route.fulfill({ status: 401, json: { success: false, code: 'AUTH_SESSION_EXPIRED' } });
     if (body.type === 'silent_refresh') return reply({ success: true, ...fixtureTokens });
-    if (body.type === 'get_login_profile') return reply({ role: 'student', name: '합성 학생', computedTier: 'standard', tutorialRewardClaimed: true });
+    if (body.type === 'get_login_profile') return reply({ role: 'student', name: '합성 학생', computedTier: returning ? 'free' : 'standard', tutorialRewardClaimed: !returning });
+    if (returning && body.type === 'student_get_v2_consulting_home') {
+      expect(body.data).toEqual({});
+      const steps = ['onboarding', 'survey', 'materials', 'written_consultation', 'report', 'final_call'];
+      return reply({ success: true, data: {
+        available: true, workflowState: 'WRITTEN_SESSION_COMPLETED', nextAction: 'WAIT_FOR_REPORT', nextDueAt: null,
+        writtenHistoryAvailable: true, session: null, report: null, alerts: [],
+        progress: steps.map((step, i) => ({ step, status: i < 4 ? 'completed' : i === 4 ? 'current' : 'upcoming' }))
+      } });
+    }
+    if (returning && body.type === 'student_get_report_reference_id') return reply({ success: true, data: { caseId: 'CASE_synthetic', loginId: null, version: null } });
     if (body.type === 'student_get_v2_consulting_invite_status') {
       expect(body.data.applicationId).toBe(applicationId);
       return reply({ success: true, data: { ...(productType ? { productType } : {}), linked: api.claimed, maskedEmail: 's***@example.invalid', maskedPhone: '010-****-0000', expiresAt: '2099-01-01T00:00:00.000Z' } });
@@ -79,6 +93,7 @@ async function prepare(page, { productType } = {}) {
     throw new Error('Unexpected synthetic request: ' + body.type);
   });
   page.on('dialog', dialog => dialog.accept());
+  if (returning) return { api };
   await page.goto(inviteUrl, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('link', { name: '로그인', exact: true })).toBeVisible();
   const pending = await page.evaluate(key => sessionStorage.getItem(key), inviteKey);
@@ -86,6 +101,44 @@ async function prepare(page, { productType } = {}) {
   await expect(page).toHaveURL(/\/login\?returnUrl=/);
   return { api, pending };
 }
+
+for (const mode of ['login', 'reset', 'ordinary-reset']) test('기존 계정으로 정시 상담 복귀 · ' + mode, async ({ page }) => {
+  const { api } = await prepare(page, { returning: true });
+  await page.setViewportSize({ width: mode === 'login' ? 1280 : 320, height: 820 });
+  const ordinary = mode === 'ordinary-reset';
+  await page.goto(ordinary ? '/login' : '/login?returnUrl=%2F2027-jungsi-consulting%2Fhome&consultingReturn=' + mode);
+  await page.evaluate(key => sessionStorage.setItem(key, JSON.stringify({ applicationId: 'previous', token: 'expired' })), inviteKey);
+  if (!ordinary) {
+    await expect(page.getByRole('heading', { name: '정시 컨설팅 로그인' })).toBeVisible();
+    await expect(page.locator('#signupLink')).toBeHidden();
+    await expect(page.locator('.social-btn-group')).toBeHidden();
+  }
+  expect(api.calls).toHaveLength(0);
+  if (mode !== 'login') {
+    if (ordinary) await page.getByText('비밀번호 찾기', { exact: true }).click();
+    await page.locator('#forgotPwEmail').fill('student@example.invalid');
+    await page.locator('#reqResetBtn').click();
+    await page.locator('#forgotPwCode').fill('123456');
+    await page.locator('#forgotPwNew').fill('Synthetic1!');
+    await page.locator('#forgotPwConfirm').fill('Synthetic1!');
+    await page.locator('#forgotPwStep2 .auth-btn').click();
+    await expect(page.locator('#forgotPwModal')).toBeHidden();
+    await expect(page.locator('#email')).toHaveValue('student@example.invalid');
+    await expect(page.locator('#password')).toHaveValue('');
+    if (ordinary) await page.getByLabel('로그인 후 정시 컨설팅으로 이동').check();
+    expect(api.calls.map(call => call.type)).toEqual(['send_pw_reset_code', 'reset_password']);
+  } else {
+    await page.locator('#email').fill('student@example.invalid');
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await page.locator('#password').fill('Synthetic1!');
+  await page.getByRole('button', { name: '로그인', exact: true }).click();
+  await expect(page).toHaveURL(/\/2027-jungsi-consulting\/home$/);
+  await expect(page.getByRole('heading', { name: '나의 정시 컨설팅' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '서면상담 대화' }).getByRole('link')).toHaveAttribute('href', '/2027-jungsi-consulting/written-session');
+  expect(await page.evaluate(key => sessionStorage.getItem(key), inviteKey)).toBeNull();
+  expect(api.calls.some(r => r.type.includes('claim') || r.type.includes('signup'))).toBe(false);
+});
 
 async function passwordLogin(page) {
   await page.getByPlaceholder('이메일', { exact: true }).fill('student@example.invalid');
