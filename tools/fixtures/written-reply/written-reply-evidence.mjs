@@ -1,4 +1,5 @@
-import { CALCULATOR_RISK_BANDS } from '../jungsi-calculator/calculator-indicators.js';
+// Test fixture for the existing response contract. This module is not included in the app.
+import { evidenceGroup } from '../../../studycrack-mobile-app/src/features/consulting-v2/written-school.js';
 
 const name = value => typeof value === 'string' && value.length > 0 && value.length <= 120 && !/[<>\u0000-\u001f\u007f]/.test(value);
 const number = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e12;
@@ -24,35 +25,9 @@ function validQuestions(questions, unitIds, catalogIds, officialCount, uses) {
       && equalSet(use.catalogMatchIds, linkedCatalog));
 }
 
-export const evidenceGroup = value => ({ ga: '가군', na: '나군', da: '다군', other: '기타군' })[value] || '';
-export const evidenceBand = value => ({ stable: '안정', appropriate: '적정', neutral: '중립', challenge: '도전', risky: '위험', unknown: '판단 보류' })[value] || '';
-export const assessmentLabel = row => row.reasonCodes.includes('FEMALE_APPLICANT_ELIGIBILITY_UNCONFIRMED') ? '여대 지원 자격 충족 가정'
-  : row.reasonCodes.includes('CUT_DISTANCE_LARGE') ? '컷과 차이 큼'
-  : row.role === 'reach' && row.reasonCodes.includes('NEAR_PASS_LINE') ? '컷 근처·상향'
-    : ({ stable: '안정 검토', appropriate: '적정 검토', near: '컷 근처', reach: '상향', conditional: '조건부 검토' })[row.role] || '';
-export const catalogReason = code => ({ AMBIGUOUS_ENTITY: '캠퍼스·모집단위 확인 필요', FORMULA_REVIEW_PENDING: '환산식 검수 중', CUT_UNAVAILABLE: '비교 가능한 컷 미확인',
-  CAPACITY_PENDING: '이월 인원 확정 대기', INELIGIBLE: '지원 요건 미충족', ELIGIBILITY_REVIEW_REQUIRED: '지원 자격 확인 필요',
-  SCORE_CONFIRMATION_REQUIRED: '성적표 확인 필요', PARTIAL_SEARCH: '검색 미완료' })[code] || '전형 자료 확인 필요';
-const writtenPoints = { maximumFractionDigits: 2 };
-const writtenScoreFormatter = new Intl.NumberFormat('ko-KR', writtenPoints);
-const writtenDifferenceFormatter = new Intl.NumberFormat('ko-KR', { ...writtenPoints, signDisplay: 'exceptZero' });
-const truncatedPoints = new Intl.NumberFormat('ko-KR', { ...writtenPoints, roundingMode: 'trunc', useGrouping: false });
-const fullPoints = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 20 });
-export const formatWrittenScore = (value, precision, kind) => {
-  if (!precision) return writtenScoreFormatter.format(value) + '점';
-  return (precision === kind ? fullPoints : truncatedPoints).format(value) + '점';
-};
-export const signedScore = value => writtenDifferenceFormatter.format(value) + '점';
-const visiblePoints = new Intl.NumberFormat('ko-KR', { ...writtenPoints, useGrouping: false });
-const hundredths = value => Math.round(Number(visiblePoints.format(value)) * 100);
-export const signedVisibleDifference = (score, line, precision) => {
-  if (!precision) return signedScore((hundredths(score) - hundredths(line)) / 100);
-  const shown = (value, kind) => precision === kind ? value : Number(truncatedPoints.format(value));
-  return signedScore(Number((shown(score, 'score') - shown(line, 'cut')).toFixed(9)));
-};
-export const passLineLabel = unit => unit.proof.cut?.passStatistic === 'final_admission_minimum' ? '최종 합격 최저선' : '합격권 추정선';
-export const registeredLineLabel = unit => unit.proof.cut?.registered70Statistic === 'registered_70pct_estimate' ? '등록자 70% 추정선' : '등록자 70%선';
-export function evidenceUrl(value) {
+const passLineLabel = unit => unit.proof.cut?.passStatistic === 'final_admission_minimum' ? '최종 합격 최저선' : '합격권 추정선';
+const registeredLineLabel = unit => unit.proof.cut?.registered70Statistic === 'registered_70pct_estimate' ? '등록자 70% 추정선' : '등록자 70%선';
+function evidenceUrl(value) {
   if (typeof value !== 'string' || value.length > 1000 || /[<>\s\u0000-\u001f\u007f]/.test(value)) return null;
   try {
     const url = new URL(value), host = url.hostname.toLowerCase();
@@ -61,8 +36,6 @@ export function evidenceUrl(value) {
   } catch { return null; }
 }
 const scoreBand = n => n === null ? 'unknown' : n >= 80 ? 'stable' : n >= 65 ? 'appropriate' : n >= 45 ? 'neutral' : n >= 25 ? 'challenge' : 'risky';
-export const calculatorStageLabel = view => view.band === null ? '점수 비교만 가능'
-  : CALCULATOR_RISK_BANDS.find(([band]) => band === view.band)?.[1] + ' · 약 ' + view.percent + '% (' + view.low + '~' + view.high + '%)';
 
 function validCalculatorStage(unit) {
   const view = unit.calculator;

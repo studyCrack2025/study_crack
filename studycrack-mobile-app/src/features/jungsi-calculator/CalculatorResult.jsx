@@ -27,6 +27,10 @@ export default function CalculatorResult({ result, current, selectedId, onSelect
   if (!result) return <small>환산점수 조회 후 자료 상태를 확인할 수 있습니다.</small>;
   const notice = current && calculatorSelectionNotice(result);
   const { referenceComparison: reference, previewCutoff, externalCutoff, possibility, selected, status } = result;
+  if (Number.isFinite(notice?.score)) return <div className="jcalc-result" data-card={exactSelection || undefined}>
+    <div className="jcalc-score"><span>{notice.title}</span><strong>{formatted(notice.score)}<small>점</small></strong></div>
+    <p className="jcalc-result-message">{notice.note}</p>
+  </div>;
   const formal = status === 'available' && !previewCutoff;
   const hasReference = reference?.convertedScore != null;
   const offer = exactSelection && calculatorOfferLine(possibility);

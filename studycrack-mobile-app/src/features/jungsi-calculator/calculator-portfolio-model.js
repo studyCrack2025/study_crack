@@ -25,7 +25,9 @@ function representativeCard(group, label, target, result) {
   const scoreScope = formal ? result.scoreScope : preview ? preview.scoreScope : reference?.scoreScope;
   const display = personalScoreDisplay(result.university, preview, reference);
 
-  const score = formal || preview || hasReference ? {
+  const score = Number.isFinite(notice?.score) ? {
+    label: notice.title, value: format(notice.score) + '점', maximum: null
+  } : formal || preview || hasReference ? {
     label: formal ? previewScoreLabel({ inputBasis: 'official', scoreScope }) : preview ? previewScoreLabel(preview) : referenceScoreLabel(reference),
     value: `${formal ? format(result.convertedScore) : display.value}점`,
     ...(scoreScope === 'csat_component' && !preview?.assumedSchoolRecordPoints ? { scope: scoreScope } : {}),

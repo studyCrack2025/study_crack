@@ -82,6 +82,12 @@ async function setup(page, options = {}) {
       const target = body.data.targets[index];
       if (!target.selection) return;
       row.selectionKey = target.selection.key;
+      if (options.programs?.[target.selection.key]) {
+        row.reasonCodes = ['SELECTION_DIRECTORY_ONLY'];
+        row.programInfo = options.programs[target.selection.key];
+        delete row.referenceComparison;
+        return;
+      }
       Object.assign(row.referenceComparison, { recordId: target.selection.recordId, candidateAdmissionIdentity: { admissionUnitId: target.admissionUnitId }, riskBand: 'stable' });
       if (options.approvedRawCutoff && target.selection.admissionGroup === 'ga') {
         const csatComponent = target.selection.trackId === options.csatComponentTrackId;
@@ -1054,4 +1060,44 @@ test('직접 검색은 검색어가 있을 때만 대학 목록을 조회한다'
   await search.clear(); await page.clock.fastForward(350);
   await expect(exampleUniversityResult(dialog)).toHaveCount(0);
   expect(state.catalogCalls).toMatchObject([{ admissionGroup: 'ga', view: 'universities', query: '예시' }]);
+});
+
+test('조회 전용 전형은 학과 선택과 재진입에서 수능 반영분과 미반영을 구분한다', async ({page}, testInfo) => {
+  await page.setViewportSize({width: 360, height: 780});
+  const [base, part] = groupedTargets;
+  const practical = {...part, major:'예시실기학과', admissionUnitId:'UNIT_TEST_GA_3',
+    selection:{...part.selection, unitName:'예시실기학과', key:'PICK_'+'9'.repeat(32), trackName:'실기전형', trackId:'TRACK_TEST_3'}};
+  const first = {method:'csat_practice', initialSeats:5};
+  const other = {method:'practice', initialSeats:0};
+  const catalogTargets = [base, {...part,programInfo:first}, {...practical,programInfo:other}];
+  const plan = {planId:'PLAN_TEST_1', revision:1, name:'가군 비교', targets:[base],
+    representatives:{ga:base.selection.key, na:null, da:null}, updatedAt:at};
+  const state = await setup(page, {grouped:true, multiCandidate:true, catalogTargets, officialScoreboardAvailable:true,
+    programs:{[part.selection.key]:{...first,score:17.87},[practical.selection.key]:other},
+    record:{...empty(), status:'saved', updatedAt:at, revision:1, consentAccepted:true, canDelete:true,
+      profile:{revision:1, updatedAt:at, scores:calculatorLegacyDraft('fixture').confirmed}, plans:[plan], lastSavedPlanId:plan.planId}});
+  const group = page.getByRole('region',{name:'가군 지원 후보',exact:true});
+  const results = group.getByRole('list',{name:'학과 검색 결과',exact:true});
+  await group.getByRole('searchbox',{name:'대학명 검색'}).fill('예시대학교');
+  await exampleUniversityResult(group).click();
+  await expect(results).toContainText('수능 반영분만');
+  await expect(results).toContainText('수시 이월 확인 · 수능 미반영');
+  await results.getByRole('button',{name:/일반전형2 후보에 추가$/}).click();
+  await expect.poll(()=>state.record.plans[0].targets.length).toBe(2);
+  await results.getByRole('button',{name:/실기전형 후보에 추가$/}).click();
+  await expect.poll(()=>state.record.plans[0].targets.length).toBe(3);
+  await page.reload();
+  const cards=group.locator('.jcalc-group-candidates > li');
+  await expect(cards).toHaveCount(3);
+  for(const [i,label,expected] of [[1,'수능 반영분만','17.87점'],[2,'수능 미반영','실기 100%']]) {
+    const card=cards.nth(i);
+    await expect(card).toContainText(label);
+    await card.locator('summary').first().click();
+    await expect(card).toContainText(expected);
+    await expect(card).not.toContainText('산출 보류');
+    await expect(card).not.toContainText('안정');
+  }
+  expect(state.conversionCalls.flat().some(t=>t.programInfo)).toBe(false);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await page.screenshot({path:testInfo.outputPath('directory-scores.png'),scale:'css'});
 });
