@@ -651,6 +651,17 @@
                     <div id="consultingStudentProfile" hidden></div>
                 </header>
                 <p id="consultingStudentState" class="consulting-caption"></p>
+                <div id="consultingAccountReturn" hidden>
+                    <details id="consultingAccountReturnDetails" class="consulting-admin-card consulting-admin-disclosure">
+                        <summary>기존 계정 로그인 안내 메일</summary>
+                        <p class="consulting-caption">학생 본인의 요청을 확인한 뒤 보내세요. 상담에 연결된 가입 이메일로 로그인과 비밀번호 재설정 방법을 안내합니다. 기초조사서와 상담 기록은 그대로 유지됩니다.</p>
+                        <p id="consultingAccountReturnStatus" class="consulting-caption" role="status" aria-live="polite"></p>
+                        <div class="consulting-admin-toolbar">
+                            <button id="consultingAccountReturnSend" type="button" class="consulting-btn" hidden>로그인 안내 메일 보내기</button>
+                            <button id="consultingAccountReturnRefresh" type="button" class="consulting-btn consulting-btn-secondary">발송 상태 새로고침</button>
+                        </div>
+                    </details>
+                </div>
                 <section id="consultingReferenceBox" class="consulting-reference-review" aria-label="진학사 계정 검수" hidden>
                     <strong>진학사 계정</strong>
                     <span id="consultingReferenceStatus" class="consulting-admin-badge" role="status"></span>

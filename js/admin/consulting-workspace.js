@@ -160,7 +160,79 @@ function showAdminProgress(id, data, reference, type) {
     });
 }
 
+function renderConsultingAccountReturn(student) {
+    const box = document.getElementById('consultingAccountReturn');
+    if (!box) return;
+    const details = document.getElementById('consultingAccountReturnDetails');
+    const refresh = document.getElementById('consultingAccountReturnRefresh');
+    const send = document.getElementById('consultingAccountReturnSend');
+    const status = document.getElementById('consultingAccountReturnStatus');
+    details.open = false;
+    details.ontoggle = refresh.onclick = send.onclick = null;
+    send.hidden = true;
+    status.textContent = '';
+    box.hidden = !student?.case?.caseId || student.readOnly === true || student.case.serviceHold === true
+        || !['CLAIMED', 'CASE_ACTIVE'].includes(student.application?.applicationState);
+    if (box.hidden) return;
+    const target = { caseId: student.case.caseId, applicationId: student.application.applicationId };
+    const generation = consultingWorkspaceGeneration;
+    const current = () => student === consultingWorkspaceStudent && generation === consultingWorkspaceGeneration;
+    let busy = false;
+    let preview = null;
+    async function request(submit) {
+        if (!current() || busy || submit && !preview) return;
+        if (submit && !window.confirm('학생 본인의 요청을 확인하셨나요? 가입 이메일 ' + preview.emailMask + '로 로그인 안내를 보냅니다.')) return;
+        const data = submit ? { ...target, confirmation: preview.confirmation, validUntil: preview.validUntil } : target;
+        busy = true;
+        preview = null;
+        refresh.disabled = true;
+        send.hidden = true;
+        status.textContent = submit ? '메일 발송을 요청하고 있습니다.' : '연결된 계정을 확인하고 있습니다.';
+        try {
+            const result = await requestConsultingAdmin(submit ? 'admin_send_consulting_account_return' : 'admin_preview_consulting_account_return', data);
+            if (!current()) return;
+            if (result.caseId !== target.caseId || result.applicationId !== target.applicationId) throw new Error();
+            if (result.reason) {
+                status.textContent = ({
+                    social: '소셜 로그인이 연결된 계정입니다. 기존 소셜 로그인 방법을 먼저 확인해 주세요.',
+                    email: '가입 이메일을 확인할 수 없어 발송할 수 없습니다.',
+                    environment: '이 환경에서는 안내 메일을 보낼 수 없습니다.'
+                })[result.reason] || '학생 계정과 상담의 연결 상태를 확인해 주세요. 메일을 보내지 않았습니다.';
+                return;
+            }
+            if (!/^[^@]\*{3}@[^\s@]+$/.test(result.emailMask || '')) throw new Error();
+            const delivery = {
+                none: '최근 발송 요청 없음', pending: '발송 요청 접수 · 처리 대기 중',
+                accepted: '메일 서비스 접수 완료 · 실제 수신 여부는 학생에게 확인해 주세요.',
+                skipped: '미발송 · 계정 상태가 바뀌었거나 발송 가능 시간이 지났습니다.',
+                expired: '처리 기한이 지났습니다. 메일 수신 여부를 먼저 확인해 주세요.',
+                unknown: '발송 결과를 확인할 수 없습니다. 재요청 전에 수신 여부를 확인해 주세요.'
+            };
+            status.textContent = [result.stage === 'DEV' ? '개발 환경' : '', '가입 이메일 ' + result.emailMask,
+                result.requestedAt && '최근 요청 ' + formatConsultingDate(result.requestedAt),
+                delivery[result.delivery] || delivery.unknown,
+                result.retryAt && '다음 요청 가능 시각 ' + formatConsultingDate(result.retryAt)].filter(Boolean).join(' · ');
+            if (!submit && result.canSend === true && result.confirmation && result.validUntil) {
+                preview = result;
+                send.hidden = false;
+            }
+        } catch {
+            if (current()) status.textContent = submit
+                ? '발송 요청 결과를 확인할 수 없습니다. 발송 상태를 새로고침한 뒤 확인해 주세요.'
+                : '계정을 확인하지 못했습니다. 학생 정보와 관리 권한을 확인한 뒤 다시 시도해 주세요.';
+        } finally {
+            busy = false;
+            if (current()) refresh.disabled = false;
+        }
+    }
+    refresh.disabled = false;
+    details.ontoggle = () => { if (details.open) request(false); };
+    refresh.onclick = () => request(false);
+    send.onclick = () => request(true);
+}
+
 function clearConsultingWorkspaceStudent() {
+    renderConsultingAccountReturn(null);
     clearAdminProgress('consultingStudentHistory');
     clearTimeout(consultingWrittenUnreadTimer);
     const chatLink = document.getElementById('consultingWrittenChatLink');
@@ -702,6 +774,7 @@ async function loadConsultingWorkspaceStudent(route) {
             : data.student?.applicationId !== route.applicationId || data.student?.sourceResponseId !== route.sourceResponseId || data.application?.applicationId !== route.applicationId)
             || !data.contact || data.case && !/^CASE_[0-9a-f-]{36}$/i.test(data.case.caseId || '')) throw new Error('학생 상세를 확인할 수 없습니다.');
         consultingWorkspaceStudent = data;
+        renderConsultingAccountReturn(data);
         if (typeof renderStudentReference === 'function') renderStudentReference(data);
         document.getElementById('consultingStudentTitle').textContent = `${data.contact.studentName || data.student.studentNameMask} · 학생 상세`;
         const stage = document.getElementById('consultingStudentStage');
@@ -950,6 +1023,15 @@ async function showConsultingStudentTab(requested) {
     if (tab === 'service') await loadConsultingServiceControl();
 }
 async function openConsultingWorkspaceCase(item) {
+    if (item.destination === 'accountReturn') {
+        await consultingWorkspaceNavigate({ caseId: item.caseId });
+        const box = document.getElementById('consultingAccountReturn');
+        if (consultingWorkspaceStudent?.case?.caseId === item.caseId && box && !box.hidden) {
+            document.getElementById('consultingAccountReturnDetails').open = true;
+            box.scrollIntoView({ block: 'center' });
+        }
+        return;
+    }
     const tab = { serviceControl: 'service', schedule: 'written', finalCall: 'final', materials: 'materials' }[item.destination] || 'report';
     if (consultingWorkspaceStudent?.case?.caseId === item.caseId) return selectConsultingStudentTab(tab);
     if (tab === 'report' || tab === 'final') { window.location.assign(`/2027-jungsi-consulting/${tab === 'final' ? 'final-call' : 'report'}?caseId=${encodeURIComponent(item.caseId)}`); return; }
