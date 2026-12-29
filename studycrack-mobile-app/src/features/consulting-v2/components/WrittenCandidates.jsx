@@ -1,3 +1,4 @@
+import { ScoreKey, ScoreRow } from './WrittenScoreList.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getChatBoard, retryChatBoard, searchChatBoard } from '../written-session-api.js';
 import { area, bands, groups, availability, emptyFilters, quickSearch, eligible, comparisonOnly, recommended, conditions,
@@ -26,15 +27,27 @@ function Select({title,items,value,change,all}) {
   </select></label>;
 }
 
-function QueryForm({board,full,filters,search}) {
+function QueryForm({board,full,filters,search,lookup,onSchool}) {
   const [values,setValues]=useState(filters);
   const field=(key,title,items,all)=><Select {...{items,title,all}} value={values[key]} change={v=>setValues({...values,[key]:v})}/>;
   return <form className="sc-picks-search" onSubmit={e=>{e.preventDefault();search({...values,page:0});}}>
     <div className="sc-picks-row">
       <input type="search" aria-label="대학·학과·전형 검색" placeholder="대학·학과·전형" maxLength={80} value={values.text} onChange={e=>setValues({...values,text:e.target.value})}/>
       <button type="submit" className="sc-picks-primary">검색</button>
-      <Button onClick={()=>{setValues(emptyFilters);search({...emptyFilters});}}>초기화</Button>
+      <Button aria-label="입력한 대학 비교" disabled={!values.text.trim()} onClick={()=>onSchool(values.text.trim())}>대학 비교</Button>
     </div>
+    <details className="sc-picks-filter">
+      <summary>조건 검색 · {[filters.rank?filters.rank+'지망':'',groups[filters.group],filters.track,filters.region && area(filters.region),bands[filters.band],
+        full && ({women:'여대',regional:'지방 거점국립대'})[filters.schoolSet],full && (availability[filters.availability]||'전체 자격')].filter(Boolean).join(' · ') || '전체'}</summary>
+      {!!board.profile.wishes.length && <div className="sc-picks-row">
+        {board.profile.wishes.map(w=><Button key={w.rank} aria-pressed={full && filters.rank===w.rank}
+          onClick={()=>lookup({rank:w.rank,availability:''})}>{w.rank}지망 {w.university || w.track || '확인'}</Button>)}
+      </div>}
+      <div className="sc-picks-quick">
+        {quickSearch.map(([label,q])=><Button key={label} onClick={()=>lookup(q)}>{label}</Button>)}
+      </div>
+      {!full && <div className="sc-picks-row">{board.criteria.tracks.map((t,i)=>
+        <Button key={t} aria-pressed={filters.track===t} onClick={()=>search({...filters,track:filters.track===t?'':t,page:0})}>{i+1} {t}</Button>)}</div>}
     <div className="sc-picks-fields">
       {field('group','모집군',groups,'전체 군')}
       {field('band','판정',bands,'전체 판정')}
@@ -43,10 +56,15 @@ function QueryForm({board,full,filters,search}) {
       {full && field('schoolSet','학교 범위',{women:'여대',regional:'지방 거점국립대'},'전체 대학')}
       {full && field('availability','지원 자격',availability,'전체 자격')}
     </div>
+      <div className="sc-picks-row">
+        <Button onClick={()=>{setValues(emptyFilters);search({...emptyFilters});}}>초기화</Button>
+        <button type="submit" className="sc-picks-primary">조건 적용</button>
+      </div>
+    </details>
   </form>;
 }
 
-function Facts({row,sent}) {
+function Facts({row,sent,compact}) {
   const ok=eligible(row);
   const compare=comparisonOnly(row);
   const label=compare ? ['비교용',bands[row.band],row.percent+'%'].filter(Boolean).join(' · ') : availability[row.availability];
@@ -56,7 +74,7 @@ function Facts({row,sent}) {
       <span data-level={ok?row.band:'hold'}>{row.excluded?'제외 조건':ok?bands[row.band]+' · '+row.percent+'%':label || '확인 필요'}</span>
       {row.pinned && <span>고정</span>}{sent && <span>전송 확인</span>}
     </div>
-    <strong>{row.university} · {row.unit}</strong>
+    {!compact && <strong>{row.university} · {row.unit}</strong>}
     <small>{[row.campus,row.regions.map(area).join('·'),row.admission,row.slot || row.tracks.join('·')].filter(Boolean).join(' · ')}</small>
     {(ok || compare) && <div className="sc-picks-metrics">
       <span>{row.scoreScope==='csat_component'?'수능 반영점수':'환산점수'}<b>{row.scoreDisplay}</b></span>
@@ -69,7 +87,7 @@ function Facts({row,sent}) {
   </>;
 }
 
-function CandidateWorkspace({binding,scope,board,active,messages,draft,canCompose,onAppend,onStale}) {
+function CandidateWorkspace({binding,scope,board,active,messages,draft,canCompose,onAppend,onSchool,onStale}) {
   const [view,setView]=useState('board'), [filters,setFilters]=useState(emptyFilters);
   const [result,setResult]=useState(null), [version,retry]=useState(0);
   const [combo,setCombo]=useState({}), [target,setTarget]=useState(targets[board.profile.explicit.riskTolerance]?board.profile.explicit.riskTolerance:'balanced');
@@ -143,8 +161,12 @@ function CandidateWorkspace({binding,scope,board,active,messages,draft,canCompos
   }
   function candidate(row) {
     const old=combo[row.group]?.row;
-    return <article key={row.key} className="sc-picks-card">
-      <Facts row={row} sent={marked(row)} />
+    const ready=eligible(row) || comparisonOnly(row);
+    const hint=[row.pinned && '고정',marked(row) && '전송 확인',old?.key===row.key && '담김',comparisonOnly(row) && '비교용'].filter(Boolean).join(' · ');
+    return <article key={row.key}>
+      <ScoreRow title={[groups[row.group], row.university, row.unit].filter(Boolean).join(' · ')}
+        hint={hint} band={ready ? row.band : null} delta={ready ? gap(row) : row.excluded ? '제외 조건' : availability[row.availability] || '확인 필요'}>
+      <Facts row={row} sent={marked(row)} compact />
       {eligible(row) && <div className="sc-picks-row">
         <Button onClick={()=>openPreview([row])}>근거 보기</Button>
         <Button className="sc-picks-primary" disabled={old?.key===row.key || outdated}
@@ -155,6 +177,7 @@ function CandidateWorkspace({binding,scope,board,active,messages,draft,canCompos
         <div className="sc-picks-row"><Button onClick={()=>setSwap(null)}>취소</Button>
           <Button className="sc-picks-primary" onClick={()=>choose(row)}>이 군만 교체</Button></div>
       </div>}
+      </ScoreRow>
     </article>;
   }
   return <>
@@ -192,25 +215,13 @@ function CandidateWorkspace({binding,scope,board,active,messages,draft,canCompos
           })}
           <Button className="sc-picks-primary" disabled={!choices.length} onClick={()=>openPreview(choices)}>조합 근거 보기</Button>
         </> : <>
-          <div className="sc-picks-row">
-            {board.profile.wishes.map(w=><Button key={w.rank} aria-pressed={full && filters.rank===w.rank}
-              onClick={()=>lookup({rank:w.rank,availability:''})}>{w.rank}지망 {w.university || w.track || '확인'}</Button>)}
-          </div>
-          <div className="sc-picks-quick">
-            {quickSearch.map(([label,q])=><Button key={label} onClick={()=>lookup(q)}>{label}</Button>)}
-          </div>
-          {current && <div className="sc-picks-row">{board.criteria.tracks.map((t,i)=>
-            <Button key={t} aria-pressed={filters.track===t} onClick={()=>move('board',{...filters,track:filters.track===t?'':t,page:0})}>{i+1} {t}</Button>)}</div>}
-          <details key={view+JSON.stringify(filters)} className="sc-picks-filter">
-            <summary>조건 검색 · {[filters.text,filters.rank?filters.rank+'지망':'',groups[filters.group],filters.track,filters.region && area(filters.region),bands[filters.band],
-              full && ({women:'여대',regional:'지방 거점국립대'})[filters.schoolSet],full && (availability[filters.availability]||'전체 자격')].filter(Boolean).join(' · ') || '전체'}</summary>
-            <QueryForm board={board} filters={filters} full={full} search={values=>move(view,values)}/>
-          </details>
+          <QueryForm key={view+JSON.stringify(filters)} board={board} filters={filters} full={full} lookup={lookup} onSchool={onSchool} search={values=>move(view,values)}/>
           <div className="sc-picks-results">
             {full && !result ? <p role="status">전체 계산 결과를 검색하고 있어요.</p> : result?.error && full
               ? <Button onClick={()=>retry(v=>v+1)}>검색 다시 시도</Button>
               : <>
-                <strong>{total}개 전형 · {full?'추정 가능성순':'고정·선호 계열 우선'}</strong>
+                <strong>{total}개 전형 · {full?'추정 가능성순':'고정·선호 계열 우선'} · 합격선 대비</strong>
+                {!!shown.length && <ScoreKey />}
                 {shown.map(candidate)}
                 {!shown.length && <p>일치하는 전형이 없어요. <Button onClick={()=>lookup({availability:''})}>전체 조건으로 보기</Button></p>}
                 {total>12 && <div className="sc-picks-row">

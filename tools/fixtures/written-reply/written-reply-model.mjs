@@ -138,4 +138,4 @@ export function validReplyJob(job, { range, jobId } = {}) {
     && row.sourceRefs.every(ref => ref === 'S1' || /^M(?:0[1-9]|[12]\d|30)$/.test(ref)))
     && Array.isArray(job.checks) && job.checks.length <= 3 && job.checks.every(text => typeof text === 'string' && text.length <= 180);
 }
-import { validReplyEvidence } from './written-reply-evidence.js';
+import { validReplyEvidence } from './written-reply-evidence.mjs';

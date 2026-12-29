@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { replyChangeNotice, selectedReplyMessages, replyRangeIssue, mergeReplyDraft, validReplyJob, validReplyAvailability, replyFailureMessage, replyWaitDeadline, writtenReplyUnavailableReason } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-model.js';
-import { createWrittenReply, getWrittenReply, cancelWrittenReply, getActiveWrittenReply } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-api.js';
+import { replyChangeNotice, selectedReplyMessages, replyRangeIssue, mergeReplyDraft, validReplyJob, validReplyAvailability, replyFailureMessage, replyWaitDeadline, writtenReplyUnavailableReason } from '../fixtures/written-reply/written-reply-model.mjs';
+import { createWrittenReply, getWrittenReply, cancelWrittenReply, getActiveWrittenReply } from '../fixtures/written-reply/written-reply-api.mjs';
 import { readFileSync } from 'node:fs';
-import { validReplyEvidence, unitEvidenceSources } from '../../studycrack-mobile-app/src/features/consulting-v2/written-reply-evidence.js';
+import { validReplyEvidence, unitEvidenceSources } from '../fixtures/written-reply/written-reply-evidence.mjs';
 
 const messages = [{ messageId: 'a', senderRole: 'student', body: '질문' }, { messageId: 'b', senderRole: 'counselor', body: '답변' }, { messageId: 'c', senderRole: 'student', body: '추가 질문' }];
 test('a visible recommendation panel still requires explicit server permission for an assigned, writable consultation', () => {
