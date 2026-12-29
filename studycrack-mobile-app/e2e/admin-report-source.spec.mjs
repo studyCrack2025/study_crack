@@ -362,7 +362,29 @@ async function prepare(page, options = {}) {
                 data = { schools: [{ name: allowed.university, key: 'UNIV_' + 'd'.repeat(32), count: 1 }], items: options.legacyPortfolio ? [{ ...allowed, unitId: 'UNIT_BLOCKED_GA', university: '겹쳤던대학교', universityLimitReached: true }, allowed] : options.scoreOnly ? [allowed, { ...allowed, unitId: 'UNIT_SCORE_NA', major: '참고학과' }] : [allowed], nextOffset: null };
             } else if (input.type === 'admin_edit_report_portfolio') {
                 const { action, plan, group } = input.data, workspace = state.ws.reportFacts;
-                if (action === 'lock') {
+                if (input.data.manual && ['preview','select'].includes(action)) {
+                    if (input.data.manual.school === '새로운대학교') {
+                        throw Object.assign(new Error('기존 자료와 일치합니다.'), { code: 'REPORT_PORTFOLIO_ALREADY_LISTED' });
+                    }
+                    const m = input.data.manual, id = 'MAN_' + 'a'.repeat(32);
+                    const candidate = { universityName: m.school, admissionUnitName: m.major, admissionGroup: group, convertedScore: m.score,
+                        admissionUnitId: 'UNIT_REF_'+id.toUpperCase(), reportRisk: { label: '적정' }, scoreScope: 'converted_score',
+                        probability: null, expectedCutoff: null, referenceComparison: {
+                            manual: m, identityScope: 'manual_report', contractVersion: 'manual-report-reference-v1', status: 'calculator_estimate',
+                            school: m.school, major: m.major, recordId: id, convertedScore: m.score, passReference: m.pass, registered70Reference: m.registered70,
+                            referenceYear: null, targetYear: 2027, bundleDigest: 'sha256:'+'2'.repeat(64), probability: null, referenceBounds: null,
+                            indexRange: null, referenceIndex: 67, empiricallyCalibrated: false, personalEligibilityApproved: false, publicationReady: false,
+                            offerEstimate: {scope: 'converted_score', policy: 'consulting-offer-estimate-1.1.0', percent: 67, low: 64, high: 70} } };
+                    if (action === 'preview') data = { candidate, previewDigest: 'test-preview' };
+                    else {
+                        const result = structuredClone(workspace.record.result);
+                        result.facts.push(candidate);
+                        result['plan'+plan].slots.find(s => s.group === group).factId = candidate.admissionUnitId;
+                        workspace.record = { ...workspace.record, result, revision: ++workspace.revision };
+                        state.ws.caseRevision++;
+                        data = { result, revision: workspace.revision };
+                    }
+                } else if (action === 'lock') {
                     workspace.portfolio.locks.push(`${plan}.${group}`);
                     workspace.canRegenerate = false;
                     data = { portfolio: structuredClone(workspace.portfolio), caseRevision: ++state.ws.caseRevision };
@@ -1964,3 +1986,66 @@ test('이전 중복 조합의 빈 자리에서 검색과 재추천을 열고 그
 //     await expect(box).not.toContainText('demo_27');
 //     await expect(box.getByRole('button',{name:'확정'})).toBeHidden();
 // });
+
+test('직접 입력한 후보는 두 컷과 지원 조건을 확인한 뒤 해당 자리만 교체한다', async ({ page }) => {
+    await prepare(page, { facts: true, withFactsResult: true, withContent: true, portfolio: true });
+    const slot = page.locator('[data-portfolio-slot="B.na"]');
+    const open = () => slot.getByRole('button', { name: 'B안 나군 후보 바꾸기', exact: true }).click();
+    await open();
+    const edit = page.getByRole('dialog', { name: 'B안 나군 후보 비교' });
+    const manual = edit.getByRole('button', { name: '직접 입력', exact: true });
+    await manual.click();
+    const field = key => edit.locator('#consultingReportManualForm [name="' + key + '"]');
+    const calculate = edit.getByRole('button', { name: '합격 가능성 계산' });
+    const select = edit.getByRole('button', { name: '이 후보 채택', exact: true });
+    const changes = () => page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_edit_report_portfolio').map(c => c.data));
+    await field('school').fill('가상해양대학교');
+    await field('major').fill('해양시험학과');
+    await field('score').fill('705.0');
+    await field('pass').fill('700');
+    await field('registered70').fill('699');
+    await calculate.click();
+    await expect(edit).toContainText('높아야 합니다');
+    expect(await changes()).toEqual([]);
+    await field('registered70').fill('710');
+    await calculate.click();
+    await expect(edit.locator('#consultingReportPortfolioComparison')).toContainText('67%');
+    await edit.getByRole('button', { name: '입력값 수정' }).click();
+    await field('score').fill('705');
+    await expect(select).toHaveCount(0);
+    await calculate.click();
+    await select.click();
+    await expect(edit).toContainText('확인란');
+    expect((await changes()).map(c => c.action)).toEqual(['preview','preview']);
+    await edit.getByRole('checkbox', { name: /모집군과 지원 자격/ }).check();
+    await select.click();
+    await expect(slot).toContainText('해양시험학과');
+    await expect(slot).toContainText('직접 입력');
+    const payload = (await changes()).at(-1);
+    expect(payload).toMatchObject({ action:'select', plan:'B', group:'na', confirmed:true, previewDigest:'test-preview' });
+    expect(payload.manual).toEqual({ group:'na', school:'가상해양대학교', major:'해양시험학과', campus:'', track:'',
+        score:705, pass:700, registered70:710, maximumScore:null, capacity:null });
+    await open();
+    await manual.click();
+    await expect(field('score')).toHaveValue('705');
+    await expect(field('registered70')).toHaveValue('710');
+    await page.keyboard.press('Escape');
+    await expect(edit).toBeHidden();
+});
+
+test('등록된 학과를 직접 입력하면 기존 후보 검색으로 이어지고 수기 값은 저장하지 않는다', async ({ page }) => {
+    await prepare(page, { facts: true, withFactsResult: true, withContent: true, portfolio: true });
+    const slot = page.locator('[data-portfolio-slot="B.na"]');
+    await slot.getByRole('button', { name: 'B안 나군 후보 바꾸기', exact: true }).click();
+    const edit = page.getByRole('dialog', { name: 'B안 나군 후보 비교' });
+    await edit.getByRole('button', { name: '직접 입력', exact: true }).click();
+    for (const [key,value] of Object.entries({school:'새로운대학교',major:'경영학과',score:'705',pass:'700',registered70:'710'})) {
+        await edit.locator('#consultingReportManualForm [name="' + key + '"]').fill(value);
+    }
+    await edit.getByRole('button', { name: '합격 가능성 계산' }).click();
+    await edit.getByRole('button', { name: '기존 후보 찾기' }).click();
+    await expect(edit.getByRole('searchbox')).toHaveValue('새로운대학교 경영학과');
+    const units = edit.getByRole('list', { name: '대학·학과 검색 결과' });
+    await expect(units.getByRole('button', { name: /새로운대학교 경영학과.*점수 비교/ })).toBeVisible();
+    expect(await page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_edit_report_portfolio').map(c => c.data.action))).toEqual(['preview']);
+});
