@@ -33,7 +33,13 @@
 
         <div id="sessionExpiredNotice" style="display:none; background:#fef3c7; color:#92400e; border:1px solid #fde68a; border-radius:8px; padding:10px 14px; font-size:0.88rem; margin-bottom:16px; text-align:center;"></div>
 
-        <h2>로그인</h2>
+        <h2 id="loginHeading">로그인</h2>
+        <div id="consultingReturnNotice" class="hidden" role="status">
+            <p class="modal-desc">안내 메일을 받은 이메일로 로그인해 주세요. 기존 기초조사서와 서면상담 내역이 있는 정시 컨설팅으로 이동합니다.</p>
+        </div>
+        <div id="consultingAfterReset" class="hidden">
+            <label><input type="checkbox" id="returnToConsulting"> 로그인 후 정시 컨설팅으로 이동</label>
+        </div>
         
         <div class="auth-form">
             <div class="form-group">
@@ -94,6 +100,7 @@
             
             <div id="forgotPwStep1">
                 <p class="modal-desc">가입하신 이메일 주소를 입력하시면 비밀번호 재설정 코드를 보내드립니다.</p>
+                <p id="consultingResetHint" class="modal-desc hidden">정시 컨설팅 안내 메일을 받은 주소를 입력해 주세요.</p>
                 <div class="form-group">
                     <input type="email" id="forgotPwEmail" placeholder="가입한 이메일 주소">
                 </div>

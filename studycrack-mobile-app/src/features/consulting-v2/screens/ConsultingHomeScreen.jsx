@@ -17,7 +17,16 @@ export function ConsultingHomeScreen({ binding }) {
   const resource = useConsultingHome(binding);
   if (resource.status === 'loading') return <HomeFrame calculator={resource.data?.calculator}><section className="consulting-v2-home-empty" aria-busy="true"><p className="consulting-v2-kicker">나의 컨설팅</p><h1>진행 현황을 확인하고 있어요</h1><p role="status">잠시만 기다려주세요.</p></section></HomeFrame>;
   if (resource.status === 'error') return <HomeFrame calculator={resource.data?.calculator}><section className="consulting-v2-home-empty"><p className="consulting-v2-kicker">나의 컨설팅</p><h1>진행 현황을 불러오지 못했습니다</h1><p role="alert">연결 상태를 확인하고 다시 시도해주세요.</p><button className="consulting-v2-primary" type="button" onClick={resource.retry}>다시 시도</button></section></HomeFrame>;
-  if (!resource.data.available) return <HomeFrame calculator={resource.data?.calculator}><section className="consulting-v2-home-empty"><p className="consulting-v2-kicker">이용 인증 안내</p><h1>등록된 컨설팅이 없습니다</h1><p>알림톡·문자로 받은 초대 링크에서<br />이메일 인증코드로 이용 인증을 완료해주세요.</p><a className="consulting-v2-primary" href={CONSULTING_ROUTES.landing}>서비스 안내 보기</a></section></HomeFrame>;
+  if (!resource.data.available) return <HomeFrame calculator={resource.data?.calculator}>
+    <section className="consulting-v2-home-empty">
+      <p className="consulting-v2-kicker">현재 로그인한 계정</p>
+      <h1>등록된 컨설팅이 없습니다</h1>
+      <p>이미 기초조사서를 작성하거나 상담을 받으셨나요?<br />처음 컨설팅을 이용한 계정으로 다시 로그인해 주세요.</p>
+      <a className="consulting-v2-primary" href={'/login?returnUrl=' + encodeURIComponent(CONSULTING_ROUTES.home)}>다른 계정으로 로그인</a>
+      <p>처음 이용한다면 알림톡이나 문자로 받은 초대 링크에서 이메일 인증을 완료해 주세요.</p>
+      <a className="consulting-v2-secondary" href={CONSULTING_ROUTES.landing}>서비스 안내 보기</a>
+    </section>
+  </HomeFrame>;
   const { alerts, nextAction, nextDueAt, serviceHold, workflowState, writtenSessionStartAt } = resource.data;
   const held = serviceHold === true;
   const completed = workflowState === 'SERVICE_COMPLETED';

@@ -281,7 +281,8 @@ function handleRoleSuccess(role, eventType, userName = '회원', promoCode = '')
     if (eventType === 'login') {
         // 모바일 앱 등에서 ?returnUrl=로 복귀 지점 전달 시 우선 이동.
         // open-redirect 방지: 동일 출처 절대경로(/...)만 허용한다.
-        const returnUrl = authReturnUrl;
+        const returnUrl = authReturnUrl || (role === 'student' && document.getElementById('returnToConsulting')?.checked
+            ? '/2027-jungsi-consulting/home' : null);
 
         if (role === 'tutor') {
             alert(`${userName} 선생님, 안녕하세요.`);
@@ -315,8 +316,25 @@ function escapeHtml(text) {
 // [Part A] 초기화 및 유틸리티
 // ==========================================
 
+function setupConsultingReturn() {
+    const notice = document.getElementById('consultingReturnNotice');
+    if (!notice) return;
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('consultingReturn');
+    if (params.get('returnUrl') !== '/2027-jungsi-consulting/home' || !['login', 'reset'].includes(mode)) return;
+    document.getElementById('loginHeading').textContent = '정시 컨설팅 로그인';
+    notice.classList.remove('hidden');
+    document.getElementById('consultingResetHint').classList.remove('hidden');
+    document.querySelectorAll('.social-divider, .social-btn-group, .auth-links').forEach(node => node.classList.add('hidden'));
+    if (mode === 'reset') {
+        openAuthModal('forgotPwModal');
+        document.getElementById('forgotPwEmail').focus();
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     checkLoginStatus();
+    setupConsultingReturn();
     
     const pwInput = document.getElementById('password');
     const pwConfirmInput = document.getElementById('passwordConfirm');
@@ -1231,7 +1249,14 @@ async function confirmPasswordReset() {
         await requestAccountRecovery({ url: AUTH_URL, payload: { type: 'reset_password', email, code, newPassword: newPw } });
         alert("비밀번호가 성공적으로 변경되었습니다. 새 비밀번호로 로그인해주세요.");
         closeAuthModal('forgotPwModal');
-        document.getElementById('password').value = '';
+        const password = document.getElementById('password');
+        password.value = '';
+        const afterReset = document.getElementById('consultingAfterReset');
+        if (afterReset) {
+            document.getElementById('email').value = email;
+            if (!new URLSearchParams(window.location.search).get('returnUrl')) afterReset.classList.remove('hidden');
+            password.focus();
+        }
     } catch (e) {
         alert(e.message || '비밀번호 변경 중 오류가 발생했습니다.');
     }

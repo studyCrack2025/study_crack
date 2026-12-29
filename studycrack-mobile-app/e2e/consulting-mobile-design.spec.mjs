@@ -620,6 +620,7 @@ test('보류·빈 상태·일시 오류·미제공 다음 행동은 완료로 �
   await expect(page.locator('#nextTitle')).toHaveText('진행 상황을 확인해주세요.');
   fixture.home = { available: false }; await page.reload();
   await expect(page.getByRole('heading', { name: '등록된 컨설팅이 없습니다' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '다른 계정으로 로그인' })).toHaveAttribute('href', '/login?returnUrl=%2F2027-jungsi-consulting%2Fhome');
   fixture.error = true; await page.reload();
   await expect(page.getByRole('alert')).toBeVisible();
   await page.evaluate(() => { window.__design.error = false; window.__design.home = { available: false }; });
