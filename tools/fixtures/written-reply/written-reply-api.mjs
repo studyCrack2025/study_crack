@@ -1,6 +1,6 @@
-import { validBoardRow } from './written-reply-board.js';
-import { requestJson } from '../../shared/api/client.js';
-import { validReplyAvailability } from './written-reply-model.js';
+import { validBoardRow } from './written-reply-board.mjs';
+import { requestJson } from '../../../studycrack-mobile-app/src/shared/api/client.js';
+import { validReplyAvailability } from './written-reply-model.mjs';
 
 const errors = {
   REPLY_CONTEXT_MISSING: '앞 대화를 불러오지 못했습니다. 대화를 새로 확인한 뒤 다시 추천해주세요.',

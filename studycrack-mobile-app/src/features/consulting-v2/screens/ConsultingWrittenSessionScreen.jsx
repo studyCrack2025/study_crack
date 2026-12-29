@@ -11,9 +11,7 @@ import { useWrittenPhotos } from '../use-written-photos.js';
 import { WrittenChatPhoto } from '../components/WrittenChatPhoto.jsx';
 import { WrittenQuestionStarters } from '../components/WrittenQuestionStarters.jsx';
 import { useWrittenPreparation, WrittenPreparation, WRITTEN_CHECKLIST } from '../components/WrittenChatTools.jsx';
-import { useWrittenReplySuggestions } from '../use-written-reply-suggestions.js';
-import { mergeReplyDraft, writtenReplyUnavailableReason } from '../written-reply-model.js';
-import { WrittenReplySuggestions } from '../components/WrittenReplySuggestions.jsx';
+import { WrittenAdmissionComparison } from '../components/WrittenAdmissionComparison.jsx';
 import { installWrittenChatViewport, shouldSendWrittenEnter } from '../written-chat-layout.js';
 
 const dateLabel = value => { const date = new Date(value); return Number.isFinite(+date) ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date) : ''; };
@@ -44,6 +42,12 @@ function WrittenCalculatorPanel({ preparation }) {
 
 function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
   const browser = getBrowser();
+  const [wide, setWide] = React.useState(() => browser.innerWidth > 760);
+  React.useEffect(() => {
+    const resize = () => setWide(browser.innerWidth > 760);
+    browser.addEventListener('resize', resize);
+    return () => browser.removeEventListener('resize', resize);
+  }, [browser]);
   const chat = useWrittenChat(binding, caseId, manager);
   const { resource, messages, outbox, connection } = chat, session = resource.session;
   const preparation = useWrittenPreparation(binding, manager ? session?.caseId : null, session?.preparationRevision);
@@ -51,10 +55,7 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
   const [draft, setDraft] = React.useState(''), [feedback, setFeedback] = React.useState(''), [tab, setTab] = React.useState('chat');
   const currentDraft = React.useRef(draft);
   currentDraft.current = draft;
-  const replyUnavailable = writtenReplyUnavailableReason(session, connection);
-  const replyAllowed = manager && !replyUnavailable;
   const rightRole = manager ? 'counselor' : 'student';
-  const suggestion = useWrittenReplySuggestions(binding, session, messages, replyAllowed);
   const [note, setNote] = React.useState(null), [savedNote, setSavedNote] = React.useState(null), [noteRevision, setNoteRevision] = React.useState(0);
   const [checklist, setChecklist] = React.useState({ questionsAddressed: false, scoresConfirmed: false, followUpCaptured: false });
   const [working, setWorking] = React.useState(false), [newCount, setNewCount] = React.useState(0);
@@ -64,8 +65,13 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
   const canCompose = (session?.canCompose ?? session?.writable) === true && !['denied', 'changed'].includes(connection) && !session.serviceHold && !session.observer;
   const picksAllowed = canSeePicks(session, manager, caseId) && !['denied','changed'].includes(connection);
   const picksActive = picksAllowed && tab === 'picks';
+  const [schoolRequest, setSchoolRequest] = React.useState(null);
   const [picksVisited, setPicksVisited] = React.useState(false);
-  const openPicks = () => { setPicksVisited(true); setTab('picks'); };
+  const openTool = name => {
+    if (name === 'picks') setPicksVisited(true);
+    setTab(name);
+    tools.current?.scrollTo({ top: 0 });
+  };
   const mayInsert = React.useRef(false);
   mayInsert.current = picksActive && canCompose && connection === 'connected';
   React.useEffect(() => {
@@ -150,22 +156,7 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
     if (chat.send(draft, attachments)) { photos.take(); setDraft(''); setFeedback(''); }
     else sendingDraft.current = false;
   };
-  const switchSession = nextCaseId => leave(() => {
-    suggestion.clear();
-    onChoose(nextCaseId);
-  });
-  const openReply = () => { setTab('reply'); tools.current?.scrollTo({ top: 0 }); };
-  const selectReplyRange = () => { if (replyAllowed) { suggestion.beginSelection(); setTab('chat'); } };
-  const generateReply = () => { void suggestion.generate(); setTab('reply'); };
-  const applyReply = async (body, mode) => {
-    const initialDraft = currentDraft.current;
-    if (!replyAllowed || !await suggestion.confirmForApply(body) || currentDraft.current !== initialDraft) return false;
-    const next = mergeReplyDraft(initialDraft, body, mode);
-    if (next === null) return false;
-    setDraft(next); setTab('chat');
-    browser.requestAnimationFrame(() => document.getElementById('written-message')?.focus());
-    return true;
-  };
+  const switchSession = nextCaseId => leave(() => onChoose(nextCaseId));
   const saveNote = async () => {
     if (working) return; setWorking(true); setFeedback('');
     const body = note.trim();
@@ -185,24 +176,36 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
   const serverTime = Date.parse(session.serverTime || new Date().toISOString());
   const preparing = session.entryAllowed && serverTime < Date.parse(session.startAt);
   const finished = session.status === 'completed';
+  const tool = tab === 'picks' && !picksAllowed ? 'chat' : tab;
+  const visibleTab = manager && wide && tool === 'chat' ? 'school' : tool;
+  const comparisonKey = JSON.stringify([session.sessionId,session.preparationRevision,canManage,session.serviceHold,session.readOnly]);
+  const showSchool = query => {
+    setSchoolRequest(prev => ({ query, scope: comparisonKey, id: (prev?.id || 0) + 1 }));
+    openTool('school');
+  };
   const studentHistory = !manager && !session.serviceHold && (finished || session.readOnly);
-  return <main ref={room} className="consulting-written" data-manager={manager} data-tab={tab === 'picks' && !picksAllowed ? 'chat' : tab} data-composer-expanded={composerExpanded}>
+  return <main ref={room} className="consulting-written" data-manager={manager} data-tab={visibleTab} data-composer-expanded={composerExpanded}>
     <header><button type="button" onClick={() => leave(() => manager ? browser.location.assign(binding.userRole === 'admin' ? '/admin#consulting' : '/mypage/tutor') : navigateConsulting(CONSULTING_ROUTES.home))}>{manager ? '← 돌아가기' : '← 나의 컨설팅'}</button><strong>StudyCrack 정시 컨설팅</strong><span className="consulting-chat-connection" data-state={connection} role="status">{connectionLabels[connection]}</span></header>
-    {manager ? <div className="consulting-chat-switcher">{sessions.length > 1 ? <label className="consulting-session-picker">상담 선택<select value={caseId} onChange={event => switchSession(event.target.value)}>{!sessions.some(row => row.caseId === caseId) ? <option value={caseId}>검수 중인 상담</option> : null}{sessions.map(row => <option key={row.caseId} value={row.caseId}>{sessionPickerLabel(row)}</option>)}</select></label> : null}<nav className="consulting-chat-tabs" aria-label="상담 화면"><button type="button" aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>대화</button>{picksAllowed && <button type="button" aria-pressed={picksActive} onClick={openPicks}>지원 후보</button>}<button type="button" aria-pressed={tab === 'reply'} onClick={openReply}>답변 추천</button><button type="button" aria-pressed={tab === 'preparation'} onClick={() => setTab('preparation')}>자료</button><button type="button" aria-pressed={tab === 'notes'} onClick={() => setTab('notes')}>메모</button></nav></div> : null}
+    {manager ? <div className="consulting-chat-switcher">{sessions.length > 1 ? <label className="consulting-session-picker">상담 선택<select value={caseId} onChange={event => switchSession(event.target.value)}>{!sessions.some(row => row.caseId === caseId) ? <option value={caseId}>검수 중인 상담</option> : null}{sessions.map(row => <option key={row.caseId} value={row.caseId}>{sessionPickerLabel(row)}</option>)}</select></label> : null}<nav className="consulting-chat-tabs" aria-label="상담 화면">
+      {!wide && <button type="button" aria-pressed={tab === 'chat'} onClick={() => openTool('chat')}>대화</button>}
+      <button type="button" aria-pressed={visibleTab === 'school'} onClick={() => openTool('school')}>대학 비교</button>
+      {picksAllowed && <button type="button" aria-pressed={picksActive} onClick={() => openTool('picks')}>지원 후보</button>}
+      <button type="button" aria-pressed={tab === 'preparation'} onClick={() => openTool('preparation')}>자료</button>
+      <button type="button" aria-pressed={tab === 'notes'} onClick={() => openTool('notes')}>메모</button>
+    </nav></div> : null}
     <div className="consulting-written-layout"><section className="consulting-written-chat">
       <div className="consulting-written-meta"><h1>서면상담</h1><p>{manager && studentLabel(session) ? `${studentLabel(session)} · ` : ''}{dateLabel(session.startAt)} ~ {formatWrittenMessageTime(session.endAt)} · 한국시간</p><span>{finished ? '상담 완료 · 기록 보관' : session.observer && manager ? '운영진 검수 · 읽기 전용' : session.serviceHold ? '서비스 보류 · 읽기 전용' : session.readOnly ? '상담 종료 · 읽기 전용' : preparing ? manager ? `상담 준비 중 · ${formatWrittenMessageTime(session.startAt)}부터 전송` : <>사전 입장 시간입니다. 질문은 미리 보내실 수 있으며, <strong>상담사 답변은 {formatWrittenMessageTime(session.startAt)}부터 시작됩니다.</strong></> : canWrite ? '상담 진행 중' : '시작 10분 전부터 입장할 수 있습니다'}</span>
         {session.extension && !finished && !session.readOnly && <div className="sc-extension-note" role="status">30분 연장 · {formatWrittenMessageTime(session.endAt)}까지
           {session.extension.handed && (manager ? ' · ' + formatWrittenMessageTime(session.extension.startAt) + '부터 ' + session.extension.toRole + ' 담당' : ' · 같은 상담방에서 다음 상담사가 이어서 답변해요.')}</div>}
         {session.extension?.handed && manager && session.observer && !finished && <div className="sc-extension-note">{formatWrittenMessageTime(session.extension.startAt)}부터 {session.extension.toRole} 담당 · {formatWrittenMessageTime(session.endAt)} 종료</div>}
         {studentHistory ? <p>이전 대화를 확인할 수 있어요. 다음 단계는 ‘나의 컨설팅’에서 확인해 주세요.</p> : null}</div>
-      {manager ? <div className="consulting-reply-toolbar">
-        {session.canExtend && canManage && canWrite && <WrittenExtension binding={binding} session={session} online={connection === 'connected'} refresh={chat.refresh} />}
-        {picksAllowed && <button className="sc-picks-open" type="button" aria-pressed={picksActive} onClick={()=>picksActive ? setTab('chat') : openPicks()}>지원 후보</button>}
-        {suggestion.selecting ? <><span>{suggestion.range?.end ? `${suggestion.selected.length}개 메시지 선택` : suggestion.range?.start ? '끝 메시지를 선택해주세요.' : '시작 메시지를 선택해주세요.'}</span><button type="button" disabled={Boolean(suggestion.issue) || ['pending', 'checking'].includes(suggestion.phase) || suggestion.retrySeconds > 0} onClick={generateReply}>선택 범위로 추천</button><button type="button" onClick={suggestion.clear}>선택 닫기</button></> : <button type="button" disabled={!replyAllowed} onClick={selectReplyRange}>대화를 선택해 답변 추천</button>}</div> : null}
+      {manager && session.canExtend && canManage && canWrite && <div className="consulting-session-actions">
+        <WrittenExtension binding={binding} session={session} online={connection === 'connected'} refresh={chat.refresh} />
+      </div>}
       {['denied', 'reconnecting', 'offline', 'changed'].includes(connection) ? <div className="consulting-written-feedback">{connection === 'changed' ? '상담 일정이 변경됐어요. 미전송 내용을 확인하고 변경된 상담을 다시 열어주세요.' : connection === 'denied' ? '접근 권한을 확인한 뒤 다시 연결해주세요.' : '연결을 복구하면 마지막 대화부터 불러와요.'}<button type="button" onClick={() => leave(chat.refresh)}>다시 연결</button></div> : null}
       {!session.entryAllowed ? <div className="consulting-written-empty"><strong>상담을 준비하고 있어요</strong><p>{dateLabel(session.entryAt || new Date(Date.parse(session.startAt) - 600000))}부터 입장할 수 있어요.</p><p>{manager ? '입장 후 학생 질문을 확인하고 답변을 미리 준비할 수 있습니다. 전송은 예약된 시작 시각부터 가능합니다.' : '입장 후 질문과 사진을 미리 보내주세요. 상담사 답변은 예약된 시작 시각부터 도착합니다.'}</p></div> : <div ref={scroll} className="consulting-written-messages" role="log" aria-label="상담 대화" aria-live="polite" onScroll={() => { const node = scroll.current; bottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 72; if (bottom.current) { setNewCount(0); latestRead.current(); } }}>
         {!showStarters && !messages.length && !outbox.length ? <div className="consulting-written-empty">{canWrite ? '궁금한 점을 보내주세요. 텍스트와 사진으로 함께 살펴볼게요.' : '아직 작성된 메시지가 없습니다.'}</div> : null}
-        {messages.map((message, index) => <article key={message.messageId} data-reply-selected={replyAllowed && (suggestion.selected.some(row => row.messageId === message.messageId) || suggestion.range?.start === message.messageId)} data-side={message.senderRole === rightRole ? 'right' : 'left'}><strong>{message.senderRole === 'student' ? '학생' : '상담사'}</strong>{replyAllowed && suggestion.selecting ? <button type="button" className="consulting-reply-pick" aria-label={`${index + 1}번째 메시지를 범위 ${suggestion.range?.start && !suggestion.range?.end ? '끝' : '시작'}으로 선택`} aria-pressed={suggestion.selected.some(row => row.messageId === message.messageId) || suggestion.range?.start === message.messageId} onClick={() => suggestion.choose(message.messageId)}>{suggestion.range?.start && !suggestion.range?.end ? '여기까지 선택' : '여기서부터 선택'}</button> : null}{message.body ? <p>{message.body}</p> : null}{message.attachments?.map(file => <WrittenChatPhoto key={file.fileId} binding={binding} caseId={session.caseId} file={file} />)}<time>{formatWrittenMessageTime(message.createdAt)}{message.senderRole === rightRole ? ` · ${session.otherReadThroughId >= message.messageId ? '읽음' : '전송됨'}` : ''}</time></article>)}
+        {messages.map(message => <article key={message.messageId} data-side={message.senderRole === rightRole ? 'right' : 'left'}><strong>{message.senderRole === 'student' ? '학생' : '상담사'}</strong>{message.body ? <p>{message.body}</p> : null}{message.attachments?.map(file => <WrittenChatPhoto key={file.fileId} binding={binding} caseId={session.caseId} file={file} />)}<time>{formatWrittenMessageTime(message.createdAt)}{message.senderRole === rightRole ? ` · ${session.otherReadThroughId >= message.messageId ? '읽음' : '전송됨'}` : ''}</time></article>)}
         {outbox.map(item => <article key={item.clientMessageId} data-side="right" data-delivery={item.status}><strong>내 메시지</strong>{item.body ? <p>{item.body}</p> : null}{item.attachments.map(file => <WrittenChatPhoto key={file.fileId} binding={binding} caseId={session.caseId} file={file} />)}<small>{item.status === 'sending' ? '전송 중…' : item.error || '전송하지 못했어요.'}</small>{item.status === 'failed' ? <div><button type="button" disabled={!canWrite} onClick={() => chat.retry(item)}>다시 보내기</button><button type="button" onClick={() => chat.discard(item)}>미전송 표시 지우기</button></div> : null}</article>)}
         {welcome && <WrittenQuestionStarters first questions={resource.starterQuestions} draft={draft} onInsert={insertQuestion} />}
       </div>}
@@ -233,13 +236,16 @@ function ChatRoom({ binding, caseId, manager, sessions, onChoose }) {
     {picksVisited && picksAllowed && <React.Suspense fallback={picksActive ? <p role="status">지원 후보를 여는 중…</p> : null}>
       <WrittenCandidates key={JSON.stringify([session.caseId,session.sessionId,session.revision,session.preparationRevision])}
         binding={binding} session={session} messages={messages} draft={draft} canCompose={mayInsert.current}
-        active={picksActive && connection === 'connected'} onAppend={appendCandidate} close={()=>setTab('chat')}/>
+        active={picksActive && connection === 'connected'} onAppend={appendCandidate} onSchool={showSchool} close={()=>setTab('chat')}/>
     </React.Suspense>}
     {picksActive && connection !== 'connected' && <div className="consulting-written-feedback" role="status">상담 연결을 확인하고 있어요. <button type="button" onClick={()=>setTab('chat')}>대화로 돌아가기</button></div>}
     {manager ? <aside ref={tools} className="consulting-written-tools">
-      <WrittenReplySuggestions suggestion={suggestion} draft={draft} onSelectRange={selectReplyRange} onApply={applyReply} unavailable={replyUnavailable} onReconnect={chat.refresh} />
+      {!['denied', 'changed'].includes(connection) && <WrittenAdmissionComparison
+        key={comparisonKey + (schoolRequest?.id || 0)} initialQuery={schoolRequest?.scope === comparisonKey ? schoolRequest.query : ''}
+        binding={binding} caseId={session.caseId} preparation={preparation}
+        canSearch={canManage && !session.observer && !session.serviceHold && !session.readOnly} />}
       {canManage && !session.observer && !session.serviceHold && !['denied', 'changed'].includes(connection) && <WrittenCalculatorPanel preparation={preparation} />}
-      <section className="consulting-chat-materials"><h2>상담 자료</h2><WrittenPreparation binding={binding} caseId={session.caseId} revision={session.preparationRevision} resource={preparation} /></section><section className="consulting-chat-notes"><h2>상담사 전용</h2>{session.observer ? <p>담당자가 작성한 메모를 확인하는 검수 화면입니다.</p> : null}<label>내부 메모<textarea maxLength="4000" value={note || ''} disabled={!canManage || session.serviceHold || finished || working} onChange={event => setNote(event.target.value)} /></label><button type="button" disabled={!canManage || session.serviceHold || finished || working || note === savedNote} onClick={saveNote}>내부 메모 저장</button><fieldset disabled={!canManage || session.serviceHold || finished || working}><legend>완료 체크리스트</legend>{WRITTEN_CHECKLIST.map(([key, label]) => <label key={key}><input type="checkbox" checked={checklist[key]} onChange={event => setChecklist(value => ({ ...value, [key]: event.target.checked }))} />{label}</label>)}</fieldset><button className="consulting-written-complete" type="button" disabled={!canManage || session.serviceHold || finished || working || unsaved || serverTime < Date.parse(session.endAt) || !Object.values(checklist).every(Boolean)} onClick={complete}>상담 완료 및 기록 고정</button><p>종료 시각 이후, 미전송 메시지·사진과 메모를 정리한 뒤 완료해주세요.</p><p>내부 메모는 학생과 보고서 본문에 노출되지 않습니다.</p>{finished ? <a className="consulting-chat-report-link" href={binding.userRole === 'admin' ? `/admin#consulting?case=${encodeURIComponent(session.caseId)}&tab=report` : `${CONSULTING_ROUTES.report}?caseId=${encodeURIComponent(session.caseId)}`}>보고서 반영 내용 정리하기 →</a> : null}</section>{feedback ? <p className="consulting-written-feedback" role="status">{feedback}</p> : null}</aside> : null}</div>
+      <section className="consulting-chat-materials"><h2>상담 자료</h2><WrittenPreparation resource={preparation} /></section><section className="consulting-chat-notes"><h2>상담사 전용</h2>{session.observer ? <p>담당자가 작성한 메모를 확인하는 검수 화면입니다.</p> : null}<label>내부 메모<textarea maxLength="4000" value={note || ''} disabled={!canManage || session.serviceHold || finished || working} onChange={event => setNote(event.target.value)} /></label><button type="button" disabled={!canManage || session.serviceHold || finished || working || note === savedNote} onClick={saveNote}>내부 메모 저장</button><fieldset disabled={!canManage || session.serviceHold || finished || working}><legend>완료 체크리스트</legend>{WRITTEN_CHECKLIST.map(([key, label]) => <label key={key}><input type="checkbox" checked={checklist[key]} onChange={event => setChecklist(value => ({ ...value, [key]: event.target.checked }))} />{label}</label>)}</fieldset><button className="consulting-written-complete" type="button" disabled={!canManage || session.serviceHold || finished || working || unsaved || serverTime < Date.parse(session.endAt) || !Object.values(checklist).every(Boolean)} onClick={complete}>상담 완료 및 기록 고정</button><p>종료 시각 이후, 미전송 메시지·사진과 메모를 정리한 뒤 완료해주세요.</p><p>내부 메모는 학생과 보고서 본문에 노출되지 않습니다.</p>{finished ? <a className="consulting-chat-report-link" href={binding.userRole === 'admin' ? `/admin#consulting?case=${encodeURIComponent(session.caseId)}&tab=report` : `${CONSULTING_ROUTES.report}?caseId=${encodeURIComponent(session.caseId)}`}>보고서 반영 내용 정리하기 →</a> : null}</section>{feedback ? <p className="consulting-written-feedback" role="status">{feedback}</p> : null}</aside> : null}</div>
   </main>;
 }
 

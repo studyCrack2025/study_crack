@@ -59,6 +59,7 @@ async function install(page, role, s) {
       if (s.deferPreparation) await new Promise(resolve => { s.releasePreparation = resolve; });
       if (s.failPreparation) { s.failPreparation = false; status = 503; }
       result = { preparation: s.preparation ?? { scores: { records: [{ subject: '영어', grade: 2 }] }, conditions: { repeatStudyAllowed: true }, qualitative: { consultationQuestions: ['가군 지원 조합을 비교해주세요.'] } } };
+      if (data.includeComparison && s.compare) result.comparison=s.compare(data);
     }
     else if (type === 'counselor_save_session_note') result = { revision: 1 };
     else if (type === 'counselor_complete_written_session') { s.phase = 'completed'; result = { transcriptHash: 'sha256:synthetic' }; }
@@ -224,6 +225,8 @@ test('학생과 담당자 대화·실제 읽음·비공개 메모·완료가 연
   await expect(manager.getByRole('region', { name: '첫 질문 선택' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '답변 추천', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: '답변 추천', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '대학 비교', exact: true })).toHaveCount(0);
+  await expect(page.locator('.consulting-written-comparison')).toHaveCount(0);
   // 진학사 계정 자동 검증 임시 중지
   // await expect(page.getByRole('button',{name:'진학사 계정 등록·수정'})).toHaveCount(0);
   await page.bringToFront(); await send(page, '<script>실행되지 않는 질문</script>'); await manager.bringToFront();
@@ -336,7 +339,7 @@ test('상담 계산기는 저장 성적으로 즉시 추천하고 대학 검색�
   };
   await enter(page, 'manager', s);
   expect(s.calls.some(call => call.type === 'get_calculator_access')).toBe(false);
-  await page.getByRole('button', { name: '답변 추천', exact: true }).click();
+  await page.getByRole('button', { name: '자료', exact: true }).click();
   const panel = page.locator('.consulting-written-calculator');
   await panel.getByText('합격 계산기', { exact: true }).click();
   await expect(panel.getByText('기초조사서 가채점', { exact: true })).toBeVisible();
@@ -421,7 +424,7 @@ test('상담 계산기는 강원 상경 조건을 보내고 조건을 벗어난 
       ...(reroll ? { items: [], alternative } : { items: [widened, exact] }) };
   };
   await enter(page, 'manager', s);
-  await page.getByRole('button', { name: '답변 추천', exact: true }).click();
+  await page.getByRole('button', { name: '자료', exact: true }).click();
   const panel = page.locator('.consulting-written-calculator');
   await panel.getByText('합격 계산기', { exact: true }).click();
   const preferences = panel.locator('.consulting-calculator-preferences');
@@ -456,7 +459,7 @@ test('상담 계산기는 저장 성적 응답을 기다리고 재시도 후 검
     return calculatorAccessFixture({ source: 'manager' });
   };
   await enter(page, 'manager', s);
-  await page.getByRole('button', { name: '답변 추천', exact: true }).click();
+  await page.getByRole('button', { name: '자료', exact: true }).click();
   const panel = page.locator('.consulting-written-calculator');
   await panel.getByText('합격 계산기', { exact: true }).click();
   await expect(panel.getByText('저장된 성적을 불러오는 중…')).toBeVisible();
@@ -526,6 +529,7 @@ test('관리자 Enter는 한 번만 전송하고 Shift+Enter·한글 조합·내
   await input.press('Enter'); await expect(input).toHaveValue(''); await input.press('Enter');
   await expect(page.getByRole('log')).toContainText('관리자 답변');
   expect(s.calls.filter(call => call.type === 'counselor_send_written_message')).toHaveLength(1);
+  await page.getByRole('button', { name: '메모', exact: true }).click();
   await page.getByLabel('내부 메모').fill('메모 줄바꿈'); await page.getByLabel('내부 메모').press('Enter');
   expect(s.calls.filter(call => call.type === 'counselor_send_written_message')).toHaveLength(1);
 });
@@ -720,6 +724,14 @@ function candidateFixture() {
 const pickButton=(root,name)=>root.getByRole('button',{name,exact:true});
 const pickPanel=page=>page.getByRole('complementary',{name:'담당자 지원 후보'});
 const pickCard=(root,name)=>root.getByRole('article').filter({hasText:name});
+async function openCandidate(root,name) {
+  const card=pickCard(root,name);
+  const summary=card.locator('summary');
+  await expect(summary).toBeVisible();
+  if (!await card.locator('details').evaluate(item=>item.open)) await summary.click();
+  await expect(card.locator('.sc-score-detail')).toBeVisible();
+  return card;
+}
 for (const width of [320,390,1280]) test('지원 후보 · 세 군 비교, 교체, 초안 보존과 직접 전송 '+width,async({page},testInfo)=>{
   const s=candidateFixture();
   await page.setViewportSize({width,height:850});
@@ -729,11 +741,15 @@ for (const width of [320,390,1280]) test('지원 후보 · 세 군 비교, 교�
   const panel=pickPanel(page);
   await pickButton(page,'지원 후보').click();
   await expect(panel).toContainText('4개 전형');
+  await expect(panel.locator('.sc-score-row[open]')).toHaveCount(0);
+  await expect(pickCard(panel,'건축공학과').locator('summary')).toHaveAccessibleName(/건축공학과.*10.00점.*안정/);
+  await expect(pickCard(panel,'건축공학과').locator('.sc-picks-metrics')).toBeHidden();
+  await panel.screenshot({path:testInfo.outputPath('list-'+width+'.png'),scale:'css'});
   await fits(page);
   await expect.poll(()=>panel.locator('.sc-picks-body').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
-  await pickButton(pickCard(panel,'건축공학과'),'가군에 담기').click();
-  await pickButton(pickCard(panel,'도시공학과'),'나군에 담기').click();
-  await pickButton(pickCard(panel,'환경공학과'),'다군에 담기').click();
+  await pickButton(await openCandidate(panel,'건축공학과'),'가군에 담기').click();
+  await pickButton(await openCandidate(panel,'도시공학과'),'나군에 담기').click();
+  await pickButton(await openCandidate(panel,'환경공학과'),'다군에 담기').click();
   await pickButton(panel,'조합 3/3').click();
   await expect(panel).toContainText('목표와 다름');
   await expect(panel.getByLabel('목표 조합')).toHaveValue('safe');
@@ -741,7 +757,7 @@ for (const width of [320,390,1280]) test('지원 후보 · 세 군 비교, 교�
   await expect(panel).toContainText('목표와 다름');
   await panel.getByLabel('나군 등록 의향').selectOption('yes');
   await pickButton(panel,'추천표 4').click();
-  await pickButton(pickCard(panel,'소프트웨어학과'),'교체 비교').click();
+  await pickButton(await openCandidate(panel,'소프트웨어학과'),'교체 비교').click();
   await expect(panel.locator('.sc-picks-replace')).toContainText('건축공학과');
   await pickButton(panel,'이 군만 교체').click();
   await pickButton(panel,'조합 3/3').click();
@@ -777,19 +793,20 @@ test('지원 후보 · 검색 필터 유지, 긴 초안 보호와 이전 자료 
   const panel=pickPanel(page), composer=page.locator('#written-message');
   await composer.fill('기'.repeat(1990));
   await pickButton(page,'지원 후보').click();
+  await panel.locator('.sc-picks-filter > summary').click();
   await pickButton(panel,'서울 여대').click();
   await expect(panel).toContainText('1개 전형');
   expect(s.calls.find(c=>c.data.query)?.data.query).toMatchObject({schoolSet:'women',region:'REGION_SEOUL'});
-  await panel.locator('summary').click();
+  await panel.locator('.sc-picks-filter > summary').click();
   await panel.getByLabel('대학·학과·전형 검색').fill('도시공학');
   await pickButton(panel,'검색').click();
-  await pickButton(panel,'근거 보기').click();
+  await pickButton(await openCandidate(panel,'도시공학과'),'근거 보기').click();
   await expect(pickButton(panel,'입력창에 넣기')).toBeDisabled();
   await pickButton(panel,'닫기').click();
   await expect(composer).toHaveValue('기'.repeat(1990));
   await composer.fill('보존할 내용');
   await pickButton(page,'지원 후보').click();
-  await pickButton(panel,'근거 보기').click();
+  await pickButton(await openCandidate(panel,'도시공학과'),'근거 보기').click();
   expect(s.calls.filter(c=>c.data.query).at(-1).data.query.text).toBe('도시공학');
   s.conflict=true;
   await pickButton(panel,'입력창에 넣기').click();
@@ -827,7 +844,7 @@ test('지원 후보 · 모바일에서 채팅 위치 유지, 닫은 뒤 도착�
   await log.evaluate(el=>{el.scrollTop=170;});
   await expect.poll(()=>log.evaluate(el=>el.scrollTop)).toBeCloseTo(170,0);
   await pickButton(page,'지원 후보').click();
-  await pickButton(pickCard(panel,'건축공학과'),'근거 보기').click();
+  await pickButton(await openCandidate(panel,'건축공학과'),'근거 보기').click();
   await pickButton(panel,'입력창에 넣기').click();
   await expect.poll(()=>!!s.resumeCheck).toBe(true);
   await pickButton(panel,'닫기').click();
@@ -864,7 +881,7 @@ test('지원 후보 · 같은 전형의 점수가 바뀌면 이전 근거를 추
   const panel=pickPanel(page), composer=page.locator('#written-message');
   await composer.fill('수정 전 답변');
   await pickButton(page,'지원 후보').click();
-  await pickButton(pickCard(panel,'환경공학과'),'근거 보기').click();
+  await pickButton(await openCandidate(panel,'환경공학과'),'근거 보기').click();
   await expect(panel).toContainText('730.00점');
   await pickButton(panel,'입력창에 넣기').click();
   await expect(panel).toContainText('최신 자료');
@@ -892,14 +909,14 @@ test('지원 후보 · 준비 대기, 전체 전형 조건과 페이지, 다른 
   waiting=false;
   await pickButton(panel,'새로고침').click();
   await pickButton(panel,'전체 전형').click();
-  await panel.locator('summary').click();
+  await panel.locator('.sc-picks-filter > summary').click();
   for(const [label,value] of [['모집군','na'],['계열','공학'],['지역','REGION_SEOUL'],['지원 자격','']]){
     await panel.getByRole('combobox',{name:label,exact:true}).selectOption(value);
   }
   await pickButton(panel,'검색').click();
   await expect(panel).toContainText('후보학과 11');
   await pickButton(panel,'다음 쪽').click();
-  const hold=pickCard(panel,'확인학과');
+  const hold=await openCandidate(panel,'확인학과');
   await expect(hold).toContainText('자격 확인');
   await expect(hold.getByRole('button')).toHaveCount(0);
   expect(s.calls.filter(c=>c.data.query).at(-1).data.query).toMatchObject({group:'na',region:'REGION_SEOUL',track:'공학',availability:'',page:1});
@@ -1013,4 +1030,30 @@ test('지원 후보 · 1분을 지나서도 대기표를 다시 읽고 계산 �
   }
   await expect(panel).toContainText('4개 전형');
   expect(s.calls.some(c=>c.type==='counselor_retry_preparation_board')).toBe(false);
+});
+
+for (const width of [320,1280]) test('지원 후보에서 입력한 대학을 비교하고 담아둔 조합으로 돌아간다 '+width,async({page})=>{
+  const s=candidateFixture();
+  s.compare=({schoolQuery})=>({scoreBasis:'official_reviewed',ranks:[
+    {rank:1,query:schoolQuery,university:schoolQuery,status:'available',rows:[
+      {key:'a',admissionGroup:'ga',unitName:'비교학과',status:'pass_only',score:720,pass:718,riskBand:'neutral'}
+    ]}
+  ]});
+  await page.setViewportSize({width,height:780});
+  await enter(page,'manager',s);
+  const panel=pickPanel(page);
+  await pickButton(page,'지원 후보').click();
+  await pickButton(await openCandidate(panel,'건축공학과'),'가군에 담기').click();
+  const compare=pickButton(panel,'입력한 대학 비교');
+  await expect(compare).toBeDisabled();
+  await panel.getByRole('searchbox',{name:'대학·학과·전형 검색'}).fill('비교대학');
+  await compare.click();
+  const school=page.getByRole('region',{name:'대학별 비교'});
+  await expect(school).toContainText('비교학과');
+  await expect(school.getByRole('searchbox')).toHaveValue('비교대학');
+  await fits(page);
+  await pickButton(page,'지원 후보').click();
+  await pickButton(panel,'조합 1/3').click();
+  await expect(panel).toContainText('건축공학과');
+  expect(s.calls.filter(c=>c.type==='counselor_send_written_message')).toHaveLength(0);
 });
