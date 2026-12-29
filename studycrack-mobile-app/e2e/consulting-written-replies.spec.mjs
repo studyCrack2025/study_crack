@@ -254,3 +254,30 @@ for (const width of [320, 1280]) test('조건부 비교를 분리하고 학생�
   await expect(p.locator('summary').filter({hasText:'간호학과'})).toContainText('확인 필요');
   await expect.poll(()=>p.evaluate(el=>Math.max(...[el,el.parentElement,document.documentElement].map(x=>x.scrollWidth-x.clientWidth)))).toBeLessThanOrEqual(1);
 });
+
+for(const width of [320,1280]) test('대학 비교에서 이월과 수능 미반영 사유를 표시하고 비교 건수는 유지한다 · '+width, async({page},testInfo)=>{
+  const s=fixture();
+  s.compare=({schoolQuery:q})=>direct(q,[
+    {key:'x',unitName:'예시음악과',admissionGroup:'da',status:'score_only',score:17.87,scoreScope:'csat_component',
+      programInfo:{method:'csat_practice',initialSeats:5,score:17.87}},
+    {key:'y',unitName:'예시무용과',admissionGroup:'da',status:'practical_review',programInfo:{method:'practice_school',initialSeats:4}},
+    {key:'z',unitName:'예시상담과',admissionGroup:'na',status:'carryover',programInfo:{method:'weight_conflict',initialSeats:0}}
+  ]);
+  await page.setViewportSize({width,height:780});
+  await enter(page,s);
+  if(width<=760) await button(page,'대학 비교').click();
+  await search(page,'예시대');
+  const p=panel(page);
+  await expect(p).toContainText('3개 전형 중 합격선과 비교 가능한 전형 없음');
+  await expect(p).toContainText('점수만 표시한 전형 1개');
+  await expect(p).not.toContainText('70% 컷 이상');
+  for(const [unit,label,detail] of [['예시상담과','반영 비율 확인','국어와 영어'],['예시무용과','수능 미반영','학생부 20%'],['예시음악과','수능 반영분만','17.87점']]) {
+    const summary=p.locator('summary').filter({hasText:unit});
+    await expect(summary).toContainText(label);
+    await summary.click();
+    await expect(p.locator('.sc-score-row[open]').filter({hasText:unit})).toContainText(detail);
+    expect(await summary.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await page.screenshot({path:testInfo.outputPath('programs-'+width+'.png'),scale:'css'});
+});

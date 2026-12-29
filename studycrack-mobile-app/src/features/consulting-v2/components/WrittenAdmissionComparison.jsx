@@ -1,4 +1,5 @@
 import React from 'react';
+import { programDisplay } from '../../jungsi-calculator/calculator-program-info.js';
 import { getWrittenAdmissionComparison } from '../written-session-api.js';
 import { area, bands } from '../written-candidates.js';
 import { comparisonKind, countComparisons, schoolGroups, schoolDisplayRow, evidenceGroup, formatWrittenScore, signedVisibleDifference } from '../written-school.js';
@@ -25,6 +26,8 @@ const reasons = {
   eligibility_unverified: '대학의 전형별 지원 자격 확인 필요',
   eligibility_review: '전형별 지원 조건과 제출 서류 확인 필요',
   interview_review: '면접 성적과 반영 기준 확인 필요',
+  non_csat: '수능 미반영',
+  weight_conflict: '국어·영어 반영 비율 확인 필요',
   practical_review: '실기 성적과 반영 기준 확인 필요',
   school_record_review: '학생부 교과 성적과 반영 기준 확인 필요',
   formula_pending: '이 전형의 환산점수를 확인할 수 없어요.',
@@ -39,25 +42,27 @@ function ComparisonUnit({ unit, duplicate }) {
   const kind = comparisonKind(unit);
   const compared = kind === 'both' || kind === 'pass';
   const gap = cut => signedVisibleDifference(unit.score, cut, unit.precision);
-  const delta = compared ? gap(unit.pass) : kind === 'score' ? '점수만' : '확인 필요';
+  const program = programDisplay(unit.programInfo);
+  const delta = compared ? gap(unit.pass) : program?.label || (kind === 'score' ? '점수만' : '확인 필요');
   const assumed = unit.assumedSchoolRecordPoints;
   const review = unit.reviewStatus || (unit.eligibilityConditional && 'eligibility_review');
-  const hint = [duplicate && unit.campusName, duplicate && unit.trackName,
+  const hint = [program?.pending && '수시 이월 확인', duplicate && unit.campusName, duplicate && unit.trackName,
     assumed ? '학생부 ' + assumed + '점 가정' : reviewHint[review],
     unit.assessmentScope === 'first_round' && '1단계'].filter(Boolean).join(' · ');
   return <ScoreRow title={unit.unitName} hint={hint} band={compared ? unit.riskBand : null} delta={delta}>
     <strong>{[unit.campusName, unit.trackName, evidenceGroup(unit.admissionGroup)].filter(Boolean).join(' · ')}</strong>
     {unit.entryMajors?.length > 0 && <small>입학 후 {unit.entryMajors.join('·')} 선택 가능</small>}
-    {kind === 'missing' ? <p>{explain(unit.status)}</p> : <>
+    {program && <p>{program.note}</p>}
+    {kind === 'missing' ? (!program || program.title) && <p>{explain(unit.status)}</p> : <>
       {assumed ? <p>학생부 만점({assumed}점)을 가정해 점수와 합격선을 비교했어요. 실제 학생부 점수에 따라 차이가 달라져요.</p>
         : review && <p>{explain(review)} · {unit.assessmentScope === 'first_round' ? '1단계 수능 성적만 비교했어요.' : '지원 요건을 충족한다고 가정한 점수 비교예요.'}</p>}
       <dl>
-        <div><dt>{assumed ? '학생부 만점 가정 총점' : unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd><strong>{formatWrittenScore(unit.score, unit.precision, 'score')}</strong></dd></div>
+        <div><dt>{assumed ? '학생부 만점 가정 총점' : program?.title ? program.title : unit.scoreScope === 'csat_component' ? '학생 수능 반영분' : '학생 환산점수'}</dt><dd><strong>{formatWrittenScore(unit.score, unit.precision, 'score')}</strong></dd></div>
         {compared && <div><dt>{unit.passStatistic === 'final_admission_minimum' ? '최종 합격 최저선' : '예상 합격 컷'}</dt><dd>{formatWrittenScore(unit.pass, unit.precision, 'cut')} ({delta})</dd></div>}
         {kind === 'both' && <div><dt>{unit.registered70Statistic === 'registered_70pct' ? '등록자 70% 컷' : '예상 등록자 70% 컷'}</dt><dd>{formatWrittenScore(unit.registered70, unit.precision, 'cut')} ({gap(unit.registered70)})</dd></div>}
       </dl>
       {kind === 'pass' && <small>70% 컷 자료가 없어 예상 합격선과만 비교했어요.</small>}
-      {kind === 'score' && <small>비교할 합격선이 없어 점수만 표시해요.</small>}
+      {kind === 'score' && !program && <small>비교할 합격선이 없어 점수만 표시해요.</small>}
       <small>{[bands[unit.riskBand] || (compared && '위험도 미판정'), unit.comparisonOnly && '비교 전용', unit.assessmentScope === 'first_round' && '1단계 기준',
         unit.assessmentScope === 'academic' && '수능 기준',
         unit.sourceYear && unit.sourceYear + '학년도 기준', unit.projectedInputs && '일부 환산 입력 추정', unit.peerEstimate && '유사 모집단위 참고'].filter(Boolean).join(' · ')}</small>

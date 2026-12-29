@@ -1,3 +1,5 @@
+import { programDisplay } from './calculator-program-info.js';
+
 export const CALCULATOR_RISK_BANDS = [['stable', '안정'], ['appropriate', '적정'], ['neutral', '소신'], ['challenge', '상향'], ['risky', '위험']];
 
 const teacherRule = '학생부 100% 전형입니다. 수능 최저는 국어·수학·영어·탐구 중 상위 3개 영역 등급 합 6 이내입니다. 가채점은 예상 등급을 적용합니다.';
@@ -21,6 +23,10 @@ const ineligibleNotice = { label: '지원 요건 미충족', note: '입력한 �
 
 export function calculatorSelectionNotice(result) {
   if (result?.status === 'available' || result?.previewCutoff) return null;
+  if (result?.status === 'unavailable' && result.programInfo) {
+    const program = programDisplay(result.programInfo);
+    if (program) return program;
+  }
   if (result?.foreignGradeRequired && result.status === 'unavailable') return {
     label: '제2외국어·한문 확인', note: '응시했다면 성적 입력에서 제2외국어·한문 과목과 등급을 추가해 주세요. 미응시자는 해당 전형의 필수 응시 영역을 확인해 주세요.'
   };

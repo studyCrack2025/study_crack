@@ -1,3 +1,4 @@
+import { programDisplay } from '../jungsi-calculator/calculator-program-info.js';
 import { groups } from './written-candidates.js';
 
 export const evidenceGroup = value => Object.hasOwn(groups, value) ? groups[value] : value === 'other' ? '기타군' : '';
@@ -31,6 +32,11 @@ export function comparisonKind(unit) {
 
 const reviewStates = new Set(['eligibility_review', 'school_record_review', 'interview_review', 'practical_review']);
 export function schoolDisplayRow(unit) {
+  const program = programDisplay(unit.programInfo);
+  if (program && !unit.conditionalComparison) {
+    if (program.conflict) return { ...unit, status: 'weight_conflict' };
+    if (!program.title) return { ...unit, status: 'non_csat' };
+  }
   const detail = unit.conditionalComparison;
   if (!reviewStates.has(unit.status) || detail?.comparisonOnly !== true
     || !['both', 'pass'].includes(comparisonKind(detail))) return unit;

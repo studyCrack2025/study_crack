@@ -19,6 +19,7 @@ export const referenceScoreLabel = reference => reference.scoreScope === 'csat_c
 
 const trackLabels = new Map([
   ['curriculum_excellence', '교과우수전형'], ['regional_balanced', '지역균형전형'],
+  ['practical', '실기전형'], ['music', '실용음악 실기전형'],
   ['general_contract', '일반전형'], ['christian', '기독교전형']
 ]);
 export const calculatorTrackLabel = track => trackLabels.get(track) ?? track;
