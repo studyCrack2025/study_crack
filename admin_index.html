@@ -1008,6 +1008,10 @@
                             <div id="consultingReportFactsResult"></div>
                             <dialog oncancel="event.preventDefault(); if (!consultingReportPortfolioBusy) closeConsultingReportPortfolio(true)" id="consultingReportPortfolioEditor" class="consulting-report-portfolio-editor" aria-labelledby="consultingReportPortfolioTitle" hidden>
                                 <div class="consulting-heading-row"><h4 id="consultingReportPortfolioTitle" tabindex="-1"></h4><button type="button" class="consulting-btn consulting-btn-secondary" onclick="closeConsultingReportPortfolio(true)">후보 비교 닫기</button></div>
+                                <div class="consulting-portfolio-mode" role="group" aria-label="후보 추가 방법">
+                                    <button type="button" data-portfolio-action aria-pressed="true" onclick="setReportEntryMode(false)">대학 검색</button>
+                                    <button type="button" data-portfolio-action aria-pressed="false" onclick="setReportEntryMode(true)">직접 입력</button>
+                                </div>
                                 <form class="consulting-report-candidate-search" onsubmit="event.preventDefault(); searchConsultingReportPortfolio()">
                                     <label>대학·캠퍼스·학과<input id="consultingReportCandidateQuery" oninput="resetReportCandidateSearch()" type="search" maxlength="80" placeholder="예: 경희대 경영"></label>
                                     <button type="submit" class="consulting-btn consulting-btn-primary" data-portfolio-action>검색</button>
@@ -1020,6 +1024,30 @@
                                     <button type="button" onclick="showPortfolioPane('compare')">점수 비교</button>
                                 </div>
                                 <div class="consulting-report-browser">
+                                    <section data-pane="manual" hidden>
+                                        <h5 id="consultingManualTitle">후보 직접 입력</h5>
+                                        <form id="consultingReportManualForm" class="consulting-manual-form" autocomplete="off" oninput="resetManualComparison()" onsubmit="event.preventDefault(); previewManualCandidate()">
+                                            <p class="consulting-caption">목록에 없는 모집단위를 입력하세요. 세 점수는 같은 전형의 환산 기준으로 입력해 주세요.</p>
+                                            <label>대학교<input type="text" name="school" maxlength="60" required placeholder="정식 대학명"></label>
+                                            <label>학과·모집단위<input type="text" name="major" maxlength="90" required></label>
+                                            <label>학생 환산점수<input type="text" name="score" inputmode="decimal" required></label>
+                                            <div class="consulting-manual-pair">
+                                                <label>예상 합격선<input type="text" name="pass" inputmode="decimal" required></label>
+                                                <label>예상 70% 컷<input type="text" name="registered70" inputmode="decimal" required></label>
+                                            </div>
+                                            <details>
+                                                <summary>추가 정보 (선택)</summary>
+                                                <div class="consulting-manual-pair">
+                                                    <label>캠퍼스<input type="text" name="campus" maxlength="40"></label>
+                                                    <label>전형명<input type="text" name="track" maxlength="60"></label>
+                                                    <label>환산 만점<input type="text" name="maximumScore" inputmode="decimal"></label>
+                                                    <label>최초 모집인원<input type="text" name="capacity" inputmode="numeric"></label>
+                                                </div>
+                                                <p class="consulting-caption">가산점을 포함한 만점과 모집인원을 입력하면 추정치에 반영됩니다.</p>
+                                            </details>
+                                            <button class="consulting-btn consulting-btn-primary" type="submit" data-portfolio-action>합격 가능성 계산</button>
+                                        </form>
+                                    </section>
                                     <section data-pane="schools"><h5>모집 대학</h5><ul id="consultingReportSchoolList" aria-label="모집군 대학 목록"></ul></section>
                                     <section data-pane="units">
                                         <h5 id="consultingReportUnitTitle">학과·전형</h5>
