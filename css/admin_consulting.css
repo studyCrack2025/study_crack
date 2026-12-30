@@ -470,11 +470,12 @@ button.consulting-slot:is(:hover,:focus-visible) { outline:3px solid #163d87; ou
 .consulting-choice-list { display:grid; grid-template-columns:minmax(0,1fr); max-height:min(42vh,340px); overflow:auto; overscroll-behavior:contain; border:1px solid #bbcde4; border-radius:10px; margin-top:6px; background:#fff; }
 .consulting-choice-school { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 8px; padding:3px 10px; background:#edf3ff; color:#20385e; }
 .consulting-choice-search .consulting-btn-secondary { color:#26487d; background:transparent; padding:4px 8px; font-size:.92rem; }
-.consulting-choice-option { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; width:100%; min-width:0; min-height:44px; gap:2px 12px; padding:8px 10px; border:0; border-top:1px solid #e2e8f0; background:white; color:#1e3151; cursor:pointer; font:inherit; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.consulting-choice-option { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; box-sizing:border-box; width:100%; min-width:0; min-height:44px; gap:2px 12px; padding:8px 10px; border:0; border-top:1px solid #e2e8f0; background:white; color:#1e3151; font:inherit; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+button.consulting-choice-option { cursor:pointer; }
 .consulting-choice-description { display:grid; min-width:0; gap:2px; }
 .consulting-choice-description > span { color:#425576; font-size:.9rem; }
 .consulting-choice-option > small { color:#88430c; font-size:.85rem; }
-.consulting-choice-option:hover { background:#f5f8ff; }
+button.consulting-choice-option:hover { background:#f5f8ff; }
 .consulting-choice-list button:focus-visible { outline:3px solid #2563eb; outline-offset:-3px; }
 @container choice (max-width:539px) {
     .consulting-choice-heading > .consulting-btn { padding:5px 8px; font-size:.9rem; }
