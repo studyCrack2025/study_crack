@@ -54,7 +54,7 @@ function renderConsultingReportReviewControls(workspace) {
     const waiting = reportAdmissionUnavailable(consultingReportSource?.reportFacts);
     start.disabled = consultingReportReview.renewing || waiting && !own;
     reportContentNode('consultingReportReviewHolder').textContent = waiting ? '입시자료를 다시 확인한 뒤 검수할 수 있습니다.' : own ? '내가 검수 중' : online ? `${lock.owner}님이 검수 중 · 읽기 전용` : '검수를 시작하면 수정하고 승인할 수 있습니다.';
-    const options = workspace?.planC || [], choices = reportContentNode('consultingReportReviewPlanCChoices');
+    const options = workspace?.strategyTemplate ? [] : workspace?.planC || [], choices = reportContentNode('consultingReportReviewPlanCChoices');
     reportContentNode('consultingReportReviewPlanC').hidden = !enabled || !options.length;
     const key = JSON.stringify([caseId,workspace?.sourceDigest,workspace?.factsDigest,workspace?.job?.jobId,options.map(x => [x.id,x.included])]);
     if (choices.dataset.source !== key) {
@@ -104,9 +104,9 @@ function reportReviewGeneration(workspace) {
     const mode = policy?.mode || (existing ? 'existing' : workspace.status === 'failed' ? 'retry'
         : workspace.status === 'stale' ? 'replacement' : 'initial');
     const running = ['pending','processing'].includes(workspace.status) || workspace.shared && ['pending','processing'].includes(workspace.pdf?.status);
-    const options = workspace.planC || [];
+    const options = workspace.strategyTemplate ? [] : workspace.planC || [];
     const canChange = !running && options.length > 0 && (policy ? policy.canChangePlanC === true : workspace.canGenerateReview);
-    const planC = [...reportContentNode('consultingReportReviewPlanCChoices').querySelectorAll('input:checked')].map(input => input.value);
+    const planC = workspace.strategyTemplate ? [] : [...reportContentNode('consultingReportReviewPlanCChoices').querySelectorAll('input:checked')].map(input => input.value);
     const changed = canChange && options.some(option => Boolean(option.included) !== planC.includes(option.id));
     const replacing = mode === 'replacement' || changed && ['existing','retry'].includes(mode);
     const changes = (policy?.changes || []).map(k => ({source:'작성 자료',facts:'성적·지원 플랜',correction:'공개본 정정'})[k]).filter(Boolean);
@@ -114,7 +114,7 @@ function reportReviewGeneration(workspace) {
     const canPrepare = !running && (mode === 'existing' ? canChange : workspace.canGenerateReview === true);
     const allowed = canPrepare && (mode !== 'existing' || changed);
     let title = '첫 검수용 보고서', label = '첫 검수용 PDF 만들기';
-    let hint = '저장한 조사서와 상담 정리, 지원 플랜 A·B로 첫 검수판을 만듭니다.';
+    let hint = workspace.strategyTemplate ? '상담사가 확인한 상담 결론과 지원 후보로 6쪽 검수판을 만듭니다. 수정은 상담과 전략 또는 후보 단계에서 해주세요.' : '저장한 조사서와 상담 정리, 지원 플랜 A·B로 첫 검수판을 만듭니다.';
     if (replacing) {
         title = '작성 기준 변경';
         label = '변경한 기준으로 새로 만들기';
@@ -158,14 +158,17 @@ function reportContentEvidenceLabel(source) {
     return `${source.kind === 'survey' ? '기초조사서' : '상담 정리'} · ${labels[path] || '지원 정보'}`;
 }
 function reportContentParagraph(parent, paragraph, evidence) {
-    const block = reportFactElement('div', undefined, 'consulting-report-content-paragraph'); block.append(reportFactElement('p', paragraph.text));
+    const block = reportFactElement('div', undefined, 'consulting-report-content-paragraph');
+    if (paragraph.label) block.append(reportFactElement('strong', paragraph.label));
+    block.append(reportFactElement('p', paragraph.text));
     const detail = reportFactElement('details'), summary = reportFactElement('summary', '작성 근거 확인'); detail.append(summary);
     for (const id of paragraph.sourceRefs || []) {
         const source = evidence.find(s => s.id === id);
         if (source) detail.append(reportFactElement('p', `${reportContentEvidenceLabel(source)}\n${source.value}`));
     }
     if (paragraph.factRefs?.length) detail.append(reportFactElement('p', '계산 자료 참조 · ' + paragraph.factRefs.join(', ')));
-    block.append(detail); parent.append(block);
+    if (detail.childElementCount > 1) block.append(detail);
+    parent.append(block);
 }
 function renderConsultingReportContent(workspace) {
     consultingReportContent = workspace || null; clearTimeout(consultingReportContentPoll); consultingReportContentPoll = null;
@@ -185,7 +188,7 @@ function renderConsultingReportContent(workspace) {
     if (typeof bindConsultingReportPdf === 'function') bindConsultingReportPdf(workspace);
     const content = workspace.record?.content;
     if (content && !workspace.shared) {
-        if (!content.numericalReady) root.append(reportFactElement('p', '일부 수치·플랜 검수가 남아 있습니다. 이 초안은 승인할 수 없습니다.', 'consulting-report-source-notice'));
+        if (!content.numericalReady && workspace.reportType !== 'vocational') root.append(reportFactElement('p', '일부 수치·플랜 검수가 남아 있습니다. 이 초안은 승인할 수 없습니다.', 'consulting-report-source-notice'));
         reportFactsWarnings(root, content.warnings);
         for (const page of content.pages) {
             const card = reportFactElement('article', undefined, 'consulting-report-content-page'); card.append(reportFactElement('p', `${String(page.page).padStart(2, '0')} / 06 · 검수용 초안`, 'consulting-eyebrow'), reportFactElement('h3', page.title));
@@ -193,10 +196,10 @@ function renderConsultingReportContent(workspace) {
             if (page.scores) { const list = reportFactElement('dl', undefined, 'consulting-report-fact-metrics'); for (const score of page.scores) { const row = document.createElement('div'); row.append(reportFactElement('dt', score.subject + (score.selection ? ' · ' + score.selection : '')), reportFactElement('dd', ['english', 'korean_history', 'second_foreign'].includes(score.area) ? `등급 ${reportFactNumber(score.grade)}` : `표점 ${reportFactNumber(score.standardScore)} · 백분위 ${reportFactNumber(score.percentile)} · 등급 ${reportFactNumber(score.grade)}`)); list.append(row); } card.append(list); }
             if (page.candidates?.length) { const grid = reportFactElement('div', undefined, 'consulting-report-facts-grid'); for (const f of page.candidates) grid.append(reportFactCard(f)); card.append(grid); }
             if (page.planC) { card.append(reportFactElement('h4', '플랜 C · 추가 논의할 다른 경로')); if (!page.planC.candidates.length) card.append(reportFactElement('p', '현재 기준에서 제안할 검수된 대안이 없습니다.')); for (const p of page.planC.paragraphs) reportContentParagraph(card, p, content.evidence); for (const f of page.planC.candidates) card.append(reportFactCard(f, '학생 의향·지원 제도 확인 후 검토')); }
-            if (typeof beginConsultingReportRevision === 'function' && page.key) { const edit = reportFactElement('button', '이 항목 수정 요청', 'consulting-btn consulting-btn-secondary'); edit.type = 'button'; edit.disabled = workspace.canRequestRevision !== true; edit.addEventListener('click', () => beginConsultingReportRevision(page.key)); card.append(edit); }
+            if (!workspace.strategyTemplate && typeof beginConsultingReportRevision === 'function' && page.key) { const edit = reportFactElement('button', '이 항목 수정 요청', 'consulting-btn consulting-btn-secondary'); edit.type = 'button'; edit.disabled = workspace.canRequestRevision !== true; edit.addEventListener('click', () => beginConsultingReportRevision(page.key)); card.append(edit); }
             root.append(card);
         }
-        if (content.unresolvedItems.length) { const section = reportFactElement('section'); section.append(reportFactElement('h4', '추가 확인이 필요한 내용')); for (const p of content.unresolvedItems) reportContentParagraph(section, p, content.evidence); root.append(section); }
+        if (content.unresolvedItems?.length) { const section = reportFactElement('section'); section.append(reportFactElement('h4', '추가 확인이 필요한 내용')); for (const p of content.unresolvedItems) reportContentParagraph(section, p, content.evidence); root.append(section); }
         root.append(reportFactElement('p', content.disclaimer, 'consulting-caption'));
     }
     updateConsultingReportContentButtons();

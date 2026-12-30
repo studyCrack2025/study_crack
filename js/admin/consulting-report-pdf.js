@@ -74,6 +74,12 @@ function currentConsultingReportRevisionFile() {
         && (!view.current.contentDigest || view.current.contentDigest === record.contentDigest) ? { artifactId:view.current.artifactId } : null;
     return view?.draftRequestId ? { artifactId:null, draftRequestId:view.draftRequestId } : null;
 }
+function consultingReportTitles(artifact) {
+    const record = consultingReportContent?.record;
+    if (artifact && (artifact.contentRevision !== record?.revision || artifact.contentDigest && artifact.contentDigest !== record?.contentDigest))
+        return consultingReportPageTitles.map((_, i) => '이전 생성본 ' + (i + 1) + '쪽');
+    return record?.content?.strategyVersion === 1 ? record.content.pages.map(page => page.title) : consultingReportPageTitles;
+}
 function refreshConsultingReportPageItems() {
     const root = reportPdfNode('consultingReportPageItems'), state = consultingReportPages;
     if (!root) return;
@@ -85,7 +91,19 @@ function refreshConsultingReportPageItems() {
         return;
     }
     const allowEdit = consultingReportContent.canRequestRevision && Boolean(consultingReportReviewSession() && file);
-    root.append(reportFactElement('h5', consultingReportPageTitles[state.page - 1]));
+    root.append(reportFactElement('h5', consultingReportTitles(state.artifact)[state.page - 1]));
+    if (content.strategyVersion === 1) {
+        const page = content.pages[state.page - 1];
+        const hint = draft ? 'PDF를 만들지 못했습니다. 아래 내용을 확인하고 상담과 전략 또는 지원 후보에서 문구와 분량을 조정해 주세요.'
+            : '내용을 바꾸려면 상담과 전략 또는 지원 후보에서 수정하고 검수판을 다시 만들어 주세요.';
+        root.append(reportFactElement('p',hint,'consulting-caption'));
+        for (const row of page.paragraphs) {
+            const card = reportFactElement('article', undefined, 'consulting-report-page-item');
+            card.append(reportFactElement('strong', row.label),reportFactElement('p',row.text));
+            root.append(card);
+        }
+        return;
+    }
     if (draft) root.append(reportFactElement('p','출력에 실패한 최신 본문입니다. 수정 메모를 남겨 새 PDF를 만들 수 있습니다.','consulting-caption'));
     for (const {target, index, name, row} of reportPageEntries(content, state.page)) {
         const card = reportFactElement('article', undefined, 'consulting-report-page-item');
@@ -102,6 +120,7 @@ function refreshConsultingReportPageItems() {
     }
 }
 function reportPageEntries(content, pageNumber) {
+    if (content.strategyVersion === 1) return [];
     const entries = [];
     const roles = { recommendation:'권고 근거', priority:'우선 조건', strength:'성적의 강점', constraint:'제약', implication:'반영 효과', interpretation:'지원 범위 해석', rationale:'선택 이유', change_reason:'B안 선택 이유', benefit:'얻는 점', tradeoff:'감수할 점', switch_condition:'선택을 바꿀 조건', alternative:'조건부 대안', check:'추가 확인' };
     const page = content.pages[pageNumber - 1];
@@ -163,7 +182,7 @@ async function selectConsultingReportPdfPage(value, relative = false, automatic 
             url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
             s.urls.set(page,url);
         }
-        frame.title = `${page}페이지 · ${consultingReportPageTitles[page - 1]}`;
+        frame.title = `${page}페이지 · ${consultingReportTitles(artifact)[page - 1]}`;
         frame.src = url + '#toolbar=0&view=Fit';
         frame.hidden = false;
         reportPdfNode('consultingReportPageExpand').hidden = false;
@@ -185,7 +204,11 @@ function renderConsultingReportPages(view) {
     if (!artifact && consultingReportPages.artifact) resetConsultingReportPages();
     panel.hidden = !artifact && !(consultingReportContent?.shared && consultingReportContent.record);
     const select = reportPdfNode('consultingReportPageSelect');
-    if (!select.options.length) consultingReportPageTitles.forEach((title, index) => select.add(new Option(`${index + 1}. ${title}`,String(index + 1))));
+    consultingReportTitles(artifact).forEach((title, index) => {
+        const text = String(index + 1) + '. ' + title;
+        if (!select.options[index]) select.add(new Option(text,String(index + 1)));
+        else if (select.options[index].text !== text) select.options[index].text = text;
+    });
     select.disabled = !artifact && !view.draftRequestId;
     if (!artifact) {
         select.value = String(consultingReportPages.page);

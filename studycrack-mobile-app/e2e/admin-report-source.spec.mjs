@@ -348,7 +348,7 @@ async function prepare(page, options = {}) {
                 }
                 state.versions.push(structuredClone(state.ws.summary)); state.ws.history.unshift({ revision, savedAt: state.ws.summary.savedAt });
                 if (state.failRefreshAfterSave) state.failGet = true;
-                data = { caseId, revision, caseRevision: state.ws.caseRevision, unchanged: false };
+                data = { caseId, revision, savedAt:state.ws.summary.savedAt, caseRevision: state.ws.caseRevision, unchanged: false };
             } else if (input.type === 'admin_freeze_report_source') {
                 state.ws.frozen = { revision: 1, frozenAt: '2026-12-08T03:02:00.000Z', references: {} }; state.ws.pipelineVersion = 'prepared'; state.ws.sourceStatus.status = 'current';
                 if (options.unfrozen) {
@@ -429,7 +429,7 @@ async function prepare(page, options = {}) {
             return { json: async () => ({ success: true, data }) };
         };
     }, { caseId, options, agenda: agendaFixture() });
-    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
+    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-vocational.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
     await page.locator('a[onclick="showSection(\'consulting\')"]').click();
     // 진학사 계정 자동 검증 임시 중지
     // if (options.referenceStatus === 'submitted') {
@@ -2108,4 +2108,59 @@ test('직접 입력 후보로 위험 배분이 깨지면 채택 전에 PDF 생�
     await form.getByRole('button',{name:'합격 가능성 계산'}).click();
     await expect(dialog).toContainText('다른 군의 후보를 조정해야 검수용 PDF를 만들 수 있습니다.');
     await expect(dialog.getByRole('button',{name:'이 후보 채택'})).toBeEnabled();
+});
+
+test('후속 기록만 저장한 뒤 전문대·병행 전략에서 검토한 후보와 합의 조건을 다시 확인한다', async ({page}) => {
+    await prepare(page);
+    await openReportStage(page,'strategy');
+    const board = page.locator('#consultingReportStrategyBoard');
+    const vocational = board.locator('#consultingVocationalChoices');
+    const type = board.getByRole('combobox', { name:'보고서 유형',exact:true });
+    await expect(vocational).toBeHidden();
+    await type.selectOption('vocational');
+    await expect(board.locator('#consultingStrategyPlan')).toBeHidden();
+    await vocational.getByRole('button',{name:'전문대 후보 추가'}).click();
+    const card = vocational.locator('[data-vocational]');
+    const fields = {school:'예시전문대학교',major:'사회복지과',track:'일반전형',reason:'현장 실습 중심 교육',eligibility:'지원 자격과 복수지원 제한 확인',method:'교과 반영',
+        schedule:'모집요강 접수와 등록 일정 검토 완료',source:'2027학년도 정시 모집요강 6쪽',checkedAt:'2026-12-01',notes:'통학권에 맞는 단독 후보로 등록 전 교통편 재확인'};
+    for (const [key,value] of Object.entries(fields)) await card.locator('[data-key="' + key + '"]').fill(value);
+    await card.getByRole('checkbox').check();
+    await card.locator('[data-key="checkedAt"]').fill('2026-12-02');
+    await expect(card.getByRole('checkbox')).not.toBeChecked();
+    await card.getByRole('checkbox').check();
+    await board.getByRole('button',{name:'외부 상담 추가'}).click();
+    await board.getByRole('button',{name:'후속 상담 추가'}).click();
+    const entry = board.locator('#consultingFollowUps');
+    await entry.getByRole('combobox',{name:'상담 상대'}).selectOption('guardian');
+    await entry.getByLabel('내부 메모 (담당자용)').fill('관리자 검토 전용');
+    await expect(entry.getByRole('checkbox')).toBeDisabled();
+    await board.getByRole('button',{name:'기록만 저장'}).click();
+    await expect(board.locator('#consultingFollowUpStatus')).toContainText('후속 기록을 저장했습니다');
+    expect(await page.evaluate(() => window.__reportSource.ws.summary.content.strategy)).toBeUndefined();
+    await expect(card.locator('[data-key="school"]')).toHaveValue(fields.school);
+    await expect(board.locator('#consultingStrategyReviewLine')).not.toContainText('관리자 검토 전용');
+    page.once('dialog',dialog => dialog.accept());
+    await board.getByRole('button',{name:'전략 확정하고 후보 비교'}).click();
+    await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 3');
+    await openReportStage(page,'strategy');
+    await expect(type).toHaveValue('vocational');
+    await expect(card.locator('[data-key="checkedAt"]')).toHaveValue('2026-12-02');
+    await expect(card.getByRole('checkbox')).toBeChecked();
+    await type.selectOption('regular');
+    await expect(vocational).toBeHidden();
+    await expect(board.locator('#consultingStrategyTransfer')).toContainText(fields.school);
+    await type.selectOption('mixed');
+    await expect(card.locator('[data-key="school"]')).toHaveValue(fields.school);
+    await openNativeDisclosure(board.locator('#consultingStrategyPlan'));
+    await board.getByRole('button',{name:'가군 후보 추가'}).click();
+    await board.getByLabel('가군 대학',{exact:true}).fill('예시대학교');
+    await board.getByLabel('학생과 확인한 상태').selectOption('agreed');
+    page.once('dialog',dialog => dialog.accept());
+    await board.getByRole('button',{name:'전략 확정하고 후보 비교'}).click();
+    await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 4');
+    const saved = await page.evaluate(() => window.__reportSource.ws.summary.content);
+    expect(saved.strategy).toMatchObject({reportType:'mixed',confirmed:true,choices:[{group:'ga',school:'예시대학교',status:'agreed',major:''}],
+        vocational:[{school:fields.school,checkedAt:'2026-12-02',confirmed:true}]});
+    expect(saved.followUps[0]).toMatchObject({party:'guardian',applied:false});
+    expect(saved.meeting.channel).toBe('site');
 });
