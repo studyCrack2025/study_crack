@@ -127,6 +127,7 @@
     "js/admin/consulting-operations.js",
     "js/admin/consulting-preparation.js",
     "js/admin/consulting-data-readiness.js",
+    "js/admin/consulting-report-choice-search.js",
     "js/admin/consulting-report-source.js",
     "js/admin/consulting-report-vocational.js",
     "js/admin/consulting-report-facts.js",
