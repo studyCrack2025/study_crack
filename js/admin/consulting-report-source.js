@@ -592,6 +592,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function resetConsultingReportSource() {
+    closeStrategySearches();
     clearConsultingReference();
     consultingReportSourceGeneration++;
     resetConsultingReportDraft();
@@ -1201,26 +1202,53 @@ function readStrategyRows(id) {
     return [...consultingReportNode(id).children].map(row => row.readStrategyRow());
 }
 
-function removeStrategyRow(row, title, after) {
+function closeStrategySearches() {
+    for (const row of consultingReportNode('consultingStrategyChoices').children) row.closeChoiceSearch?.();
+}
+
+function removeStrategyRow(row, title, after, actions = row) {
     const remove = reportSourceElement('button', title, 'consulting-btn consulting-btn-secondary');
     remove.type = 'button';
     remove.addEventListener('click', () => {
         if (!confirm(title + '할까요? 저장 전까지는 기존 기록이 유지됩니다.')) return;
-        const trigger = row.parentElement.parentElement.querySelector('button:not([disabled])');
+        const panel = row.parentElement.parentElement;
+        const trigger = row.dataset.group ? panel.querySelector('[data-add-choice="' + row.dataset.group + '"]')
+            : panel.querySelector('button:not([disabled])');
+        row.closeChoiceSearch?.();
         row.remove();
         after();
         trigger?.focus();
     });
-    row.append(remove);
+    actions.append(remove);
 }
 
 function addStrategyRow(item, isChoice) {
     const row = reportSourceElement('div', undefined, 'consulting-report-source-entry consulting-report-source-grid');
     const group = strategyGroupNames[item.group];
+    const heading = isChoice ? reportSourceElement('div', undefined, 'consulting-choice-heading consulting-report-source-wide') : row;
+    let unitId = item.unitId || '';
+    let search;
     if (isChoice) {
-        const label = reportSourceElement('strong', group + ' 상담 후보');
-        row.append(label);
-        strategyInput(row, 'status', '학생과 확인한 상태', reportSourceSelect([['review', '검토 중'], ['agreed', '학생과 합의'], ['withdrawn', '철회']], item.status));
+        row.dataset.group = item.group;
+        heading.append(reportSourceElement('strong', group + ' 상담 후보'));
+        const status = strategyInput(heading, 'status', '학생과 확인한 상태', reportSourceSelect([['review', '검토 중'], ['agreed', '학생과 합의'], ['withdrawn', '철회']], item.status));
+        row.append(heading);
+        const keys = ['school','major','campus','track'];
+        search = createReportChoiceSearch(row, item.group, choice => {
+            const previous = strategyRowValues(row);
+            const changed = keys.some(key => previous[key] !== choice[key]) || (unitId && unitId !== choice.unitId);
+            if (changed && previous.school) status.value = 'review';
+            for (const key of keys) row.querySelector('[data-strategy-key="' + key + '"]').value = choice[key];
+            unitId = choice.unitId;
+            changeReportStrategy();
+            status.focus({ preventScroll: true });
+        });
+        row.addEventListener('input', event => {
+            if (!keys.includes(event.target.dataset.strategyKey)) return;
+            if (status.value === 'agreed') status.value = 'review';
+            unitId = '';
+            row.closeChoiceSearch();
+        });
     }
     const school = strategyInput(row,'school', isChoice ? group + ' 대학' : '제외 대학',reportSourceInput(item.school, 140));
     strategyInput(row,'major', isChoice ? '학과·모집단위' : '제외 학과·모집단위',reportSourceInput(item.major, 140));
@@ -1234,12 +1262,11 @@ function addStrategyRow(item, isChoice) {
     if (isChoice) strategyInput(row, 'evidence', '근거가 된 발언·시각 (담당자용)', reportSourceInput(item.evidence, 350, true), true);
     row.readStrategyRow = () => {
         const values = strategyRowValues(row);
-        const same = ['school','major','campus','track'].every(k => values[k] === (item[k] || ''));
-        return isChoice ? { ...values, group:item.group, unitId:same ? item.unitId || '' : '' } : values;
+        return isChoice ? { ...values, group:item.group, unitId } : values;
     };
-    removeStrategyRow(row,isChoice ? '후보 삭제' : '제외 조건 삭제', () => changeReportStrategy());
+    removeStrategyRow(row,isChoice ? '후보 삭제' : '제외 조건 삭제', () => changeReportStrategy(),heading);
     consultingReportNode(isChoice ? 'consultingStrategyChoices' : 'consultingStrategyExclusions').append(row);
-    return school;
+    return search || school;
 }
 
 function addStrategyFollowUp(item, audit) {
@@ -1471,6 +1498,7 @@ function renderStrategyBoard(data,content,completedSite) {
         origin:strategy.origin,repeatStudyAllowed:strategy.repeatStudyAllowed,dormitoryAllowed:strategy.dormitoryAllowed};
     for (const [name,val] of Object.entries(values)) strategyField(name).value = val ?? '';
     board.querySelectorAll('details').forEach(el => { el.open = false; });
+    closeStrategySearches();
     for (const id of ['consultingStrategyChoices','consultingStrategyExclusions','consultingFollowUps']) consultingReportNode(id).replaceChildren();
     for (const choice of strategy.choices || []) addStrategyRow(choice,true);
     for (const exclusion of strategy.exclusions || []) addStrategyRow(exclusion,false);
@@ -1486,9 +1514,13 @@ function renderStrategyBoard(data,content,completedSite) {
     if (board.dataset.bound) return;
     board.dataset.bound = 'yes';
     const changed = event => {
+        if (event.target.closest('.consulting-choice-search')) return;
         const name = event.target.name;
         if (event.type === 'change' && event.target.tagName !== 'SELECT') return;
-        if (name === 'reportType' && typeof updateVocationalVisibility === 'function') updateVocationalVisibility();
+        if (name === 'reportType') {
+            closeStrategySearches();
+            if (typeof updateVocationalVisibility === 'function') updateVocationalVisibility();
+        }
         if (name === 'direction') strategySummary().riskTolerance.value = event.target.value === 'custom' ? 'unconfirmed' : event.target.value;
         if (name === 'directionReason') strategySummary().riskReason.value = event.target.value;
         changeReportStrategy(Boolean(event.target.closest('#consultingFollowUps')));

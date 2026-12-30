@@ -356,6 +356,17 @@ async function prepare(page, options = {}) {
                     Object.assign(state.ws.reportFacts, { canCalculate: true, sourceRevision: state.ws.frozen.revision, sourceDigest: state.ws.sourceDigest });
                 }
                 data = { caseId, frozen: state.ws.frozen, unchanged: false };
+            } else if (input.type === 'admin_list_report_portfolio_candidates' && input.data.mode === 'strategy') {
+                const { group, query, offset } = input.data;
+                if (query === '이전검색') await new Promise(resolve => { state.releaseStrategySearch = resolve; });
+                if (query === '조회실패') throw Object.assign(new Error('검색 실패'), { status: 503 });
+                const majors = query === '연세대' ? ['사학과', ...Array.from({ length: 19 }, (_, i) => '예시학과 ' + (i + 1)), '국어국문학과']
+                    : query === '다른군' ? [] : [query === '이전검색' ? '이전학과' : '사학과'];
+                const items = majors.slice(offset, offset + 20).map((major, i) => ({
+                    unitId: 'UNIT_REF_U_' + group.toUpperCase() + '_' + (offset + i), group, university: '연세대학교',
+                    major, campus: '모집단위별 캠퍼스 확인 대기', displayCampus: '신촌캠퍼스', track: '일반전형', requirements: ['학생부']
+                }));
+                data = { items, total: majors.length, nextOffset: majors.length > offset + 20 ? offset + 20 : null, otherGroups: majors.length ? [] : ['na'] };
             } else if (input.type === 'admin_list_report_portfolio_candidates') {
                 const candidate = state.portfolioCandidate;
                 const allowed = { unitId: candidate.admissionUnitId, university: candidate.universityName, major: candidate.admissionUnitName,
@@ -429,7 +440,7 @@ async function prepare(page, options = {}) {
             return { json: async () => ({ success: true, data }) };
         };
     }, { caseId, options, agenda: agendaFixture() });
-    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-vocational.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
+    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-vocational.js', 'js/admin/consulting-report-choice-search.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
     await page.locator('a[onclick="showSection(\'consulting\')"]').click();
     // 진학사 계정 자동 검증 임시 중지
     // if (options.referenceStatus === 'submitted') {
@@ -2108,6 +2119,121 @@ test('직접 입력 후보로 위험 배분이 깨지면 채택 전에 PDF 생�
     await form.getByRole('button',{name:'합격 가능성 계산'}).click();
     await expect(dialog).toContainText('다른 군의 후보를 조정해야 검수용 PDF를 만들 수 있습니다.');
     await expect(dialog.getByRole('button',{name:'이 후보 채택'})).toBeEnabled();
+});
+
+async function addStrategyChoice(page, group) {
+    await prepare(page);
+    await openReportDetails(page, 'consultingStrategyPlan');
+    const plan = page.locator('#consultingStrategyPlan');
+    await plan.getByRole('button', { name: group + ' 후보 추가', exact: true }).click();
+    const row = plan.locator('#consultingStrategyChoices');
+    const results = row.getByRole('region', { name: group + ' 후보 검색 결과', exact: true });
+    return {
+        row, results, search: row.getByRole('searchbox', { name: group + ' 대학·학과 검색', exact: true }),
+        school: row.getByLabel(group + ' 대학', { exact: true }), major: row.getByLabel('학과·모집단위', { exact: true }),
+        campus: row.getByLabel('캠퍼스', { exact: true }), track: row.getByLabel('전형', { exact: true }),
+        status: row.getByLabel('학생과 확인한 상태', { exact: true }),
+        history: results.getByRole('button', { name: '연세대학교 사학과 신촌캠퍼스 일반전형 선택', exact: true })
+    };
+}
+
+async function saveStrategyChoices(page, revision) {
+    await openReportDetails(page);
+    await page.locator('#consultingReportSaveSummary').click();
+    await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 ' + revision);
+    return page.evaluate(() => window.__reportSource.ws.summary.content.strategy.choices);
+}
+
+test('상담 조합 검색은 후보 생성 전 군별로 더 보고 전형을 저장하며 재진입 후 직접 수정하면 연결을 해제한다', async ({ page }) => {
+    const { results, search, school, major, campus, track, status, history } = await addStrategyChoice(page, '가군');
+    await search.fill('연세대');
+    await expect(history).toBeVisible();
+    await results.getByRole('button', { name: '검색 결과 더 보기', exact: true }).click();
+    await expect(results.getByRole('button', { name: '연세대학교 국어국문학과 신촌캠퍼스 일반전형 선택', exact: true })).toBeVisible();
+    const requests = await page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_list_report_portfolio_candidates').map(c => c.data));
+    expect(requests).toEqual([0, 20].map(offset => ({ caseId, expectedCaseRevision: 7, mode: 'strategy', group: 'ga', query: '연세대', offset })));
+    await page.setViewportSize({ width: 320, height: 900 });
+    for (const panel of [results, page.locator('#consultingWorkspaceReport')]) {
+        expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    }
+    await history.click();
+    await expect(school).toHaveValue('연세대학교');
+    await expect(major).toHaveValue('사학과');
+    await expect(campus).toHaveValue('신촌캠퍼스');
+    await expect(track).toHaveValue('일반전형');
+    await expect(status).toHaveValue('review');
+    await expect(page.locator('#consultingPlanLine')).toContainText('가군 연세대학교 사학과 (검토)');
+    expect(await page.evaluate(() => window.__reportSource.calls.some(c => ['admin_save_report_consultation_summary', 'admin_freeze_report_source',
+        'admin_calculate_report_facts', 'admin_edit_report_portfolio'].includes(c.type)))).toBe(false);
+    const selected = { group: 'ga', school: '연세대학교', major: '사학과', campus: '신촌캠퍼스', track: '일반전형', unitId: 'UNIT_REF_U_GA_0', status: 'review' };
+    expect(await saveStrategyChoices(page, 2)).toMatchObject([selected]);
+    await openReportDetails(page, 'consultingStrategyPlan');
+    await expect(major).toHaveValue('사학과');
+    await expect(campus).toHaveValue('신촌캠퍼스');
+    await status.selectOption('agreed');
+    await major.fill('직접입력학과');
+    await expect(status).toHaveValue('review');
+    expect(await saveStrategyChoices(page, 3)).toMatchObject([{ ...selected, major: '직접입력학과', unitId: '' }]);
+});
+
+test('상담 조합 검색만으로 확정이 풀리지 않고 대학만 선택하면 기존 모집단위와 합의 상태를 비운다', async ({ page }) => {
+    const { results, search, school, major, campus, track, status, history } = await addStrategyChoice(page, '나군');
+    await search.fill('연세대 사학');
+    await search.press('Enter');
+    await history.click();
+    await status.selectOption('agreed');
+    const board = page.locator('#consultingReportStrategyBoard');
+    page.once('dialog', dialog => dialog.accept());
+    await board.getByRole('button', { name: '전략 확정하고 후보 비교', exact: true }).click();
+    await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 2');
+    expect(await page.evaluate(() => window.__reportSource.ws.summary.content.strategy)).toMatchObject({
+        confirmed: true, choices: [{ group: 'na', unitId: 'UNIT_REF_U_NA_0', school: '연세대학교', major: '사학과', status: 'agreed' }]
+    });
+    await openReportDetails(page, 'consultingStrategyPlan');
+    await expect(school).toHaveValue('연세대학교');
+    await search.fill('연세대 사학');
+    await expect(history).toBeVisible();
+    await results.getByRole('button', { name: '검색 결과 닫기', exact: true }).click();
+    await expect(history).toBeHidden();
+    await expect(page.locator('#consultingReportDirty')).toHaveText('');
+    await expect(board.locator('#consultingStrategyReviewLine')).toContainText('전략 확정');
+    await expect(status).toHaveValue('agreed');
+    await search.fill('연세대학교');
+    await results.getByRole('button', { name: '연세대학교 대학만 선택', exact: true }).click();
+    await expect(school).toHaveValue('연세대학교');
+    for (const field of [major, campus, track]) await expect(field).toHaveValue('');
+    await expect(status).toHaveValue('review');
+    await expect(board.locator('#consultingStrategyReviewLine')).toContainText('전략 확인 전');
+    expect(await saveStrategyChoices(page, 3)).toMatchObject([{ group: 'na', school: '연세대학교', major: '', campus: '', track: '', unitId: '', status: 'review' }]);
+    await openReportDetails(page, 'consultingStrategyPlan');
+    await status.selectOption('agreed');
+    await school.fill('다른대학교');
+    await expect(status).toHaveValue('review');
+});
+
+test('상담 조합 검색에서 타 군 안내·늦은 응답·조회 실패가 직접 입력한 후보를 덮지 않는다', async ({ page }) => {
+    const { row, results, search, school, major, history } = await addStrategyChoice(page, '다군');
+    await school.fill('직접입력대학교');
+    await major.fill('직접입력학과');
+    await search.fill('다른군');
+    await expect(row).toContainText('다군에 일치하는 후보가 없습니다. 나군에서 검색해 보세요.');
+    await expect(results.getByRole('button', { name: /선택$/ })).toHaveCount(0);
+    await search.fill('이전검색');
+    await page.waitForFunction(() => Boolean(window.__reportSource.releaseStrategySearch));
+    await search.fill('연세대 사학');
+    await expect(history).toBeVisible();
+    await page.evaluate(async () => {
+        window.__reportSource.releaseStrategySearch();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await expect(history).toBeVisible();
+    await expect(results).not.toContainText('이전학과');
+    await search.fill('조회실패');
+    await expect(row).toContainText('후보를 불러오지 못했습니다. 다시 검색하거나 아래에 직접 입력하세요.');
+    await expect(history).toBeHidden();
+    await expect(school).toHaveValue('직접입력대학교');
+    await expect(major).toHaveValue('직접입력학과');
+    expect(await saveStrategyChoices(page, 2)).toMatchObject([{ group: 'da', school: '직접입력대학교', major: '직접입력학과', unitId: '' }]);
 });
 
 test('후속 기록만 저장한 뒤 전문대·병행 전략에서 검토한 후보와 합의 조건을 다시 확인한다', async ({page}) => {
