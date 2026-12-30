@@ -259,6 +259,7 @@ async function prepare(page, options = {}) {
                 if (state.deferGet) await new Promise(resolve => { state.resolveGet = () => { state.deferGet = false; resolve(); }; });
                 if (state.failGet) throw Object.assign(new Error('자료를 다시 불러오지 못했습니다.'), { status: 503 });
                 data = structuredClone(state.ws);
+                if (options.productionFromDev) Object.assign(data, { stage:'PROD', fromDevelopment:true, manualEntryMode: options.productionFromDev });
                 if (options.referenceView) data.canViewReportReference = true;
                 if (state.admissionOffline) {
                     data.sourceStatus.status = 'unverified';
@@ -362,7 +363,10 @@ async function prepare(page, options = {}) {
                 data = { schools: [{ name: allowed.university, key: 'UNIV_' + 'd'.repeat(32), count: 1 }], items: options.legacyPortfolio ? [{ ...allowed, unitId: 'UNIT_BLOCKED_GA', university: '겹쳤던대학교', universityLimitReached: true }, allowed] : options.scoreOnly ? [allowed, { ...allowed, unitId: 'UNIT_SCORE_NA', major: '참고학과' }] : [allowed], nextOffset: null };
             } else if (input.type === 'admin_edit_report_portfolio') {
                 const { action, plan, group } = input.data, workspace = state.ws.reportFacts;
-                if (input.data.manual && ['preview','select'].includes(action)) {
+                if (action === 'trial') {
+                    data = { trialOnly: true, percent: 64, riskBand: 'neutral' };
+                } else if (input.data.manual && ['preview','select'].includes(action)) {
+                    if (options.manualRejected) throw Object.assign(new Error('상담 정리의 입력 형식을 확인해주세요.'), { code:'INVALID_REPORT_SOURCE_INPUT' });
                     if (input.data.manual.school === '새로운대학교') {
                         throw Object.assign(new Error('기존 자료와 일치합니다.'), { code: 'REPORT_PORTFOLIO_ALREADY_LISTED' });
                     }
@@ -375,7 +379,7 @@ async function prepare(page, options = {}) {
                             referenceYear: null, targetYear: 2027, bundleDigest: 'sha256:'+'2'.repeat(64), probability: null, referenceBounds: null,
                             indexRange: null, referenceIndex: 67, empiricallyCalibrated: false, personalEligibilityApproved: false, publicationReady: false,
                             offerEstimate: {scope: 'converted_score', policy: 'consulting-offer-estimate-1.1.0', percent: 67, low: 64, high: 70} } };
-                    if (action === 'preview') data = { candidate, previewDigest: 'test-preview' };
+                    if (action === 'preview') data = { candidate, previewDigest: 'test-preview', plan: { complete:true, riskSatisfied:!options.riskConflict } };
                     else {
                         const result = structuredClone(workspace.record.result);
                         result.facts.push(candidate);
@@ -2048,4 +2052,60 @@ test('등록된 학과를 직접 입력하면 기존 후보 검색으로 이어�
     const units = edit.getByRole('list', { name: '대학·학과 검색 결과' });
     await expect(units.getByRole('button', { name: /새로운대학교 경영학과.*점수 비교/ })).toBeVisible();
     expect(await page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_edit_report_portfolio').map(c => c.data.action))).toEqual(['preview']);
+});
+
+async function openManualGa(page, options) {
+    await prepare(page, { facts:true, withFactsResult:true, withContent:true, portfolio:true, ...options });
+    const slot = page.locator('[data-portfolio-slot="A.ga"]');
+    await slot.getByRole('button', { name: 'A안 가군 후보 바꾸기', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: /A안 가군 후보 비교/ });
+    await dialog.getByRole('button', {name:'직접 입력',exact:true}).click();
+    const form = dialog.locator('#consultingReportManualForm');
+    for (const [field,value] of Object.entries({school:'목포해양대학교',major:'조선해양공학과',score:'580',pass:'515',registered70:'670'})) {
+        await form.locator('[name="'+field+'"]').fill(value);
+    }
+    return {dialog,form};
+}
+
+test('직접 입력 지원 전 운영 접수를 개발 화면에서 열면 점수만 시험 계산하고 채택하지 않는다', async ({page}) => {
+    await page.setViewportSize({width:390,height:810});
+    const {dialog,form} = await openManualGa(page,{productionFromDev:'trial'});
+    await expect(dialog).toContainText('운영 접수');
+    await expect(form).toContainText('후보는 저장되지 않습니다');
+    await form.getByRole('button',{name:'점수만 시험 계산'}).click();
+    const status = dialog.locator('#consultingReportPortfolioStatus');
+    await expect(status).toContainText('64% · 소신');
+    const comparison = dialog.locator('#consultingReportPortfolioComparison');
+    await expect(comparison).toBeVisible();
+    await expect(comparison).toContainText('+65점');
+    await expect(comparison).toContainText('-90점');
+    await expect(comparison).toContainText('점수 차이가 큽니다');
+    await expect(status).toContainText('저장 안 됨');
+    await expect(dialog.getByRole('button',{name:'이 후보 채택'})).toHaveCount(0);
+    expect(await page.evaluate(()=>window.__reportSource.calls.filter(x=>x.type==='admin_edit_report_portfolio').map(x=>x.data)))
+        .toEqual([{action:'trial',scores:{score:580,pass:515,registered70:670,maximumScore:null,capacity:null}}]);
+    expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    await comparison.getByRole('button',{name:'입력값 수정'}).click();
+    await expect(form.locator('[name="score"]')).toHaveValue('580');
+    await form.locator('[name="score"]').fill('610');
+    await expect(comparison).toBeHidden();
+    await expect(status).toHaveText('');
+});
+
+test('직접 입력 요청이 구버전에서 거절되면 운영 접수 안내와 입력값을 유지한다', async ({page}) => {
+    const {dialog,form} = await openManualGa(page,{productionFromDev:'portfolio',manualRejected:true});
+    await expect(form).toContainText('실제 운영 보고서');
+    await form.getByRole('button',{name:'합격 가능성 계산'}).click();
+    await expect(dialog).toContainText('운영 접수에서 직접 입력 요청을 처리하지 못했습니다');
+    await expect(dialog).not.toContainText('상담 정리의 입력 형식');
+    await expect(form.locator('[name="score"]')).toHaveValue('580');
+    await expect(dialog.getByRole('button',{name:'이 후보 채택'})).toHaveCount(0);
+});
+
+test('직접 입력 후보로 위험 배분이 깨지면 채택 전에 PDF 생성 조건을 안내한다', async ({page}) => {
+    const {dialog,form} = await openManualGa(page,{riskConflict:true});
+    await expect(dialog).toContainText('개발 접수');
+    await form.getByRole('button',{name:'합격 가능성 계산'}).click();
+    await expect(dialog).toContainText('다른 군의 후보를 조정해야 검수용 PDF를 만들 수 있습니다.');
+    await expect(dialog.getByRole('button',{name:'이 후보 채택'})).toBeEnabled();
 });

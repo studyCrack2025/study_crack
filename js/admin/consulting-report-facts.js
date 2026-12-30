@@ -494,12 +494,19 @@ function resetConsultingReportPortfolio() {
     closeConsultingReportPortfolio();
 }
 
+function isReportProductionFromDev(source) {
+    return source?.stage === 'PROD' && (source.fromDevelopment === true || (typeof IS_DEV !== 'undefined' && IS_DEV));
+}
+
 function openConsultingReportPortfolio(plan, group, show = true) {
     if (!reportPortfolioWritable()) return;
     closeConsultingReportPortfolio();
-    consultingReportPortfolioSlot = { plan, group, items: [], query: '', nextOffset: null, candidate: null };
+    const production = isReportProductionFromDev(consultingReportSource);
+    const trialOnly = production && consultingReportSource.manualEntryMode === 'trial';
+    consultingReportPortfolioSlot = { plan, group, items: [], query: '', nextOffset: null, candidate: null, trialOnly };
     reportFactsNode('consultingReportCandidateQuery').value = '';
-    reportFactsNode('consultingReportPortfolioTitle').textContent = `${plan}안 ${reportFactGroups[group]} 후보 비교`;
+    reportFactsNode('consultingReportPortfolioTitle').textContent = plan + '안 ' + reportFactGroups[group] + ' 후보 비교' +
+        (production ? ' · 운영 접수' : consultingReportSource.stage === 'DEV' ? ' · 개발 접수' : '');
     const editor = reportFactsNode('consultingReportPortfolioEditor');
     if (show) {
         if (!attachReportPortfolioEditor(consultingReportPortfolioSlot)) return closeConsultingReportPortfolio();
@@ -562,6 +569,13 @@ function setReportEntryMode(manual) {
         reportFactsNode('consultingReportCandidateQuery').focus();
         return;
     }
+    const formHint = form.querySelector('.consulting-caption');
+    formHint.textContent = slot.trialOnly
+        ? '운영 접수입니다. 직접 입력한 점수만 시험 계산하며 후보는 저장되지 않습니다. 교체와 보고서 생성은 개발 접수에서 시험하세요.'
+        : isReportProductionFromDev(consultingReportSource)
+            ? '운영 접수입니다. 이 후보를 채택하면 실제 운영 보고서에 반영됩니다.'
+            : '목록에 없는 모집단위를 입력하세요. 세 점수는 같은 전형의 환산 기준으로 입력해 주세요.';
+    form.querySelector('[type="submit"]').textContent = slot.trialOnly ? '점수만 시험 계산' : '합격 가능성 계산';
     const result = consultingReportFacts.record.result;
     const currentId = result['plan'+slot.plan].slots.find(row => row.group === slot.group)?.factId;
     const previous = result.facts.find(row => row.admissionUnitId === currentId)?.referenceComparison?.manual;
@@ -614,7 +628,68 @@ function previewManualCandidate() {
     if (data.registered70 <= data.pass) return fail('registered70','예상 70% 컷은 예상 합격선보다 높아야 합니다.');
     if (data.maximumScore !== null && data.maximumScore < Math.max(data.score,data.registered70)) return fail('maximumScore','학생 점수나 예상 컷이 만점을 넘습니다. 가산점을 포함한 만점을 확인해주세요.');
     if (data.capacity !== null && (!Number.isInteger(data.capacity) || data.capacity < 1 || data.capacity > 100000)) return fail('capacity','최초 모집인원은 1~100,000 사이의 정수로 입력해주세요.');
+    if (slot.trialOnly) return trialReportScores(slot, data);
     return editConsultingReportPortfolio('preview', null, false, {...data, group:slot.group});
+}
+
+function manualEntryBackButton() {
+    return reportPortfolioButton('입력값 수정', () => {
+        showPortfolioPane('manual');
+        reportFactsNode('consultingReportManualForm').elements.school.focus();
+    });
+}
+
+async function trialReportScores(slot, input) {
+    const {score, pass, registered70, maximumScore, capacity} = input;
+    const source = consultingReportSource;
+    const request = ++consultingReportPortfolioRequest;
+    clearPortfolioPreview(slot);
+    consultingReportPortfolioBusy = true;
+    updateConsultingReportSourceButtons();
+    reportPortfolioStatus('입력한 점수만 시험 계산하고 있습니다.', 'loading');
+    try {
+        const result = await requestConsultingAdmin('admin_edit_report_portfolio', {
+            action: 'trial', scores: {score, pass, registered70, maximumScore, capacity}
+        });
+        if (request !== consultingReportPortfolioRequest || !reportPortfolioOwns(slot, source)) return;
+        const bands = { ...reportFactBandLabels, neutral:'소신', challenge:'상향' };
+        if (result?.trialOnly !== true || !Number.isInteger(result.percent) || result.percent < 2 || result.percent > 98 ||
+            !Object.hasOwn(bands, result.riskBand)) throw new Error('시험 계산 결과를 확인할 수 없습니다.');
+        const pane = reportFactsNode('consultingReportPortfolioComparison');
+        const card = reportFactElement('article', undefined, 'consulting-report-fact-card');
+        const head = reportFactElement('div', undefined, 'consulting-report-fact-head');
+        head.append(reportFactElement('h4', input.school), reportFactElement('p', input.major, 'consulting-report-fact-major'));
+        card.append(head);
+        appendReportFactValues(card, [
+            ['학생 환산점수', reportFactNumber(score) + '점'],
+            ['예상 합격선', reportFactNumber(pass) + '점'],
+            ['합격선 대비', reportFactDelta(score - pass)],
+            ['예상 70% 컷', reportFactNumber(registered70) + '점'],
+            ['70% 컷 대비', reportFactDelta(score - registered70)]
+        ], '입력한 점수만으로 계산했습니다. 지원 자격과 조합은 검토하지 않았습니다.');
+        const warning = manualScoreWarning(input);
+        if (warning) card.append(reportFactElement('p', warning, 'consulting-report-source-notice'));
+        pane.replaceChildren(manualEntryBackButton(), card);
+        pane.hidden = false;
+        showPortfolioPane('compare');
+        pane.parentElement.scrollTop = 0;
+        reportPortfolioStatus('시험 계산 약 ' + result.percent + '% · ' + bands[result.riskBand] + ' · 저장 안 됨', 'success');
+    } catch (error) {
+        if (request === consultingReportPortfolioRequest && reportPortfolioOwns(slot, source)) {
+            reportPortfolioStatus(error.code === 'INVALID_REPORT_SOURCE_INPUT' ? '개발 환경에 시험 계산 기능이 적용됐는지 확인해주세요.'
+                : error.message || '시험 계산을 완료하지 못했습니다.', 'error');
+        }
+    } finally {
+        if (request === consultingReportPortfolioRequest) {
+            consultingReportPortfolioBusy = false;
+            updateConsultingReportSourceButtons();
+        }
+    }
+}
+
+function manualScoreWarning({score, pass, registered70}) {
+    return Math.max(score, registered70) > pass * 1.25 || score < pass * 0.75
+        ? '점수 차이가 큽니다. 세 점수의 단위와 가산점을 확인해주세요.' : '';
 }
 
 function showPortfolioPane(name) {
@@ -743,19 +818,14 @@ function renderConsultingReportPortfolioComparison(data, unitId) {
     const manual = candidate.referenceComparison?.manual;
     if (manual) {
         slot.previewDigest = data.previewDigest;
-        const back = reportPortfolioButton('입력값 수정', () => {
-            showPortfolioPane('manual');
-            reportFactsNode('consultingReportManualForm').elements.school.focus();
-        });
-        pane.prepend(back);
+        pane.prepend(manualEntryBackButton());
         const missing = [!manual.maximumScore && '만점', !manual.capacity && '모집인원'].filter(Boolean);
         pane.append(reportFactElement('p', (missing.length ? missing.join('·') + ' 정보 없이 계산했습니다. ' : '') +
             '입력한 점수와 두 컷에 따른 추정치입니다. 전년도 변동은 반영되지 않습니다.', 'consulting-caption'));
-        if (Math.max(manual.score,manual.registered70) > manual.pass * 1.25 || manual.score < manual.pass * 0.75) {
-            pane.append(reportFactElement('p','점수 차이가 큽니다. 세 점수의 단위와 가산점을 확인해주세요.', 'consulting-report-source-notice'));
-        }
+        const warning = manualScoreWarning(manual);
+        if (warning) pane.append(reportFactElement('p', warning, 'consulting-report-source-notice'));
     }
-    if (data.plan?.complete && data.plan.riskSatisfied === false) pane.append(reportFactElement('p', '이 조합의 안정·적정·상향 배분을 다시 확인해주세요.', 'consulting-report-source-notice'));
+    if (data.plan?.complete && data.plan.riskSatisfied === false) pane.append(reportFactElement('p', '이 후보를 채택하면 위험 배분 조건이 충족되지 않습니다. 다른 군의 후보를 조정해야 검수용 PDF를 만들 수 있습니다.', 'consulting-report-source-notice'));
     if (candidate.admissionUnitId === previousId) return;
     const actions = reportFactElement('div', undefined, 'consulting-actions');
     const excludePrevious = document.createElement('input');
@@ -843,7 +913,11 @@ async function editConsultingReportPortfolio(action, unitId, excludePrevious = f
         if (reportPortfolioOwns(slot, source)) {
             const target = reportFactsNode('consultingReportPortfolioEditor');
             if (target.hidden) reportFactStatus(error.message || '후보 선택 조건을 저장하지 못했습니다.', 'error');
-            else if (manual && error.code === 'REPORT_PORTFOLIO_ALREADY_LISTED') {
+            else if (manual && error.code === 'INVALID_REPORT_SOURCE_INPUT') {
+                reportPortfolioStatus(isReportProductionFromDev(source)
+                    ? '운영 접수에서 직접 입력 요청을 처리하지 못했습니다. 운영 버전의 지원 여부를 확인하거나 개발 접수에서 시험해주세요.'
+                    : '직접 입력 요청을 처리하지 못했습니다. 작성 자료를 새로고침하고 이 접수 환경의 직접 입력 기능 적용 여부를 확인해주세요.', 'error');
+            } else if (manual && error.code === 'REPORT_PORTFOLIO_ALREADY_LISTED') {
                 reportPortfolioStatus('기존 자료에 같은 대학·학과가 있어 직접 입력할 수 없습니다. ', 'error');
                 reportFactsNode('consultingReportPortfolioStatus').append(reportPortfolioButton('기존 후보 찾기', () => {
                     if (!reportPortfolioWritable() || !reportPortfolioOwns(slot, source)) return;
