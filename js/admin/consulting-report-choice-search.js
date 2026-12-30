@@ -29,7 +29,7 @@ async function loadReportChoicePage(source, filters, signal, current) {
             const page = await requestConsultingAdmin(type, {
                 caseId:source.caseId, expectedCaseRevision:source.caseRevision, mode:'strategy', ...filters
             }, signal);
-            return { page, viewOnly:false };
+            return { page, fromPortfolio:false };
         } catch (error) {
             if (!current() || filters.offset !== 0 || error.status !== 400 || error.code !== 'INVALID_REPORT_SOURCE_INPUT') throw error;
             reportChoiceLegacySources.add(source);
@@ -41,7 +41,7 @@ async function loadReportChoicePage(source, filters, signal, current) {
         throw Object.assign(new Error(), { status:400, code:'INVALID_REPORT_SOURCE_INPUT' });
     }
     const page = await requestConsultingAdmin(type, { ...reportPortfolioBasis(source, facts), plan:'A', ...filters }, signal);
-    return { page, viewOnly:true };
+    return { page, fromPortfolio:true };
 }
 
 function createReportChoiceSearch(row, group, apply) {
@@ -99,7 +99,7 @@ function createReportChoiceSearch(row, group, apply) {
     }
     row.closeChoiceSearch = reset;
 
-    function choose(choice) {
+    function choose(choice, fromPortfolio) {
         if (!editable() || owner !== consultingReportSource || owner.caseRevision !== revision) {
             reset();
             message.textContent = '상담 내용이 변경됐습니다. 다시 검색하세요.';
@@ -107,33 +107,30 @@ function createReportChoiceSearch(row, group, apply) {
         }
         reset();
         input.value = '';
-        apply(choice);
-        message.textContent = (choice.major ? '학과와 전형을 채웠습니다.' : '대학만 선택했습니다.') + ' 학생과 확인한 상태를 점검하세요.';
+        apply(fromPortfolio ? { ...choice, unitId:'' } : choice);
+        message.textContent = name + (choice.major ? ' 입력란에 후보 정보를 채웠습니다.' : ' 대학만 입력했습니다.')
+            + (fromPortfolio ? ' 아직 저장되지 않았습니다. 조합 저장에는 보고서 기능 업데이트가 필요할 수 있습니다.'
+                : ' 학생과 확인한 상태를 점검하세요.');
     }
 
-    function appendItem(item, viewOnly) {
+    function appendItem(item, fromPortfolio) {
         const school = item.university;
         const campus = item.displayCampus || item.campus;
         if (!schools.has(school)) {
             schools.add(school);
             const heading = make('div', undefined, 'consulting-choice-school');
-            heading.append(make('strong', school));
-            if (!viewOnly) {
-                const only = action('대학만 선택', () => choose({ school, campus:'', major:'', track:'', unitId:'' }));
-                only.setAttribute('aria-label', school + ' 대학만 선택');
-                heading.append(only);
-            }
+            const only = action('대학만 선택', () => choose({ school, campus:'', major:'', track:'', unitId:'' }, fromPortfolio));
+            only.setAttribute('aria-label', school + ' 대학만 선택');
+            heading.append(make('strong', school), only);
             list.append(heading);
         }
         const { major, track, unitId } = item;
-        const option = viewOnly ? make('div', undefined, 'consulting-choice-option')
-            : action('', () => choose({ school, major, campus, track, unitId }), 'consulting-choice-option');
-        if (viewOnly) option.tabIndex = -1;
-        else option.setAttribute('aria-label', [school,major,campus,track,'선택'].filter(Boolean).join(' '));
+        const option = action('', () => choose({ school, major, campus, track, unitId }, fromPortfolio), 'consulting-choice-option');
+        option.setAttribute('aria-label', [school,major,campus,track,'선택'].filter(Boolean).join(' '));
         const description = make('span', undefined, 'consulting-choice-description');
         description.append(make('strong', school + ' · ' + major), make('span', [name,campus,track].filter(Boolean).join(' · ')));
-        option.append(description);
-        if (item.requirements?.length) option.append(make('small', item.requirements.join(' · ') + ' 확인 필요'));
+        if (item.requirements?.length) description.append(make('small', item.requirements.join(' · ') + ' 확인 필요'));
+        option.append(description, make('span', '선택', 'consulting-choice-pick'));
         list.append(option);
     }
 
@@ -160,7 +157,7 @@ function createReportChoiceSearch(row, group, apply) {
         more.disabled = true;
         message.textContent = name + ' 후보를 찾고 있습니다.';
         try {
-            const { page, viewOnly } = await loadReportChoicePage(owner, { group, query, offset }, request.signal, current);
+            const { page, fromPortfolio } = await loadReportChoicePage(owner, { group, query, offset }, request.signal, current);
             if (!current()) return;
             const invalid = () => { throw Object.assign(new Error(), { code:'INVALID_CHOICE_PAGE' }); };
             const { items, nextOffset, total, otherGroups = [] } = page || {};
@@ -179,7 +176,7 @@ function createReportChoiceSearch(row, group, apply) {
             }
             more.remove();
             const before = list.children.length;
-            for (const item of items) appendItem(item, viewOnly);
+            for (const item of items) appendItem(item, fromPortfolio);
             next = nextOffset;
             if (next !== null) list.append(more);
             info.prepend(message);
@@ -187,8 +184,8 @@ function createReportChoiceSearch(row, group, apply) {
             message.textContent = total ? name + ' 전형 ' + end + '개 표시 · 전체 ' + total + '개'
                 : name + '에 일치하는 후보가 없습니다. ' + (otherGroups.length
                     ? otherGroups.map(key => strategyGroupNames[key]).join('·') + '에서 검색해 보세요.'
-                    : viewOnly ? '대학명으로 다시 검색해 보세요.' : '검색어를 바꾸거나 아래에 직접 입력하세요.');
-            if (viewOnly) message.textContent = '조회 전용 · ' + message.textContent + ' — ' + reportChoiceUpdateMessage(owner);
+                    : fromPortfolio ? '대학명으로 다시 검색해 보세요.' : '검색어를 바꾸거나 아래에 직접 입력하세요.');
+            if (fromPortfolio && total) message.textContent += ' · 후보를 선택하면 직접 입력란에 채워집니다.';
             if (append) {
                 const start = list.children[before];
                 (start?.querySelector('button') || start)?.focus();

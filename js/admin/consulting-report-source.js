@@ -1240,7 +1240,7 @@ function addStrategyRow(item, isChoice) {
         search = createReportChoiceSearch(row, item.group, choice => {
             const previous = strategyRowValues(row);
             const changed = keys.some(key => previous[key] !== choice[key]) || (unitId && unitId !== choice.unitId);
-            if (changed && previous.school) status.value = 'review';
+            if (changed) status.value = 'review';
             for (const key of keys) row.querySelector('[data-strategy-key="' + key + '"]').value = choice[key];
             unitId = choice.unitId;
             changeReportStrategy();

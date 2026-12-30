@@ -356,9 +356,18 @@ function renderConsultingReportFacts(workspace) {
     }
     reportFactsPlan(root, result.planA, 'A', '플랜 A · 학생이 원하는 방향', '확인된 희망과 우선순위를 중심으로 구성합니다.', facts);
     reportFactsPlan(root, result.planB, 'B', '플랜 B · 추가 비교 제안', '필수 조건에 맞는 다른 선택과 위험 배분을 비교합니다.', facts);
-    const c = reportFactElement('section', undefined, 'consulting-report-source-section'); c.append(reportFactElement('h3', '플랜 C · 조건부 다른 경로'), reportFactElement('p', '학생의 진학 동의로 간주하지 않습니다. 별도 지원 제도·교육 과정·상담 근거를 확인한 뒤 논의할 대안입니다.', 'consulting-caption'));
-    for (const option of result.planC.alternatives) { const fact = facts.get(option.factId); if (fact) c.append(reportFactCard(fact, option.status === 'discussion_required' ? '학생 의향 추가 확인 필요' : '허용 범위 안의 조건부 검토')); }
-    if (!result.planC.alternatives.length) c.append(reportFactElement('p', '현재 기준에서 제안할 검수된 대안이 없습니다.')); reportFactsWarnings(c, result.planC.reasonCodes); root.append(c, scores, baseline);
+    const c = reportFactElement('section', undefined, 'consulting-report-source-section');
+    c.append(reportFactElement('h3', '플랜 C · 조건부 다른 경로'), reportFactElement('p', '학생의 진학 동의로 간주하지 않습니다. 별도 지원 제도·교육 과정·상담 근거를 확인한 뒤 논의할 대안입니다.', 'consulting-caption'));
+    const alternatives = reportFactElement('div', undefined, 'consulting-report-alternatives');
+    for (const option of result.planC.alternatives) {
+        const fact = facts.get(option.factId);
+        if (!fact) continue;
+        const status = option.status === 'discussion_required' ? '학생 의향 추가 확인 필요' : '허용 범위 안의 조건부 검토';
+        alternatives.append(reportFactCard(fact, [reportFactGroups[fact.admissionGroup], status].filter(Boolean).join(' · ')));
+    }
+    c.append(alternatives.childElementCount ? alternatives : reportFactElement('p', '현재 기준에서 제안할 검수된 대안이 없습니다.'));
+    reportFactsWarnings(c, result.planC.reasonCodes);
+    root.append(c, scores, baseline);
     if (!editor.hidden && !attachReportPortfolioEditor(consultingReportPortfolioSlot)) closeConsultingReportPortfolio();
 }
 async function calculateConsultingReportFacts(regenerate = false, applyUniversityPolicy = false) {
