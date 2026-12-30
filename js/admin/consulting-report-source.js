@@ -1138,8 +1138,11 @@ async function saveConsultingReportSummary() {
     } catch (error) { if (generation === consultingReportSourceGeneration) {
         if (error.status === 409) await showStrategyConflict(current);
         if (generation !== consultingReportSourceGeneration) return;
-        if (error.status !== 409) strategyNotice(error.message || '입력값을 다시 확인해주세요.',true);
-        reportSourceMessage((error.status === 409 ? '다른 화면이나 원자료가 변경되었습니다. 입력은 보존했습니다. 최신 자료를 확인해주세요. ' : '') + (error.message || '저장하지 못했습니다. 입력을 확인해주세요.'), 'error'); } }
+        const message = error.code === 'INVALID_REPORT_SOURCE_INPUT' && (summary.strategy || summary.followUps) && reportChoiceLegacySources.has(current)
+            ? '상담 정리를 저장하지 못했습니다. 입력한 내용을 따로 보관해 주세요. ' + reportChoiceUpdateMessage(current)
+            : error.message || '저장하지 못했습니다. 입력을 확인해주세요.';
+        if (error.status !== 409) strategyNotice(message,true);
+        reportSourceMessage((error.status === 409 ? '다른 화면이나 원자료가 변경되었습니다. 입력은 보존했습니다. 최신 자료를 확인해주세요. ' : '') + message, 'error'); } }
     finally { if (generation === consultingReportSourceGeneration) { consultingReportSourceBusy = false; updateConsultingReportSourceButtons(); } }
 }
 async function freezeConsultingReportSource(calculate = false) {
