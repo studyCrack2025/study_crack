@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 const caseId = 'CASE_123e4567-e89b-12d3-a456-426614174000';
 function installApi() {
   window.hasClientSession = () => true;
-  const publishedVersion = version => ({ format: 'approved_pdf_v1', reportId: version === 1 ? window.__amend.reportId : 'REPORT_123e4567-e89b-12d3-a456-426614174003', version, artifactId: version === 1 ? 'ARTIFACT_123e4567-e89b-12d3-a456-426614174002' : 'ARTIFACT_123e4567-e89b-12d3-a456-426614174004', pdfSha256: 'sha256:' + (version === 1 ? 'a' : 'b').repeat(64), bytes: 120000, pageCount: 6, contentRevision: version + 1, publishedAt: '2026-12-08T03:05:00.000Z', correction: version === 1 ? null : { baseVersion: 1, reason: '<img src=x onerror=alert(1)> 상담 우선순위를 바로잡았습니다.', category: 'text', changes: [{ key: 'cover', label: '전략 요약' }] } });
+  const publishedVersion = version => ({ format: 'approved_pdf_v1', ...(version === 2 && window.__amend.reportType ? { reportType: window.__amend.reportType, strategyVersion: 1 } : {}), reportId: version === 1 ? window.__amend.reportId : 'REPORT_123e4567-e89b-12d3-a456-426614174003', version, artifactId: version === 1 ? 'ARTIFACT_123e4567-e89b-12d3-a456-426614174002' : 'ARTIFACT_123e4567-e89b-12d3-a456-426614174004', pdfSha256: 'sha256:' + (version === 1 ? 'a' : 'b').repeat(64), bytes: 120000, pageCount: 6, contentRevision: version + 1, publishedAt: '2026-12-08T03:05:00.000Z', correction: version === 1 ? null : { baseVersion: 1, reason: '<img src=x onerror=alert(1)> 상담 우선순위를 바로잡았습니다.', category: 'text', changes: [{ key: 'cover', label: '전략 요약' }] } });
   window.apiFetch = async (_url, options) => {
     const body = JSON.parse(options.body), { type, data } = body, s = window.__amend; s.calls.push(body);
     const reply = (data, status = 200) => new Response(JSON.stringify(status === 200 ? { success: true, data } : { success: false, error: '합성 검사 응답', code: 'AMENDMENT_CONFLICT' }), { status, headers: { 'Content-Type': 'application/json' } });
@@ -117,3 +117,18 @@ test('이전 공개본 이력은 명시적으로 더 읽으며 학생이 선택�
   await expect(page.getByLabel('확인할 보고서').locator('option')).toHaveCount(1); await page.getByRole('button', { name: '이전 보고서 더 보기', exact: true }).click(); await expect(page.getByLabel('확인할 보고서').locator('option')).toHaveCount(2); await expect(page.getByLabel('확인할 보고서')).toHaveValue('2');
   expect(await page.evaluate(() => window.__amend.calls.find(c => c.type === 'student_list_v2_report_pdf_versions').data)).toEqual({ cursor: 2 });
 });
+
+for (const [reportType, heading] of [['vocational', '전문대 지원 전략'], ['mixed', '4년제와 전문대 병행 지원 전략']]) {
+  test(heading + '의 공개 안내와 이전 일반 보고서를 버전별로 보여준다', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await prepare(page, 'student', { publishedPdf: true, corrected: true, reportType });
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+    if (reportType === 'vocational') await expect(page.getByText(/가·나·다군|예상 컷|합격률/)).toHaveCount(0);
+    else await expect(page.getByText(/4년제 예상 컷과 합격률/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.getByLabel('확인할 보고서').selectOption('1');
+    await expect(page.getByRole('heading', { name: '성적과 상담을 반영한 지원 전략' })).toBeVisible();
+    await page.getByRole('button', { name: '최신 보고서 보기', exact: true }).click();
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+  });
+}

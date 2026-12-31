@@ -72,6 +72,23 @@ async function prepare(page, options = {}) {
                 planB: { ...plan, slots: plan.slots.map(slot => ({ ...slot })), reasonCodes: ['TWO_DIFFERENT_ALTERNATIVES_UNAVAILABLE'] }, planC: { alternatives: [], reasonCodes: ['VOCATIONAL_VERIFIED_ALTERNATIVE_UNAVAILABLE'] },
                 scoreAnalysis: { records: [{ area: 'english', subject: '영어', selection: null, grade: 2 }] }, coverage: { evaluated: 3373, eligibleConverted: 3000, regularPlanPool: 2800, exclusions: [{ code: 'EDUCATION_REGIME_UNCONFIRMED', count: 10 }] }, warnings: ['COMMUTE_AND_HOUSING_REVIEW_REQUIRED', 'CUTOFF_OR_PROBABILITY_NOT_AVAILABLE'],
                 preferenceGaps: [{ priority: 1, matchingEligibleCount: 0, reasonCodes: ['PREFERRED_UNIT_UNAVAILABLE'] }], universityPolicy: { duplicatePreferenceRank: null, preferredUniversityId: null, preferredUniversityName: null } };
+            if (options.planCAlternatives) {
+                const recordId = 'U_' + 'c'.repeat(16), factId = 'UNIT_REF_' + recordId.toUpperCase();
+                facts.push({ ...facts[0], admissionUnitId: factId, universityId: 'UNIV_PLAN_C_0',
+                    universityName: '예시대학교(ERICA)', admissionUnitName: '약학과', campusName: 'ERICA캠퍼스(안산)', trackName: '수능(일반전형)',
+                    convertedScore: 895.6, scoreScope: 'converted_score', scoreDelta: -73.28, probability: null, expectedCutoff: null,
+                    referenceComparison: {
+                        contractVersion: 'reviewed-admission-reference-v1', status: 'calculator_estimate', displayPrecision: 'standard',
+                        recordId, major: '약학과', convertedScore: 895.6, passReference: 968.88, registered70Reference: 975.6,
+                        referenceYear: null, targetYear: 2027, bundleDigest: 'sha256:' + '2'.repeat(64), probability: null, referenceBounds: null,
+                        indexRange: null, referenceIndex: 2, empiricallyCalibrated: false, personalEligibilityApproved: false, publicationReady: false,
+                        offerEstimate: { scope: 'converted_score', policy: 'consulting-offer-estimate-1.1.0', percent: 2, low: 2, high: 5 }
+                    } });
+                facts.push({ ...facts[1], admissionUnitId: 'UNIT_PLAN_C_1', universityId: 'UNIV_PLAN_C_1', universityName: '가온대학교',
+                    admissionUnitName: '경영학과', campusName: '본교', trackName: '일반전형', convertedScore: 718.25, scoreDelta: 8.25,
+                    probability: { low: 52, point: 60, high: 68 }, reportRisk: { label: '적정', band: 'appropriate', wide: false } });
+                result.planC = { alternatives: [{ factId, status: 'discussion_required' }, { factId: 'UNIT_PLAN_C_1', status: 'conditional' }], reasonCodes: [] };
+            }
             Object.assign(ws, { frozen: { revision: 1, frozenAt: summary.savedAt }, pipelineVersion: 'prepared', sourceStatus: { status: 'current', reasons: [] },
                 reportFacts: { status: options.staleFacts ? 'stale' : 'not_calculated', canCalculate: !options.readOnly && !options.staleFacts, sourceRevision: 1, sourceDigest: ws.sourceDigest, revision: 0, record: null } });
             window.__reportSource.factResult = result;
@@ -348,7 +365,7 @@ async function prepare(page, options = {}) {
                 }
                 state.versions.push(structuredClone(state.ws.summary)); state.ws.history.unshift({ revision, savedAt: state.ws.summary.savedAt });
                 if (state.failRefreshAfterSave) state.failGet = true;
-                data = { caseId, revision, caseRevision: state.ws.caseRevision, unchanged: false };
+                data = { caseId, revision, savedAt:state.ws.summary.savedAt, caseRevision: state.ws.caseRevision, unchanged: false };
             } else if (input.type === 'admin_freeze_report_source') {
                 state.ws.frozen = { revision: 1, frozenAt: '2026-12-08T03:02:00.000Z', references: {} }; state.ws.pipelineVersion = 'prepared'; state.ws.sourceStatus.status = 'current';
                 if (options.unfrozen) {
@@ -356,6 +373,18 @@ async function prepare(page, options = {}) {
                     Object.assign(state.ws.reportFacts, { canCalculate: true, sourceRevision: state.ws.frozen.revision, sourceDigest: state.ws.sourceDigest });
                 }
                 data = { caseId, frozen: state.ws.frozen, unchanged: false };
+            } else if (input.type === 'admin_list_report_portfolio_candidates' && input.data.mode === 'strategy') {
+                const { group, query, offset } = input.data;
+                if (options.denyStrategySearch) throw Object.assign(new Error('검색 거절'), { status: 403, code: 'FORBIDDEN' });
+                if (query === '이전검색') await new Promise(resolve => { state.releaseStrategySearch = resolve; });
+                if (query === '조회실패') throw Object.assign(new Error('검색 실패'), { status: 503 });
+                const majors = query === '연세대' ? ['사학과', ...Array.from({ length: 19 }, (_, i) => '예시학과 ' + (i + 1)), '국어국문학과']
+                    : query === '다른군' ? [] : [query === '이전검색' ? '이전학과' : '사학과'];
+                const items = majors.slice(offset, offset + 20).map((major, i) => ({
+                    unitId: 'UNIT_REF_U_' + group.toUpperCase() + '_' + (offset + i), group, university: '연세대학교',
+                    major, campus: '모집단위별 캠퍼스 확인 대기', displayCampus: '신촌캠퍼스', track: '일반전형', requirements: ['학생부']
+                }));
+                data = { items, total: majors.length, nextOffset: majors.length > offset + 20 ? offset + 20 : null, otherGroups: majors.length ? [] : ['na'] };
             } else if (input.type === 'admin_list_report_portfolio_candidates') {
                 const candidate = state.portfolioCandidate;
                 const allowed = { unitId: candidate.admissionUnitId, university: candidate.universityName, major: candidate.admissionUnitName,
@@ -429,7 +458,7 @@ async function prepare(page, options = {}) {
             return { json: async () => ({ success: true, data }) };
         };
     }, { caseId, options, agenda: agendaFixture() });
-    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
+    for (const file of ['js/admin/navigation.js', 'js/admin_ui.js', 'js/admin/consulting.js', 'js/admin/consulting-intake.js', 'js/admin/consulting-materials.js', 'js/admin/consulting-report-facts.js', 'js/admin/consulting-report-content.js', 'js/admin/consulting-report-revision.js', 'js/admin/consulting-report-approval.js', 'js/admin/consulting-report-pdf.js', 'js/admin/consulting-report-vocational.js', 'js/admin/consulting-report-choice-search.js', 'js/admin/consulting-report-source.js', 'js/admin/directory-grid.js', 'js/admin/consulting-agenda.js', 'js/admin/consulting-workspace.js']) await page.addScriptTag({ content: await source(file) });
     await page.locator('a[onclick="showSection(\'consulting\')"]').click();
     // 진학사 계정 자동 검증 임시 중지
     // if (options.referenceStatus === 'submitted') {
@@ -585,6 +614,46 @@ test('계산은 고정 기준만 전송하고 성적·라인·A/B/C에서 0과 �
     await expect(root).toContainText('<svg onload=alert(1)> 대학'); await expect(root.locator('svg')).toHaveCount(0);
     const sent = await page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_calculate_report_facts'));
     expect(sent).toHaveLength(1); expect(Object.keys(sent[0].data).sort()).toEqual(['caseId', 'expectedCaseRevision', 'expectedSourceDigest', 'expectedSourceRevision']);
+});
+
+test('플랜 C 대안 카드는 화면 폭에 맞춰 간격을 유지하고 학생 의향·조건부 검토와 점수·계산 근거를 구분한다', async ({ page }, testInfo) => {
+    await prepare(page, { facts: true, withFactsResult: true, portfolio: true, planCAlternatives: true });
+    const section = page.locator('#consultingReportFactsResult > section').filter({
+        has: page.getByRole('heading', { name: '플랜 C · 조건부 다른 경로', exact: true })
+    });
+    await expect(section).toBeVisible();
+    const cards = section.getByRole('article');
+    await expect(cards).toHaveCount(2);
+    const review = cards.filter({ hasText: '약학과' }), conditional = cards.filter({ hasText: '경영학과' });
+    for (const width of [1512, 375, 320]) {
+        await page.setViewportSize({ width, height: 950 });
+        await section.scrollIntoViewIfNeeded();
+        await expect(review.getByText('가군 · 학생 의향 추가 확인 필요', { exact: true })).toBeVisible();
+        await expect(conditional.getByText('나군 · 허용 범위 안의 조건부 검토', { exact: true })).toBeVisible();
+        for (const text of ['위험', '895.60', '968.88', '975.60', '-73.28점', '약 2%']) await expect(review.getByText(text, { exact: true })).toBeVisible();
+        for (const text of ['적정', '718.25 / 1,000', '60%']) await expect(conditional.getByText(text, { exact: true })).toBeVisible();
+        for (const card of [review, conditional]) {
+            await expect(card.locator('details')).toHaveJSProperty('open', false);
+            if (width === 1512) expect(await card.evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(220);
+        }
+        const gap = await cards.evaluateAll(nodes => {
+            const [first, second] = nodes.map(node => node.getBoundingClientRect());
+            return Math.max(second.top - first.bottom, second.left - first.right);
+        });
+        expect(gap).toBeGreaterThanOrEqual(8);
+        for (const area of [section, review, conditional]) {
+            expect(await area.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        }
+        await section.screenshot({ path: testInfo.outputPath('report-plan-c-' + width + '.png'), scale: 'css' });
+        const details = review.locator('details');
+        await expect(details.locator('summary')).toHaveText('계산 근거');
+        await openNativeDisclosure(details);
+        await expect(details.getByText('환산점수 추정 범위 2~5%', { exact: true })).toBeVisible();
+        await expect(conditional.locator('details')).toHaveJSProperty('open', false);
+        expect(await section.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        await details.locator('summary').click();
+        await expect(details).toHaveJSProperty('open', false);
+    }
 });
 
 test('확률 단계와 환산점수 표시 자릿수를 구분하고 잘못된 확률 응답은 보류한다', async ({ page }) => {
@@ -2108,4 +2177,329 @@ test('직접 입력 후보로 위험 배분이 깨지면 채택 전에 PDF 생�
     await form.getByRole('button',{name:'합격 가능성 계산'}).click();
     await expect(dialog).toContainText('다른 군의 후보를 조정해야 검수용 PDF를 만들 수 있습니다.');
     await expect(dialog.getByRole('button',{name:'이 후보 채택'})).toBeEnabled();
+});
+
+async function addStrategyChoice(page, group, options = {}) {
+    await prepare(page, options);
+    await openReportDetails(page, 'consultingStrategyPlan');
+    const plan = page.locator('#consultingStrategyPlan');
+    await plan.getByRole('button', { name: group + ' 후보 추가', exact: true }).click();
+    const row = plan.locator('#consultingStrategyChoices');
+    const results = row.getByRole('region', { name: group + ' 후보 검색 결과', exact: true });
+    return {
+        row, results, search: row.getByRole('searchbox', { name: group + ' 대학·학과 검색', exact: true }),
+        school: row.getByLabel(group + ' 대학', { exact: true }), major: row.getByLabel('학과·모집단위', { exact: true }),
+        campus: row.getByLabel('캠퍼스', { exact: true }), track: row.getByLabel('전형', { exact: true }),
+        status: row.getByLabel('학생과 확인한 상태', { exact: true }),
+        history: results.getByRole('button', { name: '연세대학교 사학과 신촌캠퍼스 일반전형 선택', exact: true })
+    };
+}
+
+async function saveStrategyChoices(page, revision) {
+    await openReportDetails(page);
+    await page.locator('#consultingReportSaveSummary').click();
+    await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 ' + revision);
+    return page.evaluate(() => window.__reportSource.ws.summary.content.strategy.choices);
+}
+
+test('상담 조합 검색은 후보 생성 전 군별로 더 보고 전형을 저장하며 재진입 후 직접 수정하면 연결을 해제한다', async ({ page }) => {
+    const { results, search, school, major, campus, track, status, history } = await addStrategyChoice(page, '가군');
+    await search.fill('연세대');
+    await expect(history).toBeVisible();
+    await results.getByRole('button', { name: '검색 결과 더 보기', exact: true }).click();
+    await expect(results.getByRole('button', { name: '연세대학교 국어국문학과 신촌캠퍼스 일반전형 선택', exact: true })).toBeVisible();
+    const requests = await page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_list_report_portfolio_candidates').map(c => c.data));
+    expect(requests).toEqual([0, 20].map(offset => ({ caseId, expectedCaseRevision: 7, mode: 'strategy', group: 'ga', query: '연세대', offset })));
+    await page.setViewportSize({ width: 320, height: 900 });
+    for (const panel of [results, page.locator('#consultingWorkspaceReport')]) {
+        expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    }
+    await history.click();
+    await expect(school).toHaveValue('연세대학교');
+    await expect(major).toHaveValue('사학과');
+    await expect(campus).toHaveValue('신촌캠퍼스');
+    await expect(track).toHaveValue('일반전형');
+    await expect(status).toHaveValue('review');
+    await expect(page.locator('#consultingPlanLine')).toContainText('가군 연세대학교 사학과 (검토)');
+    expect(await page.evaluate(() => window.__reportSource.calls.some(c => ['admin_save_report_consultation_summary', 'admin_freeze_report_source',
+        'admin_calculate_report_facts', 'admin_edit_report_portfolio'].includes(c.type)))).toBe(false);
+    const selected = { group: 'ga', school: '연세대학교', major: '사학과', campus: '신촌캠퍼스', track: '일반전형', unitId: 'UNIT_REF_U_GA_0', status: 'review' };
+    expect(await saveStrategyChoices(page, 2)).toMatchObject([selected]);
+    await openReportDetails(page, 'consultingStrategyPlan');
+    await expect(major).toHaveValue('사학과');
+    await expect(campus).toHaveValue('신촌캠퍼스');
+    await status.selectOption('agreed');
+    await major.fill('직접입력학과');
+    await expect(status).toHaveValue('review');
+    expect(await saveStrategyChoices(page, 3)).toMatchObject([{ ...selected, major: '직접입력학과', unitId: '' }]);
+});
+
+test('상담 조합 검색만으로 확정이 풀리지 않고 대학만 선택하면 기존 모집단위와 합의 상태를 비운다', async ({ page }) => {
+    const { results, search, school, major, campus, track, status, history } = await addStrategyChoice(page, '나군');
+    await search.fill('연세대 사학');
+    await search.press('Enter');
+    await history.click();
+    await status.selectOption('agreed');
+    const board = page.locator('#consultingReportStrategyBoard');
+    page.once('dialog', dialog => dialog.accept());
+    await board.getByRole('button', { name: '전략 확정하고 후보 비교', exact: true }).click();
+    await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 2');
+    expect(await page.evaluate(() => window.__reportSource.ws.summary.content.strategy)).toMatchObject({
+        confirmed: true, choices: [{ group: 'na', unitId: 'UNIT_REF_U_NA_0', school: '연세대학교', major: '사학과', status: 'agreed' }]
+    });
+    await openReportDetails(page, 'consultingStrategyPlan');
+    await expect(school).toHaveValue('연세대학교');
+    await search.fill('연세대 사학');
+    await expect(history).toBeVisible();
+    await results.getByRole('button', { name: '검색 결과 닫기', exact: true }).click();
+    await expect(history).toBeHidden();
+    await expect(page.locator('#consultingReportDirty')).toHaveText('');
+    await expect(board.locator('#consultingStrategyReviewLine')).toContainText('전략 확정');
+    await expect(status).toHaveValue('agreed');
+    await search.fill('연세대학교');
+    await results.getByRole('button', { name: '연세대학교 대학만 선택', exact: true }).click();
+    await expect(school).toHaveValue('연세대학교');
+    for (const field of [major, campus, track]) await expect(field).toHaveValue('');
+    await expect(status).toHaveValue('review');
+    await expect(board.locator('#consultingStrategyReviewLine')).toContainText('전략 확인 전');
+    expect(await saveStrategyChoices(page, 3)).toMatchObject([{ group: 'na', school: '연세대학교', major: '', campus: '', track: '', unitId: '', status: 'review' }]);
+    await openReportDetails(page, 'consultingStrategyPlan');
+    await status.selectOption('agreed');
+    await school.fill('다른대학교');
+    await expect(status).toHaveValue('review');
+});
+
+test('상담 조합 검색에서 타 군 안내·늦은 응답·조회 실패가 직접 입력한 후보를 덮지 않는다', async ({ page }) => {
+    const { row, results, search, school, major, history } = await addStrategyChoice(page, '다군');
+    await school.fill('직접입력대학교');
+    await major.fill('직접입력학과');
+    await search.fill('다른군');
+    await expect(row).toContainText('다군에 일치하는 후보가 없습니다. 나군에서 검색해 보세요.');
+    await expect(results.getByRole('button', { name: /선택$/ })).toHaveCount(0);
+    await search.fill('이전검색');
+    await page.waitForFunction(() => Boolean(window.__reportSource.releaseStrategySearch));
+    await search.fill('연세대 사학');
+    await expect(history).toBeVisible();
+    await page.evaluate(async () => {
+        window.__reportSource.releaseStrategySearch();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await expect(history).toBeVisible();
+    await expect(results).not.toContainText('이전학과');
+    await search.fill('조회실패');
+    await expect(row).toContainText('잠시 후 다시 검색');
+    await expect(history).toBeHidden();
+    await expect(school).toHaveValue('직접입력대학교');
+    await expect(major).toHaveValue('직접입력학과');
+    expect(await saveStrategyChoices(page, 2)).toMatchObject([{ group: 'da', school: '직접입력대학교', major: '직접입력학과', unitId: '' }]);
+});
+
+const calculatedStrategy = { productionFromDev: 'portfolio', facts: true, withFactsResult: true, portfolio: true };
+const ericaChoice = { group: 'ga', unitId: 'UNIT_REF_U_TEST_ICT', university: '한양대학교(ERICA)', major: 'ICT융합학부',
+    campus: 'ERICA캠퍼스(안산)', displayCampus: 'ERICA캠퍼스(안산)', track: '수능(일반)', requirements: [], hold: null };
+const strategyRequest = { caseId, expectedCaseRevision: 7, mode: 'strategy', group: 'ga', query: '한양대', offset: 0 };
+
+async function routeStrategySearch(page, status, code, rejectSave = false) {
+    const response = await page.request.get('/js/shared/api.js');
+    expect(response.ok()).toBe(true);
+    await page.evaluate(() => { window.__reportSource.fixtureFetch = window.apiFetch; });
+    await page.addScriptTag({ content: await response.text() });
+    await page.evaluate(rejectSave => {
+        const realFetch = window.apiFetch;
+        window.apiFetch = (url, request) => {
+            const input = JSON.parse(request.body);
+            if (input.type !== 'admin_list_report_portfolio_candidates' && !(rejectSave && input.type === 'admin_save_report_consultation_summary')) {
+                return window.__reportSource.fixtureFetch(url, request);
+            }
+            window.__reportSource.calls.push(input);
+            return realFetch(url, request);
+        };
+    }, rejectSave);
+    await page.route('**/synthetic/consulting', async route => {
+        const { type, data } = route.request().postDataJSON();
+        if ((data.mode === 'strategy' || type === 'admin_save_report_consultation_summary') && status !== 200) {
+            return route.fulfill({ status, json: { success: false, code, error: '상담 정리의 입력 형식을 확인해주세요.' } });
+        }
+        const items = data.mode === 'strategy' ? [ericaChoice] : [
+            { ...ericaChoice, unitId: 'UNIT_REF_U_TEST_SEOUL', university: '한양대학교', major: '간호학과',
+                campus: '서울', displayCampus: '서울', track: '수능(가군 일반)', universityLimitReached: false },
+            { ...ericaChoice, universityLimitReached: false }
+        ];
+        return route.fulfill({ json: { success: true, data: { items, total: items.length, nextOffset: null, otherGroups: [] } } });
+    });
+}
+
+async function expectOnlyCandidateRequests(page, requests) {
+    const calls = await page.evaluate(() => window.__reportSource.calls.filter(call => [
+        'admin_list_report_portfolio_candidates', 'admin_save_report_consultation_summary', 'admin_freeze_report_source',
+        'admin_calculate_report_facts', 'admin_edit_report_portfolio'
+    ].includes(call.type)));
+    expect(calls).toEqual(requests.map(data => ({ type: 'admin_list_report_portfolio_candidates', data })));
+}
+
+test('상담 조합 검색에서 구버전 한양대 두 캠퍼스의 전형·대학만 선택은 입력란을 채우고 저장 실패 시 입력을 유지한다', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: testInfo.project.name.includes('webkit') ? 375 : 1512, height: 980 });
+    const { row, results, search, school, major, campus, track, status } = await addStrategyChoice(page, '가군', calculatedStrategy);
+    const evidence = row.getByLabel('근거가 된 발언·시각 (담당자용)', { exact: true });
+    await school.fill('기존대학교');
+    await major.fill('기존학과');
+    await evidence.fill('상담 후반에 지원 희망 학교를 확인함');
+    await status.selectOption('agreed');
+    await routeStrategySearch(page, 400, 'INVALID_REPORT_SOURCE_INPUT', true);
+    const denied = page.waitForResponse(response => response.url().endsWith('/synthetic/consulting') && response.status() === 400);
+    await search.fill('한양대');
+    await denied;
+    await expect(row).toContainText('입력란');
+    await expect(results).toBeVisible();
+    for (const name of ['한양대학교', '서울', '간호학과', 'ERICA', 'ICT융합학부']) await expect(results).toContainText(name);
+    await expect(school).toHaveValue('기존대학교');
+    await expect(major).toHaveValue('기존학과');
+    await expect(status).toHaveValue('agreed');
+    await results.screenshot({ path: testInfo.outputPath('report-choice-search.png'), scale: 'css' });
+    await results.getByRole('button', { name: '한양대학교(ERICA) ICT융합학부 ERICA캠퍼스(안산) 수능(일반) 선택', exact: true }).click();
+    await expect(row).toContainText('아직 저장되지 않았습니다');
+    await expect(school).toHaveValue(ericaChoice.university);
+    await expect(major).toHaveValue(ericaChoice.major);
+    await expect(campus).toHaveValue(ericaChoice.displayCampus);
+    await expect(track).toHaveValue(ericaChoice.track);
+    await expect(evidence).toHaveValue('상담 후반에 지원 희망 학교를 확인함');
+    await expect(status).toHaveValue('review');
+    await expect(results).toBeHidden();
+    await row.screenshot({ path: testInfo.outputPath('report-choice-filled.png'), scale: 'css' });
+    await expect(page.locator('#consultingReportDirty')).toContainText('저장하지 않은 변경사항');
+    await expectOnlyCandidateRequests(page, [strategyRequest, {
+        caseId, expectedCaseRevision: 7, expectedSourceRevision: 1, expectedSourceDigest: 'sha256:' + 'b'.repeat(64),
+        expectedFactsRevision: 1, plan: 'A', group: 'ga', query: '한양대', offset: 0
+    }]);
+    await openReportDetails(page);
+    const rejectedSave = page.waitForResponse(response => response.url().endsWith('/synthetic/consulting') &&
+        response.request().postDataJSON().type === 'admin_save_report_consultation_summary' && response.status() === 400);
+    await page.locator('#consultingReportSaveSummary').click();
+    const request = (await rejectedSave).request().postDataJSON();
+    expect(request.data.summary.strategy.choices).toMatchObject([{
+        group: 'ga', school: ericaChoice.university, major: ericaChoice.major, campus: ericaChoice.displayCampus,
+        track: ericaChoice.track, unitId: '', evidence: '상담 후반에 지원 희망 학교를 확인함', status: 'review'
+    }]);
+    await expect(page.locator('#consultingReportSourceStatus')).toContainText('저장하지 못했습니다');
+    await expect(page.locator('#consultingReportSourceStatus')).toContainText('보고서 기능 업데이트');
+    await expect(page.locator('#consultingReportDirty')).toContainText('저장하지 않은 변경사항');
+    await expect(major).toHaveValue(ericaChoice.major);
+    await expect(evidence).toHaveValue('상담 후반에 지원 희망 학교를 확인함');
+    await status.selectOption('agreed');
+    await search.fill('한양대');
+    await results.getByRole('button', { name: '한양대학교 대학만 선택', exact: true }).click();
+    await expect(row).toContainText('아직 저장되지 않았습니다');
+    await expect(school).toHaveValue('한양대학교');
+    for (const field of [major, campus, track]) await expect(field).toHaveValue('');
+    await expect(status).toHaveValue('review');
+    await expect(evidence).toHaveValue('상담 후반에 지원 희망 학교를 확인함');
+    await page.locator('#consultingStrategyPlan').getByRole('button', { name: '나군 후보 추가', exact: true }).click();
+    const otherSchool = row.getByLabel('나군 대학', { exact: true });
+    await otherSchool.fill('직접입력대학교');
+    await search.fill('한양대');
+    await results.getByRole('button', { name: '한양대학교(ERICA) ICT융합학부 ERICA캠퍼스(안산) 수능(일반) 선택', exact: true }).press('Enter');
+    await expect(school).toHaveValue(ericaChoice.university);
+    await expect(otherSchool).toHaveValue('직접입력대학교');
+    expect(await page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_save_report_consultation_summary'))).toHaveLength(1);
+    expect(await page.evaluate(() => window.__reportSource.ws.currentSummaryRevision)).toBe(1);
+});
+
+for (const [scenario, options, statusCode, code, message] of [
+    ['미계산', { productionFromDev: 'portfolio' }, 400, 'INVALID_REPORT_SOURCE_INPUT', '보고서 기능 업데이트'],
+    ['기존 계산 만료', { ...calculatedStrategy, staleFacts: true }, 400, 'INVALID_REPORT_SOURCE_INPUT', '보고서 기능 업데이트'],
+    ['포트폴리오 편집 권한 없음', { ...calculatedStrategy, portfolio: false }, 400, 'INVALID_REPORT_SOURCE_INPUT', '보고서 기능 업데이트'],
+    ['자료 변경', calculatedStrategy, 409, 'REPORT_SOURCE_CONFLICT', '새로고침'],
+    ['권한 거절', { ...calculatedStrategy, denyStrategySearch: true }, 403, 'FORBIDDEN', '권한'],
+    ['일시 오류', calculatedStrategy, 503, 'REPORT_FACTS_UNAVAILABLE', '잠시 후 다시 검색']
+]) {
+    test('상담 조합 검색에서 한양대 ' + scenario + ' 시 추가 조회 없이 기존 입력을 보존한다', async ({ page }) => {
+        const { row, results, search, school, major } = await addStrategyChoice(page, '가군', options);
+        await school.fill('직접입력대학교');
+        await major.fill('직접입력학과');
+        if (!options.denyStrategySearch) await routeStrategySearch(page, statusCode, code);
+        const denied = options.denyStrategySearch ? null : page.waitForResponse(response =>
+            response.url().endsWith('/synthetic/consulting') && response.status() === statusCode);
+        await search.fill('한양대');
+        if (denied) await denied;
+        await expect(row).toContainText(message);
+        await expect(results.getByRole('button', { name: /선택/ })).toHaveCount(0);
+        await expect(school).toHaveValue('직접입력대학교');
+        await expect(major).toHaveValue('직접입력학과');
+        await expectOnlyCandidateRequests(page, [strategyRequest]);
+    });
+}
+
+test('상담 조합 검색에서 한양대 에리카로 ICT융합학부를 선택하고 저장한 뒤 같은 캠퍼스와 전형을 다시 확인한다', async ({ page }) => {
+    const { results, search, school, major, campus, track, status } = await addStrategyChoice(page, '가군');
+    await routeStrategySearch(page, 200);
+    await search.fill('한양대 에리카');
+    await results.getByRole('button', { name: '한양대학교(ERICA) ICT융합학부 ERICA캠퍼스(안산) 수능(일반) 선택', exact: true }).click();
+    await expectOnlyCandidateRequests(page, [{ ...strategyRequest, query: '한양대 에리카' }]);
+    await expect(status).toHaveValue('review');
+    await status.selectOption('agreed');
+    expect(await saveStrategyChoices(page, 2)).toMatchObject([{
+        group: 'ga', school: ericaChoice.university, major: ericaChoice.major, campus: ericaChoice.displayCampus,
+        track: ericaChoice.track, unitId: ericaChoice.unitId, status: 'agreed'
+    }]);
+    await openReportDetails(page, 'consultingStrategyPlan');
+    await expect(school).toHaveValue(ericaChoice.university);
+    await expect(major).toHaveValue(ericaChoice.major);
+    await expect(campus).toHaveValue(ericaChoice.displayCampus);
+    await expect(track).toHaveValue(ericaChoice.track);
+    await expect(status).toHaveValue('agreed');
+});
+
+test('후속 기록만 저장한 뒤 전문대·병행 전략에서 검토한 후보와 합의 조건을 다시 확인한다', async ({page}) => {
+    await prepare(page);
+    await openReportStage(page,'strategy');
+    const board = page.locator('#consultingReportStrategyBoard');
+    const vocational = board.locator('#consultingVocationalChoices');
+    const type = board.getByRole('combobox', { name:'보고서 유형',exact:true });
+    await expect(vocational).toBeHidden();
+    await type.selectOption('vocational');
+    await expect(board.locator('#consultingStrategyPlan')).toBeHidden();
+    await vocational.getByRole('button',{name:'전문대 후보 추가'}).click();
+    const card = vocational.locator('[data-vocational]');
+    const fields = {school:'예시전문대학교',major:'사회복지과',track:'일반전형',reason:'현장 실습 중심 교육',eligibility:'지원 자격과 복수지원 제한 확인',method:'교과 반영',
+        schedule:'모집요강 접수와 등록 일정 검토 완료',source:'2027학년도 정시 모집요강 6쪽',checkedAt:'2026-12-01',notes:'통학권에 맞는 단독 후보로 등록 전 교통편 재확인'};
+    for (const [key,value] of Object.entries(fields)) await card.locator('[data-key="' + key + '"]').fill(value);
+    await card.getByRole('checkbox').check();
+    await card.locator('[data-key="checkedAt"]').fill('2026-12-02');
+    await expect(card.getByRole('checkbox')).not.toBeChecked();
+    await card.getByRole('checkbox').check();
+    await board.getByRole('button',{name:'외부 상담 추가'}).click();
+    await board.getByRole('button',{name:'후속 상담 추가'}).click();
+    const entry = board.locator('#consultingFollowUps');
+    await entry.getByRole('combobox',{name:'상담 상대'}).selectOption('guardian');
+    await entry.getByLabel('내부 메모 (담당자용)').fill('관리자 검토 전용');
+    await expect(entry.getByRole('checkbox')).toBeDisabled();
+    await board.getByRole('button',{name:'기록만 저장'}).click();
+    await expect(board.locator('#consultingFollowUpStatus')).toContainText('후속 기록을 저장했습니다');
+    expect(await page.evaluate(() => window.__reportSource.ws.summary.content.strategy)).toBeUndefined();
+    await expect(card.locator('[data-key="school"]')).toHaveValue(fields.school);
+    await expect(board.locator('#consultingStrategyReviewLine')).not.toContainText('관리자 검토 전용');
+    page.once('dialog',dialog => dialog.accept());
+    await board.getByRole('button',{name:'전략 확정하고 후보 비교'}).click();
+    await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 3');
+    await openReportStage(page,'strategy');
+    await expect(type).toHaveValue('vocational');
+    await expect(card.locator('[data-key="checkedAt"]')).toHaveValue('2026-12-02');
+    await expect(card.getByRole('checkbox')).toBeChecked();
+    await type.selectOption('regular');
+    await expect(vocational).toBeHidden();
+    await expect(board.locator('#consultingStrategyTransfer')).toContainText(fields.school);
+    await type.selectOption('mixed');
+    await expect(card.locator('[data-key="school"]')).toHaveValue(fields.school);
+    await openNativeDisclosure(board.locator('#consultingStrategyPlan'));
+    await board.getByRole('button',{name:'가군 후보 추가'}).click();
+    await board.getByLabel('가군 대학',{exact:true}).fill('예시대학교');
+    await board.getByLabel('학생과 확인한 상태').selectOption('agreed');
+    page.once('dialog',dialog => dialog.accept());
+    await board.getByRole('button',{name:'전략 확정하고 후보 비교'}).click();
+    await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 4');
+    const saved = await page.evaluate(() => window.__reportSource.ws.summary.content);
+    expect(saved.strategy).toMatchObject({reportType:'mixed',confirmed:true,choices:[{group:'ga',school:'예시대학교',status:'agreed',major:''}],
+        vocational:[{school:fields.school,checkedAt:'2026-12-02',confirmed:true}]});
+    expect(saved.followUps[0]).toMatchObject({party:'guardian',applied:false});
+    expect(saved.meeting.channel).toBe('site');
 });

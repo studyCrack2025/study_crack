@@ -83,7 +83,7 @@ function updateConsultingReportFactsButton() {
     reportFactsNode('consultingReportDuplicateUniversity').disabled = disabled;
     reportFactsNode('consultingReportApplyUniversityPolicy').disabled = disabled;
     const regenerate = reportFactsNode('consultingReportRegeneratePlans');
-    regenerate.hidden = consultingReportFacts?.canRegenerate !== true;
+    regenerate.hidden = consultingReportFacts?.canRegenerate !== true || Boolean(consultingReportFacts?.record?.result?.conditionalChoices?.length);
     regenerate.disabled = disabled || regenerate.hidden;
     if (typeof consultingReportContentBusy !== 'undefined' && consultingReportContentBusy) regenerate.disabled = true;
 }
@@ -176,7 +176,7 @@ function reportFactReviewedCard(card, head, fact) {
         rows.push(['추정 합격 가능성', `약 ${estimate.percent}%`]);
         const low = Math.max(estimate.low, estimate.percent - 3), high = Math.min(estimate.high, estimate.percent + 3);
         if (low !== high) notes.push(`${estimate.scope === 'csat_component' ? '수능 반영분' : '환산점수'} 추정 범위 ${low}~${high}%`);
-        notes.push('학생부·면접·실기와 지원 자격은 별도 확인이 필요합니다.');
+        notes.push('해당 모집단위의 지원 자격은 모집요강에서 확인하세요.');
     } else {
         rows.push(['참고 지수', r.referenceIndex === null ? '—' : `${r.referenceIndex} / 100`]);
         if (r.referenceIndex !== null) notes.push('참고 지수는 입결과의 비교 점수입니다. 실제 합격률이 아닙니다.');
@@ -196,7 +196,8 @@ function reportFactsPlan(parent, plan, planName, title, description, facts) {
     const cards = reportFactElement('div', undefined, 'consulting-report-plan-rows');
     for (const group of ['ga', 'na', 'da']) {
         const slot = plan.slots.find(s => s.group === group), fact = facts.get(slot?.factId);
-        const card = fact ? reportFactCard(fact, reportFactGroups[group]) : reportFactElement('article', undefined, 'consulting-report-fact-card');
+        const review = consultingReportFacts?.record?.result?.conditionalChoices?.find(c => c.plan === planName && c.group === group);
+        const card = fact ? reportFactCard(fact, review ? '점수 검증 대안' : reportFactGroups[group]) : reportFactElement('article', undefined, 'consulting-report-fact-card');
         if (!fact) {
             const cleared = consultingReportFacts?.clearedUniversitySlots?.find(slot => slot.plan === planName && slot.group === group);
             const reason = cleared ? `${cleared.universityName} 중복으로 비운 자리${cleared.wasLocked ? ' · 이전 고정 제외' : ''}`
@@ -204,7 +205,6 @@ function reportFactsPlan(parent, plan, planName, title, description, facts) {
             card.append(reportFactElement('h4', reportFactGroups[group]));
             appendReportFactValues(card, [], reason);
         }
-        card.dataset.portfolioSlot = `${planName}.${group}`;
         const detail = card.querySelector('.consulting-report-fact-basis');
         if (detail && fact?.referenceComparison) {
             const reference = card.querySelector('dl > div:nth-child(3)');
@@ -214,8 +214,15 @@ function reportFactsPlan(parent, plan, planName, title, description, facts) {
                 detail.querySelector('summary').after(lines);
             }
         }
-        reportPortfolioSlotActions(card.lastElementChild, planName, group, fact);
-        cards.append(card);
+        const active = review ? reportPortfolioReviewCard(review, reportFactGroups[group] + ' · 검토 후보') : card;
+        active.dataset.portfolioSlot = `${planName}.${group}`;
+        reportPortfolioSlotActions(active.lastElementChild, planName, group, fact, review);
+        cards.append(active);
+        if (review) {
+            const alt = reportFactElement('details', undefined, 'consulting-report-fact-basis');
+            alt.append(reportFactElement('summary', fact ? `${reportFactGroups[group]} 점수 검증 대안 · ${fact.universityName} ${fact.admissionUnitName}` : '점수 검증 대안 필요'), card);
+            cards.append(alt);
+        }
     }
     section.append(cards); parent.append(section);
 }
@@ -265,7 +272,8 @@ function renderReportPortfolioChecks(root, result, facts, cleared) {
         ? `${incompleteNumbers.join(', ')}의 입결 자료를 확인해주세요.` : selected.some(row => row.fact) ? '선택한 후보의 입결 기준선을 확인했습니다.' : '추천 후보를 확보한 뒤 확인할 수 있습니다.');
     const checksNeeded = ['HARD_EXCLUSION_UNRESOLVED', 'COMMUTE_AND_HOUSING_REVIEW_REQUIRED', 'ADDITIONAL_HARD_CONDITIONS_REVIEW_REQUIRED'];
     const personal = checksNeeded.filter(code => result.warnings.includes(code));
-    if (selected.some(row => row.fact?.referenceComparison)) add('개인 지원 자격', false, '선택한 전형의 모집요강에서 학생부·면접·실기 반영과 학생의 지원 자격을 확인해주세요.');
+    if (selected.some(row => row.fact?.referenceComparison)) add('개인 지원 자격', false, '선택한 모집단위별 지원 자격과 제출 서류를 확인해주세요.');
+    if (result.conditionalChoices?.length) add('검토 후보', false, '검토 후보는 수능 반영분만 비교합니다. 확률과 위험 배분은 별도로 표시한 점수 검증 대안 기준입니다.');
     for (const code of personal) add({ HARD_EXCLUSION_UNRESOLVED: '필수 제외 대상', COMMUTE_AND_HOUSING_REVIEW_REQUIRED: '통학·기숙사', ADDITIONAL_HARD_CONDITIONS_REVIEW_REQUIRED: '상담에서 정한 조건' }[code], false, reportFactReason(code));
     for (const code of result.scoreAnalysis?.issues || []) add('공식 성적', false, reportFactReason(code));
     section.append(checks);
@@ -291,12 +299,13 @@ function renderConsultingReportFacts(workspace) {
     root.replaceChildren();
     const scoreRange = reportFactsNode('consultingReportScoreRange'); scoreRange.hidden = true; scoreRange.replaceChildren();
     renderReportUniversityPolicy(workspace);
+    if (workspace?.reportType === 'vocational') reportFactsNode('consultingReportUniversityPolicy').hidden = true;
     if (!workspace) { closeConsultingReportPortfolio(); reportFactStatus('작성 기준을 고정하고 최신 계산 기능이 적용됐는지 확인해주세요.'); updateConsultingReportFactsButton(); return; }
     const waiting = reportFactsWaitingCodes(workspace), waitingText = waiting.map(code => reportFactsDataMessages[code]).join(' ');
     const cleared = workspace.clearedUniversitySlots || [];
     const result = workspace.record?.result;
     const hasVacancies = result?.facts.length && (!result.planA.complete || !result.planB.complete);
-    reportFactsNode('consultingReportCalculateFacts').textContent = hasVacancies ? '빈 자리 다시 계산' : '점수·지원 플랜 계산';
+    reportFactsNode('consultingReportCalculateFacts').textContent = workspace.reportType === 'vocational' ? '전문대 지원 순서 확인' : hasVacancies ? '빈 자리 다시 계산' : '점수·지원 플랜 계산';
     const unavailable = reportAdmissionUnavailable(workspace);
     const stateText = unavailable ? (workspace.record ? '이전 기준으로 계산한 결과를 참고용으로 표시합니다.' : '')
         : workspace.status === 'running' ? '계산이 진행 중입니다. 잠시 후 작성 자료를 새로고침해주세요.' : workspace.status === 'stale' ? '이전 기준의 계산 결과입니다. 현재 자료로 작성 기준을 다시 고정하고 계산해주세요.'
@@ -305,8 +314,16 @@ function renderConsultingReportFacts(workspace) {
         : workspace.record ? `계산 결과 ${workspace.revision} · 기준 ${workspace.record.sourceRevision} · ${formatConsultingDate(workspace.record.calculatedAt)}` : waitingText ? '' : workspace.canCalculate ? '고정한 기준으로 계산할 수 있습니다. 계산은 학생에게 전송되지 않습니다.' : '현재 작성 기준과 계산 실행 권한을 확인해주세요.';
     const needsCorrection = !unavailable && (workspace.status === 'stale' || waiting.includes('REPORT_NUMERICAL_BACKEND_UPDATE_REQUIRED'));
     reportFactStatus([stateText, waitingText].filter(Boolean).join(' '), needsCorrection ? 'error' : '');
+    if (workspace.reportType === 'vocational' && workspace.status !== 'stale') {
+        closeConsultingReportPortfolio();
+        if (!waiting.length) reportFactStatus(result?.qualitativeReady ? '전문대 검토 완료 · 학생에게 보일 지원 순서를 확인해주세요.' : '확인한 지원 자격과 전형 일정을 바탕으로 전문대 지원 순서를 저장합니다.');
+        updateConsultingReportFactsButton();
+        renderReviewedReportStrategy(root,workspace);
+        return;
+    }
     updateConsultingReportFactsButton(); if (!result) { closeConsultingReportPortfolio(); return; }
     const facts = new Map(result.facts.map(f => [f.admissionUnitId, f]));
+    renderReviewedReportStrategy(root,workspace);
     renderReportPortfolioChecks(root, result, facts, cleared);
     const coverage = reportFactElement('details', undefined, 'consulting-original');
     coverage.append(reportFactElement('summary', '계산 대상과 제외 내역'), reportFactElement('p', `전체 평가 ${reportFactNumber(result.coverage.evaluated)}개 · 자격·환산 확인 ${reportFactNumber(result.coverage.eligibleConverted)}개 · 가·나·다군 추천 대상 ${reportFactNumber(result.coverage.regularPlanPool)}개`, 'consulting-caption'));
@@ -339,9 +356,18 @@ function renderConsultingReportFacts(workspace) {
     }
     reportFactsPlan(root, result.planA, 'A', '플랜 A · 학생이 원하는 방향', '확인된 희망과 우선순위를 중심으로 구성합니다.', facts);
     reportFactsPlan(root, result.planB, 'B', '플랜 B · 추가 비교 제안', '필수 조건에 맞는 다른 선택과 위험 배분을 비교합니다.', facts);
-    const c = reportFactElement('section', undefined, 'consulting-report-source-section'); c.append(reportFactElement('h3', '플랜 C · 조건부 다른 경로'), reportFactElement('p', '학생의 진학 동의로 간주하지 않습니다. 별도 지원 제도·교육 과정·상담 근거를 확인한 뒤 논의할 대안입니다.', 'consulting-caption'));
-    for (const option of result.planC.alternatives) { const fact = facts.get(option.factId); if (fact) c.append(reportFactCard(fact, option.status === 'discussion_required' ? '학생 의향 추가 확인 필요' : '허용 범위 안의 조건부 검토')); }
-    if (!result.planC.alternatives.length) c.append(reportFactElement('p', '현재 기준에서 제안할 검수된 대안이 없습니다.')); reportFactsWarnings(c, result.planC.reasonCodes); root.append(c, scores, baseline);
+    const c = reportFactElement('section', undefined, 'consulting-report-source-section');
+    c.append(reportFactElement('h3', '플랜 C · 조건부 다른 경로'), reportFactElement('p', '학생의 진학 동의로 간주하지 않습니다. 별도 지원 제도·교육 과정·상담 근거를 확인한 뒤 논의할 대안입니다.', 'consulting-caption'));
+    const alternatives = reportFactElement('div', undefined, 'consulting-report-alternatives');
+    for (const option of result.planC.alternatives) {
+        const fact = facts.get(option.factId);
+        if (!fact) continue;
+        const status = option.status === 'discussion_required' ? '학생 의향 추가 확인 필요' : '허용 범위 안의 조건부 검토';
+        alternatives.append(reportFactCard(fact, [reportFactGroups[fact.admissionGroup], status].filter(Boolean).join(' · ')));
+    }
+    c.append(alternatives.childElementCount ? alternatives : reportFactElement('p', '현재 기준에서 제안할 검수된 대안이 없습니다.'));
+    reportFactsWarnings(c, result.planC.reasonCodes);
+    root.append(c, scores, baseline);
     if (!editor.hidden && !attachReportPortfolioEditor(consultingReportPortfolioSlot)) closeConsultingReportPortfolio();
 }
 async function calculateConsultingReportFacts(regenerate = false, applyUniversityPolicy = false) {
@@ -412,7 +438,7 @@ function updateConsultingReportPortfolioButtons() {
         || Boolean(reportFactsNode('consultingReportSummaryVersion')?.value) : consultingReportPortfolioBusy || reportFactsNode('consultingReportGenerateContent').disabled;
 }
 
-function reportPortfolioSlotActions(container, plan, group, fact) {
+function reportPortfolioSlotActions(container, plan, group, fact, review) {
     if (!consultingReportFacts?.canEditPortfolio) return;
     const actions = reportFactElement('div', undefined, 'consulting-actions');
     const label = `${plan}안 ${reportFactGroups[group]}`;
@@ -425,7 +451,11 @@ function reportPortfolioSlotActions(container, plan, group, fact) {
         button.setAttribute('aria-haspopup', 'dialog');
         actions.append(button);
     }
-    if (fact) actions.append(reportPortfolioButton(locked ? '고정 해제' : '고정', () => {
+    if (review) actions.append(reportPortfolioButton('검토 후보 해제', () => {
+        openConsultingReportPortfolio(plan, group, false);
+        editConsultingReportPortfolio('removeConditional', review.unitId);
+    }, `${label} 검토 후보 해제`));
+    else if (fact) actions.append(reportPortfolioButton(locked ? '고정 해제' : '고정', () => {
         openConsultingReportPortfolio(plan, group, false);
         editConsultingReportPortfolio(locked ? 'unlock' : 'lock');
     }, `${label} ${locked ? '고정 해제' : '고정'}`));
@@ -534,10 +564,16 @@ function renderConsultingReportPortfolioCandidates() {
     const excludedIds = new Set(excluded.map(row => row.unitId));
     const rows = slot.items.map(item => {
         const row = reportFactElement('li');
-        const name = [item.university, item.major, item.campus, item.track].filter(Boolean);
-        row.append(reportFactElement('span', name.join(' · ')));
+        const name = [item.university, item.major, item.displayCampus || item.campus, item.track].filter(Boolean);
+        const info = reportFactElement('span', name.join(' · '));
+        if (item.requirements?.length) info.append(reportFactElement('p', item.requirements.join('·') + ' 확인 필요', 'consulting-caption'));
+        row.append(info);
         if (excludedIds.has(item.unitId)) row.append(reportFactElement('span', '추천 제외', 'consulting-caption'));
-        else if (item.universityLimitReached) row.append(reportFactElement('span', `${slot.plan}안에서 이 대학의 지원 한도를 채웠습니다.`, 'consulting-caption'));
+        else if (item.universityLimitReached && !item.hold) row.append(reportFactElement('span', `${slot.plan}안에서 이 대학의 지원 한도를 채웠습니다.`, 'consulting-caption'));
+        else if (item.hold && item.requirements) {
+            const label = item.hold === 'carryover' ? '조건 확인' : '점수 비교';
+            row.append(reportPortfolioButton(label, () => editConsultingReportPortfolio('preview', item.unitId), name.join(' ') + ' ' + label));
+        }
         else if (item.hold) row.append(reportFactElement('span', ({carryover:'이월 확인 필요',pending:'자료 확인 필요',special:'별도 자격 확인 필요',practical_review:'실기 확인 필요',interview_review:'면접 확인 필요',school_record_review:'학생부 확인 필요'})[item.hold] || '지원 자격 확인 필요', 'consulting-caption'));
         else row.append(reportPortfolioButton('점수 비교', () => editConsultingReportPortfolio('preview', item.unitId), `${name.join(' ')} 점수 비교`));
         return row;
@@ -701,6 +737,7 @@ function showPortfolioPane(name) {
 
 function clearPortfolioPreview(slot) {
     slot.candidate = null;
+    slot.reviewUnitId = null;
     slot.previewDigest = null;
     const pane = reportFactsNode('consultingReportPortfolioComparison');
     pane.replaceChildren();
@@ -785,7 +822,7 @@ function reportPortfolioScoreCard(item, score) {
     const head = reportFactElement('div', undefined, 'consulting-report-fact-head');
     head.append(reportFactElement('p', '수능 점수 참고', 'consulting-eyebrow'),
         reportFactElement('h4', item.university), reportFactElement('p', item.major, 'consulting-report-fact-major'),
-        reportFactElement('p', [item.campus, item.track].filter(Boolean).join(' · '), 'consulting-caption'));
+        reportFactElement('p', [item.displayCampus || item.campus, item.track].filter(Boolean).join(' · '), 'consulting-caption'));
     const metrics = reportFactElement('dl', undefined, 'consulting-report-fact-metrics');
     const row = document.createElement('div');
     row.append(reportFactElement('dt', '수능 환산점수'), reportFactElement('dd', reportFactNumber(score) + '점'));
@@ -794,27 +831,101 @@ function reportPortfolioScoreCard(item, score) {
     return card;
 }
 
+function reportPortfolioReviewCard(review, title) {
+    const card = reportFactElement('article', undefined, 'consulting-report-fact-card');
+    const head = reportFactElement('div', undefined, 'consulting-report-fact-head');
+    head.append(reportFactElement('p', title, 'consulting-eyebrow'), reportFactElement('h4', review.university),
+        reportFactElement('p', review.major, 'consulting-report-fact-major'),
+        reportFactElement('p', [review.campus, review.track].filter(Boolean).join(' · '), 'consulting-caption'));
+    card.append(head);
+    const rows = [];
+    if (Number.isFinite(review.score)) rows.push([review.scope === 'csat_component' ? '수능 반영분' : '환산점수', reportFactNumber(review.score) + '점']);
+    if (Number.isFinite(review.pass)) {
+        rows.push(['예상 합격선', reportFactNumber(review.pass) + '점'], ['합격선 대비', reportFactDelta(review.score - review.pass)]);
+        if (Number.isFinite(review.registered70)) rows.push(['예상 70% 컷', reportFactNumber(review.registered70) + '점']);
+        else if (Number.isFinite(review.comparison70)) rows.push(['별도 비교용 70% 참고선', reportFactNumber(review.comparison70) + '점']);
+    }
+    const messages = {
+        subjects:'필수 응시 과목 조건을 충족하지 않습니다.', ineligible:'이 전형의 지원 자격을 충족하지 않습니다.',
+        eligibility:'학생의 지원 자격을 확인할 자료가 부족합니다.', score_only:'같은 기준으로 비교할 합격선이 없어 점수만 표시합니다.',
+        unavailable:'검증된 환산점수를 확인할 수 없습니다.', carryover:'이월 인원 확인 전입니다.'
+    };
+    const note = messages[review.status] || (review.scope === 'csat_component' ? '수능 반영분만 비교합니다. 최종 합격 확률과 위험도는 산출하지 않습니다.' : '점수 비교 전용입니다.');
+    appendReportFactValues(card, rows, note);
+    const foot = card.lastElementChild;
+    const evidence = reportFactElement('details', undefined, 'consulting-report-fact-basis');
+    evidence.open = Boolean(review.status);
+    const needs = review.requirements.join('·') || '전형 조건';
+    evidence.append(reportFactElement('summary', needs + ' 자료 보완 안내'), reportFactElement('p', review.reason));
+    if (review.scope === 'csat_component' && review.requirements.some(r => ['학생부', '면접', '실기'].includes(r))) {
+        evidence.append(reportFactElement('p', '확정된 추가 평가 점수와 검증된 합산식이 없어 수능분만 표시합니다. 미확정 점수는 더하지 않습니다.', 'consulting-caption'));
+    }
+    if (typeof review.sourceUrl === 'string' && /^https:\/\//i.test(review.sourceUrl)) {
+        const link = reportFactElement('a', '모집 자료 보기 (새 창)');
+        link.href = review.sourceUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        evidence.append(link);
+    }
+    foot.append(evidence);
+    return card;
+}
+
+function reportReviewDecision(pane, slot, item, data) {
+    if (item.universityLimitReached || data.reviewBlocker === 'REPORT_PORTFOLIO_UNIVERSITY_LIMIT') {
+        pane.append(reportFactElement('p', `${slot.plan}안의 대학별 지원 한도를 채워 점수만 비교할 수 있습니다.`, 'consulting-caption'));
+        return;
+    }
+    if (data.reviewBlocker === 'REPORT_PORTFOLIO_CANDIDATE_EXCLUDED') {
+        pane.append(reportFactElement('p', '지원 지역이나 제외 조건과 충돌합니다. 상담과 전략에서 희망 조건을 확인하세요.', 'consulting-report-source-notice'));
+        return;
+    }
+    if (!data.scorePreview.review.canKeep || !data.previewDigest) return;
+    slot.reviewUnitId = item.unitId;
+    slot.previewDigest = data.previewDigest;
+    const label = reportFactElement('label', undefined, 'consulting-manual-check');
+    const checked = document.createElement('input');
+    checked.type = 'checkbox';
+    label.append(checked, document.createTextNode('추가 평가 조건을 확인했습니다. 기존 정식 후보는 점수 검증 대안으로 남고, 검토 후보는 안정 지원 수에 포함되지 않습니다.'));
+    const button = reportPortfolioButton('검토 후보로 교체', () => {
+        if (!checked.checked) {
+            reportPortfolioStatus('추가 평가 조건과 대안 안내를 확인해주세요.', 'error');
+            checked.focus();
+            return;
+        }
+        editConsultingReportPortfolio('keepConditional', item.unitId);
+    });
+    button.classList.replace('consulting-btn-secondary', 'consulting-btn-primary');
+    pane.append(label, button);
+    updateConsultingReportPortfolioButtons();
+}
+
 function renderConsultingReportPortfolioComparison(data, unitId) {
     const slot = consultingReportPortfolioSlot, candidate = data.candidate;
     const pane = reportFactsNode('consultingReportPortfolioComparison');
     const result = consultingReportFacts.record.result;
     const previousId = result[`plan${slot.plan}`].slots.find(row => row.group === slot.group)?.factId;
     const previous = result.facts.find(item => item.admissionUnitId === previousId);
+    const active = result.conditionalChoices?.find(c => c.plan === slot.plan && c.group === slot.group);
     const score = data.scorePreview;
     const item = score && slot.items.find(row => row.unitId === unitId);
     if (score && (!item || score.unitId !== unitId || score.group !== slot.group
-        || !Number.isFinite(score.convertedScore) || score.convertedScore < 0)) {
+        || !(score.review?.score === null && score.convertedScore === null) && (!Number.isFinite(score.convertedScore) || score.convertedScore < 0)
+        || score.review && (score.review.score !== score.convertedScore || score.review.university !== item.university || score.review.major !== item.major))) {
         throw new Error('후보 정보를 다시 확인해주세요.');
     }
     slot.candidate = score ? null : candidate;
     const grid = reportFactElement('div', undefined, 'consulting-report-candidate-compare');
-    grid.append(previous ? reportFactCard(previous, '현재 후보') : reportFactElement('p', '현재 선택한 후보 없음', 'consulting-caption'),
-        score ? reportPortfolioScoreCard(item, score.convertedScore) : reportFactCard(candidate, candidate.admissionUnitId === previousId ? '현재 선택' : '비교 후보'));
+    grid.append(active ? reportPortfolioReviewCard(active, '현재 검토 후보') : previous ? reportFactCard(previous, '현재 후보') : reportFactElement('p', '현재 선택한 후보 없음', 'consulting-caption'),
+        score?.review ? reportPortfolioReviewCard(score.review, '비교 후보') : score ? reportPortfolioScoreCard(item, score.convertedScore)
+            : reportFactCard(candidate, candidate.admissionUnitId === previousId ? active ? '점수 검증 대안' : '현재 선택' : '비교 후보'));
     pane.replaceChildren(grid);
     pane.hidden = false;
     showPortfolioPane('compare');
     pane.parentElement.scrollTop = 0;
+    if (score?.review && active?.unitId !== unitId) return reportReviewDecision(pane, slot, item, data);
     if (score) return;
+    if (active) pane.append(reportFactElement('p', '정식 후보를 채택하면 이 자리의 검토 후보가 해제됩니다.', 'consulting-caption'));
     const manual = candidate.referenceComparison?.manual;
     if (manual) {
         slot.previewDigest = data.previewDigest;
@@ -826,13 +937,16 @@ function renderConsultingReportPortfolioComparison(data, unitId) {
         if (warning) pane.append(reportFactElement('p', warning, 'consulting-report-source-notice'));
     }
     if (data.plan?.complete && data.plan.riskSatisfied === false) pane.append(reportFactElement('p', '이 후보를 채택하면 위험 배분 조건이 충족되지 않습니다. 다른 군의 후보를 조정해야 검수용 PDF를 만들 수 있습니다.', 'consulting-report-source-notice'));
-    if (candidate.admissionUnitId === previousId) return;
+    if (candidate.admissionUnitId === previousId) {
+        if (active) pane.append(reportPortfolioButton('검토 후보 해제 후 대안으로 복원', () => editConsultingReportPortfolio('removeConditional', active.unitId)));
+        return;
+    }
     const actions = reportFactElement('div', undefined, 'consulting-actions');
     const excludePrevious = document.createElement('input');
     excludePrevious.type = 'checkbox';
     if (previous && !previous.referenceComparison?.manual) {
         const label = reportFactElement('label', undefined, 'consulting-report-exclude-previous');
-        label.append(excludePrevious, document.createTextNode('현재 후보를 이 자리의 추천에서 제외'));
+        label.append(excludePrevious, document.createTextNode(active ? '기존 점수 검증 대안을 이 자리의 추천에서 제외' : '현재 후보를 이 자리의 추천에서 제외'));
         pane.append(label);
     }
     if (manual) {
@@ -862,6 +976,7 @@ async function editConsultingReportPortfolio(action, unitId, excludePrevious = f
     const slot = consultingReportPortfolioSlot, source = consultingReportSource;
     if (!slot || !reportPortfolioWritable()) return;
     if (['select','exclude'].includes(action) && slot.candidate?.admissionUnitId !== unitId) return;
+    if (action === 'keepConditional' && (slot.reviewUnitId !== unitId || !slot.previewDigest)) return;
     const numeric = ['preview', 'recommend', 'select'].includes(action);
     if (action === 'preview' || action === 'recommend') {
         clearPortfolioPreview(slot);
@@ -874,13 +989,15 @@ async function editConsultingReportPortfolio(action, unitId, excludePrevious = f
     try {
         const data = await requestConsultingAdmin('admin_edit_report_portfolio', {
             ...reportPortfolioBasis(source, consultingReportFacts), plan: slot.plan, group: slot.group, action,
+            ...(action === 'keepConditional' ? { confirmed:true, previewDigest:slot.previewDigest } : {}),
             ...(manual ? { manual, ...(action === 'select' ? { confirmed: true, previewDigest: slot.previewDigest } : {}) }
                 : { ...(action === 'preview' ? { includeScoreOnly: true } : {}), ...(unitId ? { unitId } : {}) }), ...(excludePrevious ? { excludePrevious } : {})
         });
         if (!reportPortfolioOwns(slot, source)) return;
-        if (action === 'select') {
+        if (['select', 'keepConditional', 'removeConditional'].includes(action)) {
             closeConsultingReportPortfolio();
-            const loaded = await loadConsultingReportSource(source.caseId, undefined, `${slot.plan}안 ${reportFactGroups[slot.group]} 후보를 저장했습니다.`, true);
+            const status = {keepConditional:'검토 후보로 교체했습니다.', removeConditional:'검토 후보를 해제했습니다.'}[action] || '후보를 저장했습니다.';
+            const loaded = await loadConsultingReportSource(source.caseId, undefined, `${slot.plan}안 ${reportFactGroups[slot.group]} ${status}`, true);
             savedInPortfolio = loaded && consultingReportSource?.caseId === source.caseId && consultingReportStage === 'portfolio';
             if (!loaded && consultingReportSource?.caseId === source.caseId) {
                 consultingReportFacts.canEditPortfolio = false;
@@ -896,7 +1013,7 @@ async function editConsultingReportPortfolio(action, unitId, excludePrevious = f
             const summary = manual && data.candidate.referenceComparison.offerEstimate;
             reportPortfolioStatus(summary ? '약 ' + summary.percent + '% · ' + data.candidate.reportRisk.label +
                 (data.unchanged ? ' · 현재 후보와 같습니다.' : ' · 아래에서 지원 조건을 확인하고 채택하세요.')
-                : data.scorePreview ? '환산점수 비교 전용' : '후보 계산 완료', 'success');
+                : data.scorePreview?.review ? '모집단위별 비교 결과와 추가 조건을 확인하세요.' : data.scorePreview ? '환산점수 비교 전용' : '후보 계산 완료', 'success');
         } else {
             source.caseRevision = data.caseRevision;
             renderConsultingReportFacts({ ...consultingReportFacts, portfolio: data.portfolio });
@@ -944,4 +1061,48 @@ async function generateConsultingReportFromPortfolio() {
     if (sharedReview) return selectConsultingReportStage('preview', true);
     selectConsultingReportStage('preview', true);
     await queueConsultingReportContent();
+}
+
+function renderReviewedReportStrategy(root,workspace) {
+    const strategy = workspace.strategy, result = workspace.record?.result;
+    if (!strategy || workspace.status === 'stale') return;
+    const review = result?.strategyReview;
+    const section = reportFactElement('section',undefined,'consulting-report-source-entry');
+    const add = (text,css) => section.append(reportFactElement('p',text,css));
+    if (review) {
+        const agreed = strategy.choices.filter(x => x.status === 'agreed');
+        const target = review.plans.find(x => x.plan === review.target);
+        section.append(reportFactElement('h4',review.pending ? '전략과 다른 자리 확인 필요' : '확정 전략 대조'));
+        const labels = { exact:'정확히', min:'최소', max:'최대' };
+        const request = labels[strategy.stableMode];
+        add(review.plans.map(row => row.plan + '안 안정 ' + row.stable + '개' + (row.stableMet ? '' : ' (조정 필요)')).join(' · ') +
+            (request ? ' / 희망 ' + request + ' ' + strategy.stableCount + '개' : ''));
+        const states = { selected:'반영', review:'검토 후보로 반영 · 수치 배분에서 제외', sameGroup:'같은 군의 합의가 겹침', excluded:'제외 조건과 충돌', unmatched:'전형·지원 조건·수치 기준 확인 필요' };
+        for (const [i,row] of target.rows.entries()) {
+            const source = agreed[i];
+            const replacement = result.facts.find(f => f.admissionUnitId === result['plan' + target.plan].slots.find(slot => slot.group === row.group)?.factId);
+            add([target.plan + '안',reportFactGroups[row.group],source.school,source.campus,source.major,source.track,states[row.status]].filter(Boolean).join(' ') +
+                (!row.unitId && replacement ? ' · 현재 대안 ' + replacement.universityName + ' ' + replacement.admissionUnitName : ''));
+        }
+        if (review.invalidTracks?.length) add('제외 계열을 확인해주세요. ' + review.invalidTracks.join(', ') + ' · 아래의 지원 조건에서 계열명을 선택하세요.');
+        if (strategy.regions.length && review.pending) add('허용 지역은 시·도 기준입니다. ' + strategy.regions.join(', '));
+        if (strategy.commuteLimit) add('편도 ' + strategy.commuteLimit + '분 이내인지 실제 등교 시간과 기숙사 이용 조건을 확인해주세요.');
+        if (review.pending) {
+            add('같은 군의 후보를 비교해 교체하거나, 상담과 전략에서 변경 이유와 합의를 다시 확인한 뒤 작성 기준을 고정하세요. 확인 전에는 PDF를 만들 수 없습니다.','consulting-report-source-notice');
+            const edit = reportFactElement('button','상담과 전략에서 합의 수정','consulting-btn consulting-btn-secondary');
+            edit.type = 'button';
+            edit.addEventListener('click',() => selectConsultingReportStage('strategy',true));
+            section.append(edit);
+        }
+    }
+    if (strategy.reportType !== 'regular') {
+        section.append(reportFactElement('h4','전문대 지원 순서'));
+        for (const [i,row] of strategy.vocational.entries()) {
+            const item = reportFactElement('details');
+            item.append(reportFactElement('summary',(i+1) + '. ' + [row.school,row.major,row.campus,row.track].filter(Boolean).join(' · ')));
+            for (const text of [row.reason,row.eligibility,row.method,row.schedule,row.notes,row.source + ' · ' + row.checkedAt]) if (text) item.append(reportFactElement('p',text));
+            section.append(item);
+        }
+    }
+    if (section.childElementCount) root.append(section);
 }
