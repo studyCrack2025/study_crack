@@ -204,7 +204,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 💡 튜토리얼 5단계 (모바일 말풍선 가려짐 완벽 해결 및 PRO 분할 로직)
     const pendingTutorial = localStorage.getItem('pending_tutorial');
     
-    if (pendingTutorial === 'step3') {
+    if (CONFIG.autoTutorialEnabled === true && pendingTutorial === 'step3') {
         const warnTutorialExit = (e) => {
             if (localStorage.getItem('pending_tutorial')) {
                 e.preventDefault(); e.returnValue = '정말 튜토리얼을 종료하시겠습니까?'; 

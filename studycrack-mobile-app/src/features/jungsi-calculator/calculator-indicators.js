@@ -23,6 +23,11 @@ const ineligibleNotice = { label: '지원 요건 미충족', note: '입력한 �
 
 export function calculatorSelectionNotice(result) {
   if (result?.status === 'available' || result?.previewCutoff) return null;
+  if (result?.status === 'unavailable' && result.capacityStage === 'not_listed'
+    && result.reasonCodes?.includes('SELECTION_CARRYOVER_ONLY') && /^20\d\d-\d\d-\d\d$/.test(result.capacityAsOf)) {
+    return { label: '지역인재 모집 미표기',
+      note: result.capacityAsOf + ' 공고에 지역인재 별도 모집인원이 없습니다. 지원 전 입학처의 정정 공지를 확인해 주세요.' };
+  }
   if (result?.status === 'unavailable' && result.programInfo) {
     const program = programDisplay(result.programInfo);
     if (program) return program;

@@ -15,8 +15,14 @@
     const personal = r => r.scoreDisplay ?? num(r.score);
     const lineScore = r => r.passDisplay ?? num(r.pass);
     const delta = r => (r.difference > 0 ? '+' : '')+num(r.difference);
-    const seats = r => r.capacityStage === 'carryover_pending' ? '이월 대기' : Number.isInteger(r.capacity)
-        ? r.capacity+'명 · '+(r.capacityStage === 'guide_before_carryover' ? '이월 전' : '최종 공고 확인') : '미확인';
+    const seats = r => {
+        const date = /^20\d\d-\d\d-\d\d$/.test(r.capacityAsOf) ? r.capacityAsOf+' ' : '';
+        if (r.capacityStage === 'not_listed') return date+'공고 미표기';
+        if (r.capacityStage === 'carryover_pending') return '이월 대기';
+        if (!Number.isInteger(r.capacity)) return '미확인';
+        if (r.capacityStage === 'confirmed') return r.capacity+'명 · '+date+'공고 기준';
+        return r.capacity+'명 · '+(r.capacityStage === 'guide_before_carryover' ? '이월 전' : '최종 공고 확인');
+    };
     const title = c => [groups[c.group],c.track || '전체 계열',buckets[c.risk]].join(' · ');
     const list = (values,display = x=>x) => Object.fromEntries(values.map(x=>[x,display(x)]));
     const flex = new Set(['between','line','bar','foot','pager','done','query']);

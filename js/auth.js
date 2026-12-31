@@ -171,7 +171,7 @@ async function resolveUserIdentity(eventType = 'none', promoCode = '', options =
                 window.SCTrack?.event(eventType === 'signup' ? 'sign_up' : 'login', { method: 'password' });
             }
 
-            // 학생만 튜토리얼 체크
+            // 기존 튜토리얼 진행 상태 동기화
             if (role === 'student') {
                 const tutorialDone = data.tutorialRewardClaimed === true
                     || data.computedTier === 'standard' || data.computedTier === 'pro' || data.computedTier === 'trial';
@@ -181,7 +181,7 @@ async function resolveUserIdentity(eventType = 'none', promoCode = '', options =
                     localStorage.removeItem('tutorial_completed');
                     const exemptPaths = ['/tutorial', '/login', '/signup', '/welcome', '/social-callback', '/mbti_survey', '/mbti_download', '/checkout', '/success', '/2027-jungsi-consulting/start'];
                     const currentPath = window.location.pathname;
-                    if (!exemptPaths.some(p => currentPath.startsWith(p))) {
+                    if (CONFIG.autoTutorialEnabled === true && !exemptPaths.some(p => currentPath.startsWith(p))) {
                         alert('튜토리얼이 완료되지 않아 튜토리얼 페이지로 이동합니다.');
                         window.location.replace('/tutorial');
                         return;
@@ -291,7 +291,7 @@ function handleRoleSuccess(role, eventType, userName = '회원', promoCode = '')
             alert("로그인 성공!");
             if (returnUrl) {
                 window.location.replace(returnUrl);
-            } else if (localStorage.getItem('tutorial_completed') !== 'true') {
+            } else if (CONFIG.autoTutorialEnabled === true && localStorage.getItem('tutorial_completed') !== 'true') {
                 // 튜토리얼 미완료 학생은 /tutorial로 직행
                 window.location.replace('/tutorial');
             } else {
@@ -922,8 +922,6 @@ function checkLoginStatus() {
         const isAdminRoute = (currentPath === '/admin' || currentPath.startsWith('/admin/'));
         if (isAdminRoute && userRole === 'admin') return;
         if (shouldSkipPostLoginIdentityResolve()) return;
-        // 튜토리얼 미완료 학생 → resolveUserIdentity에서 DB 확인 후 판단
-        // (tutorial_completed가 없어도 즉시 리다이렉트하지 않고, DB의 tutorialRewardClaimed을 먼저 확인)
         resolveUserIdentity('none');
     }
 }

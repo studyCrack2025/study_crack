@@ -105,7 +105,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 튜토리얼 3단계 (기초조사서 다단계 설명 및 이탈 방지)
     const pendingTutorial = localStorage.getItem('pending_tutorial');
     
-    if (pendingTutorial === 'true') {
+    if (CONFIG.autoTutorialEnabled === true && pendingTutorial === 'true') {
         
         // [방어 1] 브라우저 뒤로가기 / 새로고침 경고
         const warnTutorialExit = (e) => {
@@ -726,7 +726,7 @@ async function saveQuantitative() {
         
         window.SCTrack?.event('score_input_complete');
         // 튜토리얼 여부에 따라 알림 메시지와 이동 경로 분기
-        if (localStorage.getItem('pending_tutorial') === 'true') {
+        if (CONFIG.autoTutorialEnabled === true && localStorage.getItem('pending_tutorial') === 'true') {
             alert("성적 데이터가 저장되었습니다.\n이어서 다음 튜토리얼을 진행합니다!");
             localStorage.setItem('pending_tutorial', 'step3');
             

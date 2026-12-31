@@ -78,8 +78,10 @@ export function evidence(row, board) {
   const match=track ? groups[row.group]+'에서 '+track+(cell.rows.find(r=>r.key===row.key).related?' 관련':'')+' 계열을 고려할 때 살펴볼 수 있어요.' : '';
   const distance = row.difference===0 ? '같아요' : '약 '+Math.abs(row.difference).toFixed(2)+'점 '+(row.difference>0?'높아요':'낮아요');
   const scale = row.scoreScope==='csat_component'?'수능 반영점수':'환산점수';
+  const basis = row.capacityStage==='guide_before_carryover' ? '이월 전 요강 기준 '
+    : /^20\d\d-\d\d-\d\d$/.test(row.capacityAsOf) ? row.capacityAsOf+' 공고 기준 ' : '';
   const seats = Number.isInteger(row.capacity) && row.capacity>0 && ['guide_before_carryover','confirmed'].includes(row.capacityStage)
-    ? '모집 인원은 '+(row.capacityStage==='guide_before_carryover'?'이월 전 기준 ':'')+row.capacity+'명이에요.' : '';
+    ? basis+'모집 인원은 '+row.capacity+'명이에요.' : '';
   return marker(row)+'\n'+[
     '이 전형의 '+scale+'는 '+row.scoreDisplay+'점으로, 예상 합격선 '+row.passDisplay+'점과 비교하면 '+distance+'.',
     '추정 합격 가능성은 '+row.percent+'%이고 판정은 ‘'+bands[row.band]+'’입니다.',
