@@ -1,6 +1,7 @@
 import { calculatorAccessFixture, calculatorEmptyStorage } from './support/calculator-fixture.mjs';
 import { expectCalculatorScoreEntry } from './support/calculator-score-entry.mjs';
 import { expect, test } from '@playwright/test';
+import { runInNewContext } from 'node:vm';
 
 const startPath = '/2027-jungsi-consulting/start';
 const inviteKey = 'sc_jungsi_invite_v1';
@@ -13,6 +14,10 @@ const fixtureTokens = { accessToken: fixtureToken, idToken: fixtureToken, userId
 
 async function prepare(page, { productType, returning = false } = {}) {
   const api = { active: false, claimed: false, calls: [] };
+  const response = await page.request.get('/js/config.js');
+  expect(response.ok()).toBe(true);
+  const settings = { window: { location: { hostname: 'dev.studycrack.co.kr' } } };
+  runInNewContext(await response.text(), settings);
   await page.addInitScript(({ accessToken: token }) => {
     class Pool {
       constructor(options) { this.storage = options.Storage; }
@@ -36,7 +41,8 @@ async function prepare(page, { productType, returning = false } = {}) {
   await page.route('**/js/config.js*', route => {
     const origin = new URL(route.request().url()).origin;
     return route.fulfill({ contentType: 'application/javascript', body: `window.IS_LOCAL = false; window.CONFIG = ${JSON.stringify({
-      api: { analysis: origin + '/synthetic/analysis', auth: origin + '/synthetic/auth', user: origin + '/synthetic/user', consulting: origin + '/synthetic/consulting', consultingPublic: origin + '/synthetic/consulting-public' },
+      autoTutorialEnabled: settings.window.CONFIG.autoTutorialEnabled,
+      api: { analysis: origin + '/synthetic/analysis', auth: origin + '/synthetic/auth', user: origin + '/synthetic/user', noti: origin + '/synthetic/noti', consulting: origin + '/synthetic/consulting', consultingPublic: origin + '/synthetic/consulting-public' },
       cognito: { userPoolId: 'synthetic_pool', clientId: 'synthetic-client' },
       social: { callbackUrl: origin + '/social-callback', google: { clientId: 'synthetic-google' }, naver: { clientId: 'synthetic-naver' } }
     })};` });
@@ -62,12 +68,14 @@ async function prepare(page, { productType, returning = false } = {}) {
       return reply({ success: true, ...fixtureTokens, isNewUser: false });
     }
     if (body.type === 'logout') { api.active = false; return reply({ success: true }); }
+    if (body.type === 'get_user_reviews') return reply([]);
     if (body.type === 'public_preflight_v2_consulting_invite') {
       return reply({ success: true, data: { ...(productType ? { productType } : {}), maskedEmail: 's***@example.invalid', maskedPhone: '010-****-0000', expiresAt: '2099-01-01T00:00:00.000Z' } });
     }
     if (!api.active) return route.fulfill({ status: 401, json: { success: false, code: 'AUTH_SESSION_EXPIRED' } });
     if (body.type === 'silent_refresh') return reply({ success: true, ...fixtureTokens });
     if (body.type === 'get_login_profile') return reply({ role: 'student', name: '합성 학생', computedTier: returning ? 'free' : 'standard', tutorialRewardClaimed: !returning });
+    if (body.type === 'student_get_notifications') return reply({ notifications: [] });
     if (returning && body.type === 'student_get_v2_consulting_home') {
       expect(body.data).toEqual({});
       const steps = ['onboarding', 'survey', 'materials', 'written_consultation', 'report', 'final_call'];
@@ -138,6 +146,54 @@ for (const mode of ['login', 'reset', 'ordinary-reset']) test('기존 계정으�
   await expect(page.getByRole('region', { name: '서면상담 대화' }).getByRole('link')).toHaveAttribute('href', '/2027-jungsi-consulting/written-session');
   expect(await page.evaluate(key => sessionStorage.getItem(key), inviteKey)).toBeNull();
   expect(api.calls.some(r => r.type.includes('claim') || r.type.includes('signup'))).toBe(false);
+});
+
+test('튜토리얼 미완료 학생의 일반 로그인·새로고침·새 탭은 홈을 유지하고 로그아웃할 수 있다', async ({ page, context, baseURL }) => {
+  const { api } = await prepare(page, { returning: true });
+  const home = new URL('/', baseURL).href;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/login');
+  await page.locator('#email').fill('student@example.invalid');
+  await page.locator('#password').fill('Synthetic1!');
+  await page.getByRole('button', { name: '로그인', exact: true }).click();
+  await expect(page).toHaveURL(home);
+  await expect(page.locator('#logoutBtn')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('tutorial_completed'))).toBeNull();
+  const promotion = page.locator('#homeConsultingPromo');
+  await expect(promotion).toBeVisible();
+  await promotion.getByRole('button', { name: '오늘 하루 보지 않기', exact: true }).click();
+  await expect(promotion).toBeHidden();
+  const identityCount = () => api.calls.filter(call => call.type === 'get_login_profile').length;
+  const before = identityCount();
+  await page.evaluate(() => sessionStorage.removeItem('post_login_identity_skip_until'));
+  await page.reload();
+  await expect.poll(identityCount).toBeGreaterThan(before);
+  expect(await page.evaluate(() => resolveUserIdentity('none'))).toBe(true);
+  await expect(page).toHaveURL(home);
+
+  const nextTab = await context.newPage();
+  try {
+    const { api: restored } = await prepare(nextTab, { returning: true });
+    restored.active = true;
+    await nextTab.setViewportSize({ width: 1280, height: 900 });
+    await nextTab.goto('/');
+    await expect.poll(() => restored.calls.some(call => call.type === 'get_login_profile')).toBe(true);
+    expect(await nextTab.evaluate(() => resolveUserIdentity('none'))).toBe(true);
+    await expect(nextTab).toHaveURL(home);
+    await expect(nextTab.locator('#logoutBtn')).toBeVisible();
+    await Promise.all([
+      nextTab.waitForEvent('framenavigated', frame => frame === nextTab.mainFrame()),
+      nextTab.locator('#logoutBtn').click()
+    ]);
+    await nextTab.waitForLoadState('domcontentloaded');
+    await expect.poll(() => restored.calls.some(call => call.type === 'logout')).toBe(true);
+    await expect(nextTab).toHaveURL(home);
+    await expect(nextTab.locator('#loginBtn')).toBeVisible();
+    await expect(nextTab.locator('#logoutBtn')).toBeHidden();
+    expect(await nextTab.evaluate(() => localStorage.getItem('userId'))).toBeNull();
+  } finally {
+    await nextTab.close();
+  }
 });
 
 async function passwordLogin(page) {

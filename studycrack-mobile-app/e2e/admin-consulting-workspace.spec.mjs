@@ -2360,7 +2360,7 @@ function mockPreparation() {
     const defaults = {order:'preference',tracks:['공학','사회과학','인문'],regions:[],exclude:[]};
     const row = (key,unit) => ({key,unit,group:'ga',university:'가상대학교',campus:'본교',admission:'일반전형',regions:['REGION_SEOUL'],
         tracks:['공학'],availability:'eligible',band:'stable',percent:84,score:721.5,pass:717,difference:4.5,capacity:10,pinned:false});
-    const original = row('first','컴퓨터공학부');
+    const original = {...row('first','컴퓨터공학부'),capacityStage:'confirmed',capacityAsOf:'2026-12-30',capacity:48};
     const other = row('second','에너지공학과');
     const candidate = {...row('new','인공지능소프트웨어융합학부'),targets:[0]};
     const cells = defaults.tracks.flatMap((track,index)=>['ga','na','da'].flatMap(group=>['stable','appropriate','neutral','high'].map(risk=>({
@@ -2429,6 +2429,7 @@ for (const width of [320,390,1280]) test('상담 준비표 · 고정과 교체, 
     await button(dialog,'닫기').click();
     await show();
     const first=dialog.locator('.prep-facts').filter({hasText:'컴퓨터공학부'});
+    await expect(first).toContainText('48명 · 2026-12-30 공고 기준');
     await button(first,'고정').click();
     await expect(button(first,'직접 교체')).toBeDisabled();
     const second=dialog.locator('.prep-facts').filter({hasText:'에너지공학과'});

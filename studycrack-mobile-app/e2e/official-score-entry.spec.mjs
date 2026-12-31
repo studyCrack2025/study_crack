@@ -30,7 +30,7 @@ async function prepare(page, { saved = false, failOnce = false } = {}) {
   await page.route('**/api/**', route => {
     const payload = route.request().postDataJSON();
     requests.push(payload);
-    if (['get_user_analysis', 'get_login_profile', 'get_user'].includes(payload?.type)) return route.fulfill({ json: user });
+    if (['get_user_analysis', 'get_login_profile', 'get_user', 'get_user_mypage'].includes(payload?.type)) return route.fulfill({ json: user });
     if (payload?.type === 'update_quan') {
       writes.push(payload.data);
       if (failOnce && writes.length === 1) return route.fulfill({ status: 500, json: { error: '저장 확인이 필요해요.' } });
@@ -337,6 +337,29 @@ test('웹 조사서 10월 링크는 자료 미준비 시 입력을 유지하고 
   expect(conversion.requests.every(request => request.month === 'oct')).toBe(true);
   await expect(page.locator('#sideQuanSelector')).toHaveValue('oct');
   await expect.poll(() => api.requests.find(request => request.type === 'analyze_my_targets' && request.examMode === 'oct')?.userScores.inq1.pct).toBe('0.1');
+});
+
+test('이전 튜토리얼 진행 기록이 남아 있어도 일반 웹 화면에서 안내가 자동 표시되지 않는다', async ({ page }) => {
+  const api = await prepare(page);
+  api.user.tutorialRewardClaimed = false;
+  api.user.tutorialStatus = 2;
+  await page.goto('/login.html', { waitUntil: 'domcontentloaded' });
+  for (const [path, pending, requestType] of [
+    ['/mypage.html', 'true', 'get_user_mypage'],
+    ['/survey.html', 'true', 'get_user_analysis'],
+    ['/analysis.html', 'step3', 'get_user_analysis']
+  ]) {
+    await page.evaluate(value => localStorage.setItem('pending_tutorial', value), pending);
+    const before = api.requests.filter(request => request.type === requestType).length;
+    await page.goto(path, { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => api.requests.filter(request => request.type === requestType).length).toBeGreaterThan(before);
+    if (path === '/analysis.html') await expect(page.locator('#pageLoadingOverlay')).toBeHidden();
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 1500)));
+    await expect(page).toHaveURL(new RegExp(path.replace('.', '\\.') + '$'));
+    await expect(page.locator('#tutorialOverlay')).toBeHidden();
+    expect(await page.evaluate(() => localStorage.getItem('pending_tutorial'))).toBe(pending);
+    expect(api.dialogs.filter(message => message.includes('튜토리얼'))).toEqual([]);
+  }
 });
 
 test('웹 튜토리얼은 10월 자료를 기다린 뒤 같은 시험으로 재시도하고 이전 달 성적도 보존한다', async ({ page }) => {

@@ -499,6 +499,7 @@ function clearConsultingReference(hide = true) {
         action.hidden = true;
         action.disabled = false;
     }
+    consultingReportNode('consultingReferenceReentry').textContent = '재입력 알림톡 보내기';
     if (hide) consultingReportNode('consultingReferenceStatus').textContent = '';
 }
 
@@ -533,15 +534,28 @@ async function toggleConsultingReference() {
         if (!stillCurrent()) return;
         if (result.caseId !== caseId || !(result.loginId === null || typeof result.loginId === 'string')) throw new Error();
         updateStudentReference(result.status);
-        value.textContent = result.loginId === null ? '등록한 계정이 없습니다. 보고서는 그대로 전달할 수 있습니다.' : result.loginId;
+        value.textContent = result.loginId === null
+            ? (result.status === 'requested'
+                ? '미입력 상태에서 입력 요청 알림톡을 보냈습니다.'
+                : '등록한 계정이 없습니다. 보고서는 그대로 전달할 수 있습니다.')
+            : result.loginId;
+        const reentryButton = consultingReportNode('consultingReferenceReentry');
         if (result.status === 'submitted' && result.loginId && result.version) {
             consultingReferenceRecord = {caseId,version:result.version};
             consultingReportNode('consultingReferenceConfirm').hidden = false;
-            consultingReportNode('consultingReferenceReentry').hidden = result.canRequest !== true;
+            reentryButton.textContent = '재입력 알림톡 보내기';
+            reentryButton.hidden = result.canRequest !== true;
             notice.textContent = '계정이 유효한지 직접 확인한 뒤 확정해 주세요.';
+        } else if (result.status === 'empty' && result.canRequest === true) {
+            consultingReferenceRecord = {caseId,version:null};
+            reentryButton.textContent = '입력 요청 알림톡 보내기';
+            reentryButton.hidden = false;
+            notice.textContent = '미입력 상태입니다. 필요하면 진학사 계정 입력 요청 알림톡을 보낼 수 있습니다.';
         } else if (result.status === 'requested') {
             notice.textContent = result.delivery === 'pending' ? '알림톡 발송 대기 중입니다.' :
-                result.delivery === 'accepted' ? '알림톡 발송이 접수됐습니다. 학생이 다시 입력하면 확인 대기로 바뀝니다.' :
+                result.delivery === 'accepted' ? (result.loginId === null
+                    ? '알림톡 발송이 접수됐습니다. 학생이 계정을 입력하면 확인 대기로 바뀝니다.'
+                    : '알림톡 발송이 접수됐습니다. 학생이 다시 입력하면 확인 대기로 바뀝니다.') :
                 result.delivery === 'skipped' ? '학생 또는 상담 상태가 바뀌어 발송을 건너뛰었습니다.' :
                 '알림톡 발송 결과를 확인할 수 없습니다. 발송 내역을 확인해 주세요.';
         }
@@ -556,8 +570,11 @@ async function reviewConsultingReference(action) {
     const student = consultingWorkspaceStudent;
     if (!record || !request || record.caseId !== student?.case?.caseId || student.readOnly || !['request','confirm'].includes(action)) return;
     const send = action === 'request';
+    const emptyRequest = send && record.version === null;
     if (send && consultingReportNode('consultingReferenceReentry').hidden) return;
-    if (!window.confirm(send ? '신청서에 등록된 연락처로 진학사 계정 재입력 알림톡을 보낼까요? 같은 등록 건에는 한 번만 요청할 수 있습니다.' :
+    if (!window.confirm(emptyRequest
+        ? '아직 진학사 계정을 입력하지 않은 학생입니다. 신청서에 등록된 연락처로 진학사 계정 입력 요청 알림톡을 보낼까요? 미입력 상태에서는 한 번만 요청할 수 있습니다.'
+        : send ? '신청서에 등록된 연락처로 진학사 계정 재입력 알림톡을 보낼까요? 같은 등록 건에는 한 번만 요청할 수 있습니다.' :
         '등록한 계정이 유효한지 직접 확인하셨나요? 현재 계정을 확정합니다.')) return;
     if (request.signal.aborted || consultingReferenceRecord !== record) return;
     consultingReferenceRecord = null;
@@ -572,10 +589,14 @@ async function reviewConsultingReference(action) {
     try {
         const result = await requestConsultingAdmin('admin_review_report_reference_id',{...record,action},request.signal);
         if (!stillCurrent()) return;
-        if (result.caseId !== record.caseId || result.version !== record.version || result.status !== (send ? 'requested' : 'confirmed')) throw new Error();
+        const versionOk = emptyRequest ? typeof result.version === 'string' && result.version.length > 0 : result.version === record.version;
+        if (result.caseId !== record.caseId || !versionOk || result.status !== (send ? 'requested' : 'confirmed')) throw new Error();
         clearConsultingReference(false);
         updateStudentReference(result.status);
-        notice.textContent = send ? '재입력 알림톡을 발송 대기열에 등록했습니다. 계정 확인을 눌러 발송 상태를 확인할 수 있습니다.' : '계정을 확정했습니다. 학생이 수정하면 다시 확인해야 합니다.';
+        notice.textContent = emptyRequest
+            ? '입력 요청 알림톡을 발송 대기열에 등록했습니다. 계정 확인을 눌러 발송 상태를 확인할 수 있습니다.'
+            : send ? '재입력 알림톡을 발송 대기열에 등록했습니다. 계정 확인을 눌러 발송 상태를 확인할 수 있습니다.'
+            : '계정을 확정했습니다. 학생이 수정하면 다시 확인해야 합니다.';
     } catch (error) {
         if (!stillCurrent()) return;
         clearConsultingReference(false);
