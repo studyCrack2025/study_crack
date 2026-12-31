@@ -104,6 +104,9 @@ async function setup(page, options = {}) {
       }
       const notice = options.selectionNotices?.[target.selection.admissionGroup];
       if (notice) row.reasonCodes = [notice];
+      if (notice === 'SELECTION_CARRYOVER_ONLY' && options.unlistedAsOf) {
+        Object.assign(row, { capacityStage: 'not_listed', capacityAsOf: options.unlistedAsOf });
+      }
       if (options.referenceMissingGroups?.includes(target.selection.admissionGroup)) Object.assign(row.referenceComparison, { status: 'held', recordId: null, convertedScore: null, passReference: null, registered70Reference: null, referenceIndex: null, riskBand: null, reasonCodes: ['REFERENCE_DATA_UNAVAILABLE'] });
       if (options.externalCutoff && target.selection.admissionGroup === 'ga') row.externalCutoff = {
         selectionKey: target.selection.key, admissionUnitId: target.admissionUnitId, targetYear: 2027,
@@ -823,6 +826,17 @@ test('가채점의 승인된 두 컷과 지원 단계를 계산기와 포트폴�
   await expect(ga.getByText('715.00점', { exact: true })).toBeVisible();
   await expect(ga.getByLabel('지원 단계: 안정', { exact: true })).toBeVisible();
   await expect(portfolio.getByRole('article', { name: '나군 지원 후보', exact: true })).toContainText('산출 보류');
+});
+
+test('지역인재 모집 미표기는 공고일을 보여 주고 합격확률을 제시하지 않는다', async ({ page }) => {
+  await setup(page, { grouped: true, referenceMissingGroups: ['ga'], unlistedAsOf: '2026-12-30',
+    selectionNotices: { ga: 'SELECTION_CARRYOVER_ONLY' } });
+  await saveScores(page);
+  await addGroupTarget(page, '가군');
+  const candidate = page.getByRole('region', { name: '가군 지원 후보', exact: true });
+  await expect(candidate.getByLabel('지원 단계: 지역인재 모집 미표기', { exact: true })).toBeVisible();
+  await expect(candidate).toContainText('2026-12-30 공고');
+  await expect(candidate).not.toContainText(/수시 이월 대기중|추정 합격 가능성|모집 인원 0명/);
 });
 
 test('수시 이월과 학생부 전형의 실제 수능 최저 결과를 지원 조합과 포트폴리오에 표시한다', async ({ page }) => {

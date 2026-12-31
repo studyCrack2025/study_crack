@@ -104,7 +104,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const pendingTutorial = localStorage.getItem('pending_tutorial');
     
-    if (pendingTutorial === 'true') {
+    if (CONFIG.autoTutorialEnabled === true && pendingTutorial === 'true') {
         setTimeout(() => {
             const overlay = document.getElementById('tutorialOverlay');
             // 대상: '기초조사서 작성/수정하러 가기' 버튼 (class로 찾음)

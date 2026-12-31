@@ -388,7 +388,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // 튜토리얼 강제 체크는 auth.js resolveUserIdentity()에서 전역 처리
 });
 
 function updateNavUI() {

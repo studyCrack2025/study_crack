@@ -69,7 +69,9 @@ export function ReportReferenceId({ binding, caseId }) {
       </div>
       {state === 'loading' && <p role="status">등록 정보를 확인하고 있어요.</p>}
       {record && <form autoComplete="off" onSubmit={event => { event.preventDefault(); void change(false); }}>
-        {record.reentryRequested && <p role="status">담당자가 계정을 다시 확인해 달라고 요청했어요. 진학사에서 실제로 사용하는 계정을 확인하고 수정 저장해 주세요.</p>}
+        {record.reentryRequested && <p role="status">{updated
+          ? '담당자가 계정을 다시 확인해 달라고 요청했어요. 진학사에서 실제로 사용하는 계정을 확인하고 수정 저장해 주세요.'
+          : '담당자가 진학사 계정 입력을 요청했어요. 보고서 준비에 참고할 수 있도록 계정을 입력해 주세요.'}</p>}
         <p>담당자가 보고서를 준비할 때 참고할 수 있도록 진학사 계정을 남겨 주세요. 입력하시면 더 정확한 보고서를 받을 수 있어요.</p>
         <label htmlFor="reference-id-input">진학사 계정</label>
         <input id="reference-id-input" type="text" value={value} onChange={event => setValue(event.target.value)}
