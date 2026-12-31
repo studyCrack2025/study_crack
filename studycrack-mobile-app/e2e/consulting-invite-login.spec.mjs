@@ -181,10 +181,16 @@ test('튜토리얼 미완료 학생의 일반 로그인·새로고침·새 탭�
     expect(await nextTab.evaluate(() => resolveUserIdentity('none'))).toBe(true);
     await expect(nextTab).toHaveURL(home);
     await expect(nextTab.locator('#logoutBtn')).toBeVisible();
-    await nextTab.locator('#logoutBtn').click();
+    await Promise.all([
+      nextTab.waitForEvent('framenavigated', frame => frame === nextTab.mainFrame()),
+      nextTab.locator('#logoutBtn').click()
+    ]);
+    await nextTab.waitForLoadState('domcontentloaded');
     await expect.poll(() => restored.calls.some(call => call.type === 'logout')).toBe(true);
-    await expect.poll(() => nextTab.evaluate(() => localStorage.getItem('userId'))).toBeNull();
     await expect(nextTab).toHaveURL(home);
+    await expect(nextTab.locator('#loginBtn')).toBeVisible();
+    await expect(nextTab.locator('#logoutBtn')).toBeHidden();
+    expect(await nextTab.evaluate(() => localStorage.getItem('userId'))).toBeNull();
   } finally {
     await nextTab.close();
   }
