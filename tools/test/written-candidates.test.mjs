@@ -36,7 +36,14 @@ test('근거에는 실제 표시값과 반영 범위만 사용하고 미확정 �
   const text=evidence(row,board);
   for(const word of [marker(row),'수능 반영점수','719.00점','715.00점','4.00점','높아요','75%','적정','학생부 10%','공학']) assert.ok(text.includes(word),word);
   for(const word of ['12명',row.entryNote,row.key,'undefined']) assert.ok(!text.includes(word),word);
-  assert.match(evidence({...row,capacityStage:'guide_before_carryover'}),/이월 전 기준 12명/);
+  assert.match(evidence({...row,capacityStage:'guide_before_carryover'}),/이월 전 요강 기준 모집 인원은 12명이에요/);
+  const finalNotice = evidence({...row,capacityStage:'confirmed',capacityAsOf:'2026-12-30'});
+  assert.match(finalNotice,/2026-12-30 공고 기준 모집 인원은 12명이에요/);
+  assert.doesNotMatch(finalNotice,/이월 전/);
+  assert.match(evidence({...row,capacityStage:'confirmed'}),/모집 인원은 12명이에요/);
+  for(const change of [{capacityStage:'unconfirmed'},{capacityStage:'not_listed'},{capacityStage:'carryover_pending'},{capacity:0,capacityStage:'confirmed'}]){
+    assert.doesNotMatch(evidence({...row,...change}),/모집 인원/);
+  }
   for(const change of [{availability:'pending'},{availability:'review'},{availability:'ineligible'},{excluded:true},
     {percent:null},{score:null},{difference:NaN},{pass:null},{band:''},{group:''}]){
     assert.equal(evidence({...row,...change}),'');
