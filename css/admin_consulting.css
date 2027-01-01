@@ -433,7 +433,8 @@ button.consulting-slot:is(:hover,:focus-visible) { outline:3px solid #163d87; ou
 .consulting-report-step[aria-current="step"] { border-color:#354d86; background:#eef3fb; box-shadow:inset 0 -3px #354d86; }
 .consulting-report-step span { color:#52627a; font-size:0.78rem; }
 .consulting-report-step:disabled { cursor:default; background:#f8fafc; color:#475569; }
-.consulting-report-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(190px,230px); align-items:start; gap:18px; }
+#consultingReportSourceBody { container:report-body / inline-size; }
+.consulting-report-workspace { display:grid; grid-template-columns:var(--report-columns,minmax(0,1fr) minmax(190px,230px)); align-items:start; gap:18px; }
 .consulting-report-workspace[data-edit-portfolio], .consulting-report-workspace[data-shared-review] { grid-template-columns:minmax(0,1fr); }
 .consulting-report-workspace[data-edit-portfolio] .consulting-report-sidebar { display:none; }
 .consulting-report-main { min-width:0; }
@@ -455,6 +456,50 @@ button.consulting-slot:is(:hover,:focus-visible) { outline:3px solid #163d87; ou
 .consulting-strategy-actions select, .consulting-strategy-card > label select { box-sizing:border-box; max-width:100%; min-width:0; min-height:44px; padding:8px 12px; border:1px solid #bbcde4; border-radius:9px; background:#fff; color:#20385e; font:inherit; }
 .consulting-strategy-card { min-width:0; margin-top:10px; padding:0 14px; border:1px solid #dbe3f1; border-radius:12px; background:#fff; overflow-wrap:anywhere; }
 .consulting-strategy-card[open] { padding-bottom:14px; }
+#consultingDecisionOverview { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:12px; padding:14px; background:#f2f6ff; border-radius:12px; overflow-wrap:anywhere; }
+#consultingDecisionOverview strong { color:#354d86; font-size:.9rem; }
+#consultingDecisionOverview p { margin:5px 0 0; line-height:1.55; }
+#consultingStrategyConversation { container-type:inline-size; }
+.consulting-choice-heading > [hidden] { display:none; }
+.consulting-decision-more > details:not([open]) > :not(summary), .consulting-decision-list [hidden] { display:none; }
+@container report-body (max-width:840px) {
+    #consultingReportWorkspace { --report-columns:minmax(0,1fr); }
+    #consultingReportSidebar { position:static; }
+}
+.consulting-decision-list { display:grid; gap:14px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.consulting-decision-list:not(:empty) { margin-top:12px; }
+.consulting-decision-list p, .consulting-decision-list h4, .consulting-decision-final p { margin:0; line-height:1.55; white-space:pre-line; overflow-wrap:anywhere; }
+.consulting-decision-list .consulting-btn, .consulting-decision-final .consulting-btn { min-width:0; min-height:44px; height:auto; white-space:normal; overflow-wrap:anywhere; line-height:1.4; }
+.consulting-decision-list button, .consulting-decision-list summary, .consulting-decision-list h4:focus, .consulting-decision-final { scroll-margin-block:calc(var(--admin-dock-height, 64px) + 16px) 24px; }
+.consulting-proposal { display:grid; gap:12px; min-width:0; padding:14px; border:1px solid #d4deee; border-radius:12px; background:#f8faff; color:#22334e; grid-template-columns:var(--proposal-columns,minmax(0,1fr)); align-items:center; }
+.consulting-proposal:has([aria-pressed=true]) { border-color:#395a9d; box-shadow:inset 3px 0 #395a9d; background:#edf4ff; }
+.consulting-proposal [aria-pressed=true] { background:#334e87; color:#fff; }
+.consulting-proposal-fields { display:grid; grid-template-columns:var(--group-columns,minmax(0,1fr)); gap:10px; }
+.consulting-proposal-fields small { color:#6b4a17; }
+.consulting-decision-progress { font-weight:650; color:#335185; line-height:1.6; margin:14px 0 6px; }
+.consulting-decision-card { display:grid; min-width:0; padding:14px; border:1px solid #d4deee; border-radius:12px; color:#22334e; background:#fff; grid-template-columns:minmax(0,1fr); gap:8px; }
+.consulting-decision-card[data-done=true] { border-color:#a5c9bb; }
+.consulting-decision-header, .consulting-decision-option { display:var(--decision-layout,flex); align-items:center; grid-template-columns:minmax(0,1fr); gap:10px; flex-wrap:wrap; min-width:0; }
+.consulting-decision-header > p, .consulting-decision-option > strong { flex:1 1 200px; min-width:0; font-weight:650; }
+.consulting-decision-header h4 { color:#334e87; }
+.consulting-decision-delta { color:#274d8c; font-weight:600; }
+.consulting-decision-more { display:var(--decision-layout,flex); flex-wrap:wrap; grid-template-columns:minmax(0,1fr); min-width:0; align-items:start; gap:8px 20px; }
+.consulting-decision-more > details[open] { flex:1 0 100%; min-width:0; padding-bottom:8px; }
+.consulting-decision-more summary { color:#335185; box-sizing:border-box; }
+.consulting-decision-more p { margin:4px 0 12px; }
+.consulting-decision-buttons { display:var(--decision-layout,flex); flex-wrap:wrap; grid-template-columns:minmax(0,1fr); gap:10px; margin-block:8px; }
+.consulting-decision-warning { margin:10px 0 0; color:#824710; background:#fff8e9; padding:8px 12px; border-radius:8px; }
+.consulting-decision-final:not([hidden]) { display:grid; gap:10px; padding:14px; background:#f8faff; border:1px solid #6183be; border-radius:12px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+#consultingStrategyPending:not([hidden]) { padding-bottom:12px; border-bottom:1px solid #ccd8e8; margin-bottom:14px; }
+@container (min-width:690px) {
+    #consultingStrategyConversation > .consulting-decision-list { --proposal-columns:minmax(125px,0.95fr) minmax(0,2.5fr) 124px; --group-columns:repeat(auto-fit,minmax(110px,1fr)); }
+}
+@container (max-width:520px) {
+    .consulting-decision-list > .consulting-decision-card { --decision-layout:grid; }
+    .consulting-proposal-fields > div { display:grid; grid-template-columns:38px minmax(0,1fr); align-items:baseline; gap:0 8px; }
+    .consulting-proposal-fields > div > small { grid-column:2; }
+    .consulting-proposal > div:first-child { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
+}
 .consulting-strategy-line { display:block; margin:5px 0 0 16px; color:#40587b; font-size:0.93rem; font-weight:500; line-height:1.55; }
 #consultingStrategyChoices { container:choice / inline-size; }
 #consultingStrategyChoices .consulting-report-source-entry { grid-template-columns:repeat(auto-fit,minmax(min(100%,max(42%,230px)),1fr)); gap:10px 16px; padding:clamp(10px,2cqi,16px); }
@@ -492,7 +537,7 @@ button.consulting-choice-option:hover { background:#f5f8ff; }
 .consulting-report-portfolio-editor { box-sizing:border-box; width:min(1320px,96vw); height:min(840px,94dvh); max-width:none; max-height:none; min-width:0; margin:auto; padding:clamp(10px,1.5vw,24px); border:0; border-radius:16px; background:#f6f9fe; color:#233754; overscroll-behavior:contain; }
 .consulting-report-portfolio-editor[open] { display:flex; flex-direction:column; }
 .consulting-report-portfolio-editor::backdrop { background:rgb(15 31 58 / 46%); }
-body:has(.consulting-report-portfolio-editor[open]) { overflow:hidden; }
+body:has(.consulting-report-portfolio-editor[open], .consulting-baseline-dialog[open]) { overflow:hidden; }
 .consulting-portfolio-mode { display:inline-flex; align-self:flex-start; padding:3px; margin-top:8px; border-radius:10px; background:#e8eef8; }
 .consulting-portfolio-mode button { min-height:44px; padding:6px 15px; background:transparent; color:#445875; font-size:0.92rem; font-weight:650; border:0; border-radius:8px; }
 .consulting-portfolio-mode button[aria-pressed="true"] { background:#354e8c; color:#fff; }
@@ -599,6 +644,41 @@ body:has(.consulting-report-portfolio-editor[open]) { overflow:hidden; }
 .consulting-report-source-notice { margin:16px 0; padding:14px 16px; border:1px solid #cbd5e1; border-radius:10px; background:#eff6ff; color:#1e3a8a; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
 .consulting-report-source-notice[data-state="stale"] { border-color:#e8c885; background:#fffbeb; color:#78350f; }
 .consulting-report-source-evidence { display:flex; min-height:44px; align-items:flex-start; gap:8px; color:#334155; line-height:1.6; }
+.consulting-baseline { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,278px),1fr)); gap:14px; }
+.consulting-baseline > :not(article) { grid-column:1/-1; min-width:0; }
+.consulting-baseline > .consulting-heading-row { flex-wrap:wrap; gap:6px 12px; }
+.consulting-baseline .consulting-heading-row h3 { margin:0; }
+.consulting-baseline-badge { color:#305089; font-size:.9rem; line-height:1.5; overflow-wrap:anywhere; }
+.consulting-baseline-actions { display:flex; gap:8px; flex-wrap:wrap; min-width:0; margin-top:auto; }
+.consulting-baseline-actions .consulting-btn, .consulting-baseline-dialog .consulting-btn { min-height:44px; white-space:normal; overflow-wrap:anywhere; max-width:100%; }
+.consulting-baseline-actions > button { flex:1 1 auto; }
+.consulting-baseline-dialog { box-sizing:border-box; width:min(780px,96vw); max-width:96%; max-height:92dvh; margin:auto; padding:clamp(10px,2vw,22px); border:0; border-radius:16px; background:#f6f9fe; color:#233754; overflow:hidden; overflow-wrap:anywhere; }
+.consulting-baseline-dialog[open] { display:flex; flex-direction:column; gap:12px; }
+.consulting-baseline-dialog::backdrop { background:rgb(15 31 58 / 46%); }
+.consulting-baseline-dialog > .consulting-heading-row { flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin:0; }
+.consulting-baseline-dialog > .consulting-status { margin:0; max-height:20dvh; overflow:auto; }
+.consulting-baseline-dialog > .consulting-status:empty { display:none; }
+.consulting-baseline-body { display:flex; flex-direction:column; gap:14px; overflow:auto; min-width:0; min-height:0; overscroll-behavior:contain; }
+.consulting-baseline-body > * { flex:none; min-width:0; margin:0; }
+.consulting-baseline-body label { display:grid; gap:8px; font-weight:700; }
+.consulting-baseline-body input { box-sizing:border-box; min-width:0; width:100%; min-height:44px; padding:10px; border-radius:8px; border:1px solid #a8bdd7; color:#182f53; background:white; font-size:16px; }
+.consulting-baseline-search { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+.consulting-baseline-search input { flex:4 1 175px; }
+.consulting-baseline-search p { margin:0; }
+.consulting-baseline-results { display:grid; gap:8px; grid-template-columns:minmax(0,1fr); }
+.consulting-baseline-result { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; justify-content:space-between; width:100%; min-width:0; min-height:48px; padding:12px; background:#edf1f6; border:1px solid #ced9e9; border-radius:10px; text-align:left; color:#52627a; font:inherit; line-height:1.5; overflow-wrap:anywhere; box-sizing:border-box; }
+button.consulting-baseline-result { background:white; color:#203b6d; cursor:pointer; }
+button.consulting-baseline-result:hover, button.consulting-baseline-result:focus-visible { background:#edf4ff; border-color:#3865ad; }
+.consulting-baseline-result span { flex:1 1 260px; font-weight:700; }
+.consulting-baseline-result small { display:block; font-size:.88em; color:#52647c; font-weight:400; }
+.consulting-baseline-result strong { font-size:.92em; font-variant-numeric:tabular-nums; }
+.consulting-baseline-pair { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,282px),1fr)); }
+.consulting-baseline-example { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:12px; border:1px solid #d8e1ed; border-radius:12px; background:#eff3fa; font-size:.94rem; line-height:1.45; }
+.consulting-baseline-example .consulting-heading-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin:0 0 4px; }
+.consulting-baseline-example small { color:#516688; font-size:.91em; }
+.consulting-baseline-example summary { min-height:44px; padding:10px 0; cursor:pointer; color:#305089; font-weight:700; box-sizing:border-box; }
+.consulting-baseline-example .consulting-report-fact-card { padding:8px; }
+.consulting-baseline-pair > :last-child { border-color:#7c9bd5; background:white; }
 .consulting-report-facts-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); min-width:0; gap:14px; margin:16px 0; }
 .consulting-report-fact-card { display:flex; flex-direction:column; min-width:0; gap:10px; margin:0; padding:16px; border:1px solid #d8e1ed; border-radius:12px; background:#f8fafc; overflow-wrap:anywhere; }
 .consulting-report-fact-card h4 { margin:4px 0; color:#1e293b; font-size:1rem; line-height:1.45; }

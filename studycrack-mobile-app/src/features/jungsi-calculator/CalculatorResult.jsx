@@ -1,3 +1,4 @@
+import { carryoverDisplay } from './calculator-carryover.js';
 import React from 'react';
 import CalculatorForecast, { calculatorForecastNote } from './CalculatorForecast.jsx';
 import { CALCULATOR_STAGE_NOTE, calculatorCardScoreComparison, calculatorOfferLine, calculatorTrackLabel, formatCalculatorScore } from './calculator-display.js';
@@ -6,7 +7,7 @@ import { calculatorSelectionNotice } from './calculator-indicators.js';
 
 const groups = { ga: '가군', na: '나군', da: '다군' };
 const explanations = {
-  DATA_RELEASE_NOT_READY: '2027학년도 환산 결과는 정식 공개 후 조회할 수 있습니다.',
+  DATA_RELEASE_NOT_READY: '2027학년도 환산 결과는 정식 공개 후 확인할 수 있습니다.',
   CROSSWALK_NOT_APPROVED: '선택한 전형의 환산점수는 아직 제공되지 않습니다.',
   UNIT_NOT_REVIEWED: '선택한 학과의 환산점수는 아직 제공되지 않습니다.',
   UNIT_SELECTION_REQUIRED: '캠퍼스·전형·모집군을 선택한 뒤 다시 조회해주세요.',
@@ -27,6 +28,17 @@ export default function CalculatorResult({ result, current, selectedId, onSelect
   if (!result) return <small>환산점수 조회 후 자료 상태를 확인할 수 있습니다.</small>;
   const notice = current && calculatorSelectionNotice(result);
   const { referenceComparison: reference, previewCutoff, externalCutoff, possibility, selected, status } = result;
+  const carryover = current && carryoverDisplay(result);
+  if (carryover) return <div className="jcalc-result" data-card={exactSelection || undefined}>
+    <p className="jcalc-result-context">{carryover.label}</p>
+    {carryover.score && <div className="jcalc-score"><span>{carryover.score.label}</span><strong>{carryover.score.value}</strong></div>}
+    {carryover.lines.length > 0 && <dl className="jcalc-cut-lines">{carryover.lines.map(line => <div key={line.label}><dt>{line.label}</dt><dd>{line.value}</dd></div>)}</dl>}
+    <p className="jcalc-forecast-note">{carryover.note}</p>
+    {carryover.lines.length > 0 && !carryover.score && !result.carryoverReference.options && <p className="jcalc-forecast-note">{(result.foreignGradeRequired || result.carryoverReference.foreignRequired) ? '제2외국어·한문 과목과 등급을 입력해주세요.' : '선택과목과 환산표 범위를 확인해주세요.'}</p>}
+    <CalculatorCautions actions={actions}>
+      {result.status === 'available' && Number.isFinite(result.convertedScore) && <p>대학 기준 환산점수 {formatted(result.convertedScore)}점</p>}
+    </CalculatorCautions>
+  </div>;
   if (Number.isFinite(notice?.score)) return <div className="jcalc-result" data-card={exactSelection || undefined}>
     <div className="jcalc-score"><span>{notice.title}</span><strong>{formatted(notice.score)}<small>점</small></strong></div>
     <p className="jcalc-result-message">{notice.note}</p>

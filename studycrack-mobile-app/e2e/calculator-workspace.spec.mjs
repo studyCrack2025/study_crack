@@ -102,6 +102,7 @@ async function setup(page, options = {}) {
           ...(csatComponent ? { scoreScope: 'csat_component' } : {}),
           offerEstimate: { policy: 'consulting-offer-estimate-1.1.0', scope: csatComponent ? 'csat_component' : 'converted_score', percent: 75, low: 72, high: 78 } };
       }
+      if (options.carryover && target.selection.admissionGroup === 'ga') row.carryoverReference = options.carryover;
       const notice = options.selectionNotices?.[target.selection.admissionGroup];
       if (notice) row.reasonCodes = [notice];
       if (notice === 'SELECTION_CARRYOVER_ONLY' && options.unlistedAsOf) {
@@ -839,12 +840,23 @@ test('지역인재 모집 미표기는 공고일을 보여 주고 합격확률�
   await expect(candidate).not.toContainText(/수시 이월 대기중|추정 합격 가능성|모집 인원 0명/);
 });
 
+test('확정 모집 후보에서 내 환산점수와 예상 합격 컷·70% 컷을 함께 본다', async ({ page }) => {
+  await setup(page, { grouped: true, referenceMissingGroups: ['ga'],
+    carryover: { state: 'offered', capacity: 2, asOf: '2026-12-31', convertedScore: 293.5,
+      pass: 233.282, passSource: 'workbook', estimated70: 236.015, method70: 'same_scale' } });
+  await saveScores(page);
+  await addGroupTarget(page, '가군');
+  const candidate = page.getByRole('region', { name: '가군 지원 후보', exact: true });
+  for (const label of ['모집 확정 · 2명', '293.50점', '233.28점', '236.01점', '예상 등록자 70% 컷'])
+    await expect(candidate).toContainText(label);
+});
+
 test('수시 이월과 학생부 전형의 실제 수능 최저 결과를 지원 조합과 포트폴리오에 표시한다', async ({ page }) => {
   await setup(page, { grouped: true, referenceMissingGroups: ['ga', 'da'],
     selectionNotices: { ga: 'SELECTION_CARRYOVER_ONLY', da: 'CSAT_MINIMUM_MET' } });
   await saveScores(page);
   const outcomes = [
-    ['가군', '수시 이월 대기중', /최종 정시 모집인원/],
+    ['가군', '모집인원 미확정', /최종 정시 모집인원/],
     ['다군', '수능 최저 충족', /학생부 100%/]
   ];
   for (const [group, label, note] of outcomes) {
@@ -1095,7 +1107,7 @@ test('조회 전용 전형은 학과 선택과 재진입에서 수능 반영분�
   await group.getByRole('searchbox',{name:'대학명 검색'}).fill('예시대학교');
   await exampleUniversityResult(group).click();
   await expect(results).toContainText('수능 반영분만');
-  await expect(results).toContainText('수시 이월 확인 · 수능 미반영');
+  await expect(results).toContainText('모집인원 미확정 · 수능 미반영');
   await results.getByRole('button',{name:/일반전형2 후보에 추가$/}).click();
   await expect.poll(()=>state.record.plans[0].targets.length).toBe(2);
   await results.getByRole('button',{name:/실기전형 후보에 추가$/}).click();
