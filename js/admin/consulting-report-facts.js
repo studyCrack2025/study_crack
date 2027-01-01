@@ -193,6 +193,40 @@ function reportFactsWarnings(parent, codes) {
     for (const message of new Set(codes.map(reportFactReason))) list.append(reportFactElement('li', message));
     parent.append(list);
 }
+function consultationSource(key) {
+    return ({A:'상담안 A',B:'상담안 B',C:'상담안 C',chat:'상담 대화',external:'외부 상담',review:'검토 중'})[key] || '상담 대안';
+}
+
+function renderPlanComparison(parent, result) {
+    const context = result.recommendationContext;
+    if (!context) return;
+    const el = reportFactElement, box = el('div',undefined,'consulting-report-comparison');
+    const plan = result.planB.consultation;
+    const names = groups => groups.map(g=>reportFactGroups[g]).join('·');
+    if (plan) {
+        const text = [consultationSource(plan.key), names(plan.changed) + (plan.partial ? ' 부분 반영' : ' 반영')];
+        if (plan.adjusted?.length) text.push(names(plan.adjusted)+'은 대학 중복·위험 배분을 고려한 추가 제안');
+        box.append(el('strong',text.join(' · ')));
+    } else box.append(el('strong','저장한 선택과 지원 조건에 따른 비교안'));
+    const labels = {selected:'B에 반영',otherPlan:'다른 조합을 우선 반영',unavailable:'자격·지역·제외 조건 또는 점수 자료 확인',
+        retained:'기존 배치 유지',riskOrLimit:'중복·위험 배분 등 조합 조건 확인',majorNeeded:'관련 학과를 직접 확인하세요'};
+    for (const [key,name] of Object.entries(reportFactGroups)) {
+        const rows = (context.attempts || []).filter(x=>x.group === key);
+        if (!rows.length) continue;
+        const group = el('div',undefined,'consulting-report-comparison-group');
+        group.append(el('strong',name));
+        for (const row of rows) {
+            const line = el('div');
+            line.append(el('span',[consultationSource(row.key),row.school,row.major].filter(Boolean).join(' · ')),
+                el('small',[labels[row.reason] || '조건 확인',row.riskOnly && '모두 위험 구간',row.schoolOnly && '대학만 언급'].filter(Boolean).join(' · ')));
+            group.append(line);
+        }
+        box.append(group);
+    }
+    if (context.unclear) box.append(el('p','제외 범위가 모호하거나 합의와 충돌하는 조건이 있습니다. 상담과 전략에서 확인하세요.'));
+    parent.append(box);
+}
+
 function reportFactsPlan(parent, plan, planName, title, description, facts) {
     const section = reportFactElement('section', undefined, 'consulting-report-source-section'); section.append(reportFactElement('h3', title), reportFactElement('p', description, 'consulting-caption'));
     reportFactsWarnings(section, plan.reasonCodes);
@@ -200,7 +234,7 @@ function reportFactsPlan(parent, plan, planName, title, description, facts) {
     for (const group of ['ga', 'na', 'da']) {
         const slot = plan.slots.find(s => s.group === group), fact = facts.get(slot?.factId);
         const review = consultingReportFacts?.record?.result?.conditionalChoices?.find(c => c.plan === planName && c.group === group);
-        const basis = { agreed:'상담 합의', rankedSchool:'조사서·상담 지망 대학', trackOrRegion:'희망 계열·지역 반영', retained:'직접 선택·유지한 후보', score:'성적 기준 추가 제안' }[plan.selectionBasis?.[group]];
+        const basis = { consulted:'상담 대안', agreed:'상담 합의', rankedSchool:'조사서·상담 지망 대학', trackOrRegion:'희망 계열·지역 반영', retained:'직접 선택·유지한 후보', score:'성적 기준 추가 제안' }[plan.selectionBasis?.[group]];
         const card = fact ? reportFactCard(fact, review ? '점수 검증 대안' : [reportFactGroups[group], basis || '선정 근거 미기록'].join(' · ')) : reportFactElement('article', undefined, 'consulting-report-fact-card');
         if (!fact) {
             const cleared = consultingReportFacts?.clearedUniversitySlots?.find(slot => slot.plan === planName && slot.group === group);
@@ -305,6 +339,13 @@ function renderScoreExamples(section, summary, workspace, facts) {
     heading.append(el('h3', '성적 기준 지원 범위'), el('strong', badge, 'consulting-baseline-badge'));
     section.setAttribute('aria-label', '지원 범위 사례');
     section.append(heading, el('p', '성적과 지원 조건으로 고른 비교 사례입니다. 실제 합격생 분포를 뜻하지 않습니다. 사례를 바꿔도 지원 플랜은 그대로 유지됩니다.', 'consulting-caption'));
+    const context = workspace.record.result.recommendationContext;
+    if (context) {
+        const limits = [context.strictHome && '기숙사 없이 30분 이내 희망 · 같은 거주 권역에서 선별',
+            context.commuteReview && (context.homeKnown ? '실제 통학 시간은 경로 확인 필요' : '출발 권역 확인 필요'),
+            context.excluded && '제외 조건 '+context.excluded+'건',context.withdrawn && '철회 '+context.withdrawn+'건'].filter(Boolean);
+        if (limits.length) section.append(el('p',limits.join(' · '),'consulting-caption'));
+    }
     const ids = workspace.record.result.baseline.factIds;
     const counts = {ga:0,na:0,da:0};
     for (const [index,id] of ids.entries()) {
@@ -314,6 +355,11 @@ function renderScoreExamples(section, summary, workspace, facts) {
         const row = control?.rows?.[index], edited = row && row.currentId !== row.originalId;
         const name = reportFactGroups[group] + ' 사례 ' + (position + 1);
         const card = reportFactCard(fact, name + (edited ? ' · 직접 선택' : ' · 자동 선정'));
+        const reasons = {discussion:'상담 후보',major:'희망 계열',primaryMajor:'같은 군 주전공과 유사',relatedMajor:'플랜과 유사한 계열',
+            planSchool:'플랜 내 대학',school:'지망 대학',region:'희망 지역',home:'거주 권역',district:'같은 자치구',lifeArea:'같은 생활권',
+            score:'점수대 기준 · 관련성 확인 필요',wide:'목표 점수대와 차이 있음'};
+        const why = !edited && context?.basis?.[id]?.map(k=>reasons[k]).filter(Boolean);
+        if (why?.length) card.append(el('p',why.join(' · '),'consulting-caption'));
         card.dataset.example = group + position;
         card.setAttribute('aria-label', name);
         if (edited) card.append(el('p', [row.changedAt && new Date(row.changedAt).toLocaleString('ko-KR'),row.reason].filter(Boolean).join(' · '),'consulting-caption'));
@@ -542,7 +588,8 @@ function renderConsultingReportFacts(workspace) {
     const baseline = reportFactElement('section', undefined, 'consulting-report-source-section consulting-baseline');
     renderScoreExamples(baseline,scoreRange,workspace,facts);
     reportFactsPlan(root, result.planA, 'A', '플랜 A · 상담 전략과 지망', '모집군별로 상담 합의와 지망을 확인하세요. 학교까지 합의한 경우에도 학과는 계산으로 제안될 수 있습니다.', facts);
-    reportFactsPlan(root, result.planB, 'B', '플랜 B · 추가 비교 제안', '필수 조건에 맞는 다른 선택과 위험 배분을 비교합니다.', facts);
+    reportFactsPlan(root, result.planB, 'B', '플랜 B · 추가 비교 제안', '합의와 구분해 검토하는 대안입니다. 대학만 언급했다면 학과는 계산으로 제안합니다.', facts);
+    renderPlanComparison(root, result);
     const c = reportFactElement('section', undefined, 'consulting-report-source-section');
     c.append(reportFactElement('h3', '플랜 C · 조건부 다른 경로'), reportFactElement('p', '학생의 진학 동의로 간주하지 않습니다. 별도 지원 제도·교육 과정·상담 근거를 확인한 뒤 논의할 대안입니다.', 'consulting-caption'));
     const alternatives = reportFactElement('div', undefined, 'consulting-report-alternatives');
@@ -550,7 +597,8 @@ function renderConsultingReportFacts(workspace) {
         const fact = facts.get(option.factId);
         if (!fact) continue;
         const status = option.status === 'discussion_required' ? '학생 의향 추가 확인 필요' : '허용 범위 안의 조건부 검토';
-        alternatives.append(reportFactCard(fact, [reportFactGroups[fact.admissionGroup], status].filter(Boolean).join(' · ')));
+        const source = option.type === 'consultation' ? consultationSource(option.source) + (option.schoolOnly ? ' · 학과 제안' : ' · 상담 후보') : '';
+        alternatives.append(reportFactCard(fact, [reportFactGroups[fact.admissionGroup], source, status].filter(Boolean).join(' · ')));
     }
     c.append(alternatives.childElementCount ? alternatives : reportFactElement('p', '현재 기준에서 제안할 검수된 대안이 없습니다.'));
     reportFactsWarnings(c, result.planC.reasonCodes);
