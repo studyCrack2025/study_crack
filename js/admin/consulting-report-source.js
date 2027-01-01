@@ -80,6 +80,10 @@ function currentReportStep(source) {
     if (!source.summary) return source.canDraftConsultation
         ? { title: '서면상담 기록으로 상담 정리', text: '학생과 주고받은 대화와 저장한 상담사 메모에서 결론, 지원 조건, 질문별 답변을 자동으로 정리합니다.', draft: true }
         : { title: '상담 정리를 저장해주세요', text: '상담 결론과 필수 조건, 남은 질문을 확인해주세요.', action: 'edit', label: '상담 정리 작성' };
+    if (missing('conversationPlan') && !vocational) return {
+        title:'대화에서 나온 지원 조합을 확인해주세요', text:'학생이 마지막으로 선택한 대학과 학과를 확인하고 전략을 확정하세요.',
+        action:'conversation', label:'군별 발언 확인'
+    };
     if (missing('summary') && source.summary?.content?.strategy?.confirmed === false) return {
         title:'저장한 전략을 확인해주세요', text:'지원 방향과 후보, 꼭 지킬 조건과 외부 상담을 확인한 뒤 전략을 확정하세요.', action:'strategy',label:'지원 전략 검토'
     };
@@ -221,7 +225,7 @@ function renderConsultingReportStages(source, content) {
     const pdf = consultingReportPdf?.view || content?.pdf;
     const vocational = source.summary?.content?.strategy?.reportType === 'vocational';
     const strategyReady = reportReadiness(source, 'summary') && reportReadiness(source, 'consultation')
-        && !source.readiness.items.some(row => row.key === 'vocational' && !row.ready);
+        && !source.readiness.items.some(row => ['vocational','conversationPlan'].includes(row.key) && !row.ready);
     const scoresReady = reportReadiness(source, 'score');
     const unavailable = reportAdmissionUnavailable(facts);
     const currentFacts = facts?.status === 'current' && !unavailable;
@@ -400,6 +404,13 @@ async function followConsultingReportNextStep() {
     const source = consultingReportSource;
     if (!source || consultingReportNode('consultingReportNextAction').disabled) return;
     const { action } = currentReportStep(source);
+    if (action === 'conversation') {
+        selectConsultingReportStage('strategy');
+        const panel = consultingReportNode('consultingStrategyConversation');
+        panel.open = true;
+        panel.querySelector('summary').focus();
+        return;
+    }
     if (action === 'strategy') {
         selectConsultingReportStage('strategy');
         strategyField('reportType').focus();
@@ -629,7 +640,7 @@ function resetConsultingReportSource() {
     strategyConfirmed = false;
     strategyEdited = false;
     strategyBaseline = '';
-    for (const id of ['consultingStrategyChoices','consultingStrategyExclusions','consultingFollowUps','consultingVocationalChoices','consultingStrategyReviewLine','consultingStrategyTransfer','consultingStrategyLine','consultingLimitsLine','consultingPlanLine','consultingStrategyNotice','consultingFollowUpStatus']) consultingReportNode(id).replaceChildren();
+    for (const id of ['consultingStrategyConversation','consultingStrategyChoices','consultingStrategyExclusions','consultingFollowUps','consultingVocationalChoices','consultingStrategyReviewLine','consultingStrategyTransfer','consultingStrategyLine','consultingLimitsLine','consultingPlanLine','consultingStrategyNotice','consultingFollowUpStatus']) consultingReportNode(id).replaceChildren();
     for (const field of strategyBoard().querySelectorAll('input,textarea')) field.value = '';
     consultingReportNode('consultingReportSummaryEditor').open = false;
     consultingReportNode('consultingReportSourceDetails').open = false;
@@ -713,11 +724,18 @@ function renderConsultingReportDraft(draft) {
         item.append(reportSourceElement('h4', label), reportSourceElement('p', text));
         parent.append(item);
     };
-    const portfolio = draft.result.portfolio;
+    const portfolio = reviewedPortfolioDraft(draft);
     if (portfolio) {
         for (const row of portfolio.choices) {
             appendDraftItem(root, strategyGroupNames[row.group] + ' 상담 후보',
                 [row.school, row.major, '근거 ' + row.refs.join(', ')].filter(Boolean).join(' · '));
+        }
+        if (source.conversationPlan) {
+            for (const hint of draft.result.portfolio?.choices || []) {
+                if (portfolio.choices.some(c => c.group === hint.group && c.refs.some(id => hint.refs.includes(id)))) continue;
+                appendDraftItem(root, strategyGroupNames[hint.group] + ' 문맥 확인 필요', [hint.school,hint.major,'근거 ' + hint.refs.join(', '),
+                    '다른 발언과 대조가 필요해 자동 입력에서 제외했습니다.'].filter(Boolean).join(' · '));
+            }
         }
         const direction = portfolio.orientation;
         if (direction.refs.length) appendDraftItem(root, '지원 전략 제안',
@@ -890,18 +908,171 @@ async function pollConsultingReportDraft(source, generation, action = 'initial',
     }
 }
 
+function conversationChoiceLabel(item) {
+    return [strategyGroupNames[item.group], item.school, item.campus, item.major].filter(Boolean).join(' · ');
+}
+
+function selectConversationChoice(item) {
+    const rows = [...consultingReportNode('consultingStrategyChoices').children];
+    const sameGroup = rows.filter(row => row.dataset.group === item.group);
+    const match = sameGroup.find(row => {
+        const choice = row.readStrategyRow();
+        return ['school','major','campus'].every(key => choice[key] === item[key]);
+    });
+    if (!match && rows.length >= 12) {
+        strategyNotice('상담 후보가 12개입니다. 기존 후보를 정리한 뒤 선택해주세요.',true);
+        return;
+    }
+    const prior = sameGroup.filter(row => row !== match && row.readStrategyRow().status === 'agreed');
+    if (prior.length && !confirm(prior.map(row => conversationChoiceLabel(row.readStrategyRow())).join('\n') +
+        '\n기존 합의 후보를 검토 중으로 돌리고 ' + conversationChoiceLabel(item) + '을 선택할까요?')) return;
+    for (const row of prior) row.querySelector('[data-strategy-key="status"]').value = 'review';
+    const evidence = '상담 원문 ' + item.refs.join(', ');
+    if (match) {
+        match.querySelector('[data-strategy-key="status"]').value = 'agreed';
+        const field = match.querySelector('[data-strategy-key="evidence"]');
+        if (!field.value.trim()) field.value = evidence;
+        else if (!field.value.includes(evidence) && field.value.length + evidence.length < 350) field.value += '\n' + evidence;
+    } else addStrategyRow({ ...item, status:'agreed', evidence },true);
+    changeReportStrategy();
+    const status = consultingReportNode('consultingStrategyConversation').querySelector('[data-plan-group="' + item.group + '"]');
+    if (status) markConversationDecision(status);
+    strategyNotice(conversationChoiceLabel(item) + ' 선택 · 전략을 확정하면 저장됩니다.');
+}
+
+function markConversationDecision(status) {
+    const control = status.nextElementSibling;
+    control.dataset.checked = status.dataset.decision;
+    control.textContent = strategyGroupNames[status.dataset.planGroup] + ' 확인 완료';
+    control.disabled = true;
+}
+
+function renderConversationPlan(source) {
+    const review = source.conversationPlan;
+    const panel = consultingReportNode('consultingStrategyConversation');
+    panel.replaceChildren();
+    panel.hidden = !review || !source.canEdit;
+    if (panel.hidden) return;
+    const button = (text, click) => {
+        const node = reportSourceElement('button',text,'consulting-btn consulting-btn-secondary');
+        node.type = 'button';
+        node.addEventListener('click',click);
+        return node;
+    };
+    const label = row => [row.id, row.role === 'student' ? '학생' : '상담사', row.at && formatConsultingDate(row.at),
+        row.flags.includes('change') && '변경·철회 확인', row.flags.includes('check') && '질문·제안 확인',
+        row.flags.includes('context') && '앞선 대학명과 연결 · 확인 필요', row.flags.includes('attachment') && '첨부 원본은 상담창에서 확인'].filter(Boolean).join(' · ');
+    function appendTurn(root, turn, groups, contextOnly = false) {
+        root.append(reportSourceElement('strong',label(turn)),reportSourceElement('p',turn.text));
+        if (contextOnly) return;
+        for (const item of turn.choices) {
+            if (groups && !groups.includes(item.group)) continue;
+            const current = review.latest.find(entry => entry.group === item.group);
+            const older = current?.last.id !== turn.id;
+            const caution = older || turn.flags.includes('change') || current?.reply?.flags.includes('change');
+            root.append(button(conversationChoiceLabel(item) + ' 합의로 선택', () => {
+                if (caution && !confirm('이전 발언이거나 변경·철회 표현이 있습니다. 학생이 최종적으로 ' + conversationChoiceLabel(item) + '에 합의했나요?')) return;
+                selectConversationChoice(item);
+            }));
+        }
+    }
+    panel.append(reportSourceElement('summary','대화에서 찾은 지원 조합 · ' + (review.groups.map(g => strategyGroupNames[g]).join('·') || '모집군 확인 필요')));
+    panel.open = review.needsReview && !review.reviewed;
+    panel.append(reportSourceElement('p','현재 회차 발언 ' + review.count + '건 · 마지막 언급은 합의 여부를 뜻하지 않습니다. 학생이 최종 동의한 후보만 선택하세요. 누락된 후보는 아래에서 검색하거나 직접 입력하세요.','consulting-caption'));
+    const list = reportSourceElement('div',undefined,'consulting-report-source-stack');
+    const grouped = new Map();
+    for (const entry of review.latest) {
+        if (!grouped.has(entry.last.id)) grouped.set(entry.last.id,[]);
+        grouped.get(entry.last.id).push(entry);
+    }
+    for (const entries of grouped.values()) {
+        const {last,before,reply} = entries[0];
+        const groups = entries.map(entry => entry.group);
+        const card = reportSourceElement('div',undefined,'consulting-report-source-entry');
+        card.append(reportSourceElement('h4',entries.map(entry => strategyGroupNames[entry.group] + (entry.count > 1 ? ' (' + entry.count + '건)' : '')).join(' · ') + ' 마지막 언급'));
+        if (before) appendTurn(card,before,null,true);
+        appendTurn(card,last,groups);
+        if (reply) appendTurn(card,reply,null,true);
+        for (const group of groups) {
+            const status = reportSourceElement('p',undefined,'consulting-caption');
+            status.dataset.planGroup = group;
+            const decide = button('', () => markConversationDecision(status));
+            card.append(status,decide);
+        }
+        list.append(card);
+    }
+    if (review.alertCount) {
+        const card = reportSourceElement('div',undefined,'consulting-report-source-entry');
+        card.append(reportSourceElement('h4','변경 표현·첨부 확인 ' + review.alertCount + '건 · 최근 ' + review.alerts.length + '건'));
+        for (const turn of review.alerts) appendTurn(card,turn,null,true);
+        list.append(card);
+    }
+    panel.append(list);
+    const history = reportSourceElement('details',undefined,'consulting-original');
+    history.append(reportSourceElement('summary','앞뒤 발언과 변경 내역 보기'));
+    history.open = panel.open && !review.groups.length;
+    const actions = reportSourceElement('div',undefined,'consulting-strategy-actions');
+    const turns = reportSourceElement('div',undefined,'consulting-report-source-stack');
+    const message = reportSourceElement('p','','consulting-caption');
+    const renderPage = page => {
+        turns.replaceChildren();
+        for (const turn of page.rows) {
+            const card = reportSourceElement('div',undefined,'consulting-report-source-entry');
+            appendTurn(card,turn);
+            turns.append(card);
+        }
+        const offset = page.next === null ? page.total - page.rows.length : page.next - page.rows.length;
+        message.textContent = (page.all ? '전체 대화' : '관련 대화') + ' ' + page.total + '건 · ' + (page.rows[0]?.id || '없음') + (page.rows.length ? ' ~ ' + page.rows.at(-1).id : '');
+        actions.replaceChildren(button(page.all ? '관련 대화 보기' : '전체 대화 보기', () => loadPage(0,!page.all)));
+        if (page.next !== null) actions.append(button('이전 발언', () => loadPage(page.next,page.all)));
+        if (offset > 0) actions.append(button('이후 발언', () => loadPage(Math.max(0,offset-24),page.all)));
+    };
+    const loadPage = async (planOffset,allMessages) => {
+        const transcriptHash = source.consultation.transcriptHash;
+        for (const control of actions.children) control.disabled = true;
+        try {
+            const response = await requestConsultingAdmin('admin_get_report_consultation_draft', { caseId:source.caseId, transcriptHash, planOffset, allMessages }, consultingReportSourceRequest.signal);
+            if (consultingReportSource !== source) return;
+            if (response.caseId !== source.caseId || response.transcriptHash !== transcriptHash || !response.conversationPlan) throw new Error('상담 기록을 다시 확인해주세요.');
+            renderPage(response.conversationPlan);
+        } catch (error) {
+            if (consultingReportSource === source) message.textContent = error.message || '발언을 불러오지 못했습니다.';
+        } finally {
+            for (const control of actions.children) control.disabled = false;
+        }
+    };
+    history.append(actions,message,turns);
+    panel.append(history);
+    renderPage(review);
+}
+
 function stableProposalLabel(orientation) {
     return '안정 ' + {min:'최소',max:'최대',exact:'정확히'}[orientation.stableMode] + ' ' + orientation.stableCount + '곳';
 }
 
+function reviewedPortfolioDraft(draft) {
+    const portfolio = draft.result.portfolio;
+    const conversation = consultingReportSource?.conversationPlan;
+    if (!conversation) return portfolio;
+    const choices = [];
+    for (const { group, last, reply } of conversation.latest) {
+        if (conversation.alerts?.some(row => row.flags.includes('change') && Number(row.id.slice(1)) > Number(last.id.slice(1)))) continue;
+        if (last.flags.includes('change') || reply?.flags.includes('change') && !reply.groups.length) continue;
+        const candidates = last.choices.filter(item => item.group === group);
+        if (candidates.length === 1) choices.push(candidates[0]);
+    }
+    if (!portfolio && !choices.length) return null;
+    return { orientation:{ direction:'unconfirmed',stableMode:'none',refs:[] }, ...portfolio, choices };
+}
+
 function applyReportPortfolioDraft(draft) {
-    const proposal = draft.result.portfolio;
+    const proposal = reviewedPortfolioDraft(draft);
     if (!proposal || strategyConfirmed || strategyField('reportType').value === 'vocational') return;
     const choices = readStrategyRows('consultingStrategyChoices');
     let changed = false;
     for (const item of proposal.choices) {
         if (choices.length >= 12 || choices.some(row => row.group === item.group && row.school === item.school && row.major === item.major)) continue;
-        const choice = { group:item.group, school:item.school, major:item.major, status:'review', evidence:'상담 원문 ' + item.refs.join(', ') };
+        const choice = { group:item.group, school:item.school, major:item.major, campus:item.campus || '', status:'review', evidence:'상담 원문 ' + item.refs.join(', ') };
         addStrategyRow(choice,true);
         choices.push(choice);
         changed = true;
@@ -969,7 +1140,7 @@ function fillConsultingReportDraft() {
     consultingReportDraftJobId = draft.jobId;
     updateConsultingReportSummaryFields();
     markConsultingReportSourceDirty();
-    reportDraftStatus(draft.result.portfolio?.choices.length ? '상담 후보와 원문 근거를 확인하세요. 반영할 후보는 상담에서 정한 조합에서 학생과 합의로 선택하고 전략을 확정하세요.'
+    reportDraftStatus(reviewedPortfolioDraft(draft)?.choices.length ? '상담 후보와 원문 근거를 확인하세요. 반영할 후보는 상담에서 정한 조합에서 학생과 합의로 선택하고 전략을 확정하세요.'
         : '상담 기록으로 초안을 채웠습니다. 검토 후 저장하면 보고서 작성에 사용됩니다.', 'success');
 }
 
@@ -1184,13 +1355,14 @@ async function changeConsultingReportSummaryVersion() {
     if (consultingReportSourceDirty && !confirm('저장하지 않은 변경사항을 버리고 다른 버전을 볼까요?')) { version.value = ''; return; }
     return loadConsultingReportSource(consultingReportNode('consultingReportCaseId').value, selected ? Number(selected) : undefined);
 }
-async function saveConsultingReportSummary() {
+async function saveConsultingReportSummary(reviewedTranscriptHash) {
     const current = consultingReportSource; if (!current?.canEdit || consultingReportSourceBusy) return;
     const generation = consultingReportSourceGeneration, summary = collectConsultingReportSummary();
     consultingReportSourceBusy = true; updateConsultingReportSourceButtons(); reportSourceMessage('상담 정리를 저장하고 있습니다.');
     try {
         const result = await requestConsultingAdmin('admin_save_report_consultation_summary', { caseId: current.caseId, expectedCaseRevision: current.caseRevision,
             expectedSummaryRevision: current.currentSummaryRevision, expectedSurveyDigest: current.surveyDigest, summary,
+            ...(typeof reviewedTranscriptHash === 'string' ? { reviewedTranscriptHash } : {}),
             ...(consultingReportDraftJobId ? { consultationDraftJobId: consultingReportDraftJobId } : {}) });
         if (generation !== consultingReportSourceGeneration) return;
         consultingReportSourceDirty = false;
@@ -1443,6 +1615,24 @@ function updateStrategyLines() {
         ? '조사서 · ' + consultingReportLabels[surveyDirection] : label('direction');
     text('consultingStrategyLine', [selectedDirection, label('priority'), limit && '안정 ' + label('stableMode') + ' ' + label('stableCount')]);
     const choices = readStrategyRows('consultingStrategyChoices');
+    const conversation = consultingReportNode('consultingStrategyConversation');
+    conversation.hidden = vocational || !consultingReportSource?.conversationPlan || !consultingReportSource?.canEdit;
+    for (const status of conversation.querySelectorAll('[data-plan-group]')) {
+        const agreed = choices.filter(item => item.group === status.dataset.planGroup && item.status === 'agreed');
+        const name = strategyGroupNames[status.dataset.planGroup];
+        const control = status.nextElementSibling;
+        status.textContent = agreed.length ? '반영 예정 · ' + agreed.map(conversationChoiceLabel).join(' / ') : name + ' · 합의로 선택한 후보 없음';
+        const decision = JSON.stringify(agreed.map(({school,major,campus,track,unitId}) => [school,major,campus,track,unitId]));
+        if (status.dataset.decision === decision) continue;
+        const previous = status.dataset.decision;
+        status.dataset.decision = decision;
+        if (previous === undefined && consultingReportSource.conversationPlan.reviewed) markConversationDecision(status);
+        else {
+            delete control.dataset.checked;
+            control.disabled = false;
+            control.textContent = agreed.length ? name + ' 선택한 합의 유지' : name + ' 합의 없음 확인';
+        }
+    }
     strategyTransferMessage(strategyField('reportType').value, choices);
     text('consultingPlanLine',Object.entries(strategyGroupNames).map(([group,name]) => {
         const selected = choices.filter(x => x.group === group && x.status !== 'withdrawn');
@@ -1491,13 +1681,38 @@ async function confirmReportStrategy() {
     }
     const checks = readStrategyRows('consultingFollowUps').filter(r => r.applied).map(x =>
         [x.before && '변경 전 ' + x.before, x.after && '변경 후 ' + x.after, x.studentText, x.pending && '미결 ' + x.pending].filter(Boolean).join('\n'));
+    const conversation = current.conversationPlan;
+    const useTranscript = Boolean(conversation?.needsReview && strategyField('reportType').value !== 'vocational');
+    if (useTranscript) {
+        const choices = readStrategyRows('consultingStrategyChoices').filter(row => row.status === 'agreed');
+        const decisions = [];
+        if (!conversation.groups.length) decisions.push('군별 구분이 불명확합니다. 대화와 직접 입력한 조합을 대조하세요.');
+        for (const group of conversation.groups) {
+            const selected = choices.filter(row => row.group === group);
+            if (selected.length > 1) {
+                consultingReportNode('consultingStrategyPlan').open = true;
+                strategyNotice(strategyGroupNames[group] + ' 합의 후보가 여러 개입니다. 최종 후보 하나를 선택해주세요.',true);
+                return;
+            }
+            decisions.push(selected.length ? conversationChoiceLabel(selected[0]) : strategyGroupNames[group] + ' · 합의 후보 없이 계산');
+        }
+        const panel = consultingReportNode('consultingStrategyConversation');
+        const pending = [...panel.querySelectorAll('[data-plan-group]')].find(row => row.nextElementSibling.dataset.checked !== row.dataset.decision);
+        if (pending) {
+            panel.open = true;
+            pending.nextElementSibling.focus();
+            strategyNotice(strategyGroupNames[pending.dataset.planGroup] + ' 대화와 반영할 합의 여부를 먼저 확인해주세요.',true);
+            return;
+        }
+        checks.push('대화의 변경·철회와 아래 반영 내역을 대조해주세요. 검토 중인 후보는 합의에 포함되지 않습니다.\n' + decisions.join('\n'));
+    }
     const transfer = consultingReportNode('consultingStrategyTransfer').textContent;
     if (!confirm([strategyField('reportType').selectedOptions[0].textContent, ...(transfer ? [transfer] : []), ...['consultingStrategyLine','consultingPlanLine','consultingLimitsLine']
         .filter(id => id !== 'consultingPlanLine' || strategyField('reportType').value !== 'vocational').map(id => consultingReportNode(id).textContent), ...checks,
         '학생과 합의한 조건, 변경된 조합과 미결 사항을 확인하셨나요? 전략을 저장합니다.'].join('\n\n'))) return;
     strategyConfirmed = true;
     strategyEdited = true;
-    const saved = await saveConsultingReportSummary();
+    const saved = await saveConsultingReportSummary(useTranscript ? current.consultation.transcriptHash : undefined);
     if (saved && consultingReportSource?.caseId === current.caseId && !consultingReportSourceDirty && consultingReportSource?.summary?.content?.strategy?.confirmed) {
         if (consultingReportSource.readiness.canFreeze) selectConsultingReportStage('portfolio', true);
         else strategyNotice('전략을 저장했습니다. 다음 단계의 확인 필요 항목을 검토해주세요.');
@@ -1570,6 +1785,7 @@ function renderStrategyBoard(data,content,completedSite) {
     board.querySelectorAll('details').forEach(el => { el.open = false; });
     closeStrategySearches();
     for (const id of ['consultingStrategyChoices','consultingStrategyExclusions','consultingFollowUps']) consultingReportNode(id).replaceChildren();
+    renderConversationPlan(data);
     for (const choice of strategy.choices || []) addStrategyRow(choice,true);
     for (const exclusion of strategy.exclusions || []) addStrategyRow(exclusion,false);
     for (const item of content.followUps || []) addStrategyFollowUp(item,data.summary?.followUpHistory?.find(x => x.id === item.id));

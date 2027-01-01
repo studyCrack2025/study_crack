@@ -43,6 +43,12 @@ async function prepare(page, options = {}) {
             readiness: { canFreeze: true, numericalReady: false, items: [{ key: 'survey', label: '현재 제출 조사서', ready: true, blocking: true, detail: '현재 제출본 확인' }, { key: 'admission', label: '입시자료·예측 모델', ready: false, blocking: false, detail: '수치 품질 검수 필요' }] },
             frozen: null, sourceStatus: { status: 'not_frozen', reasons: [] }, history: [{ revision: 1, savedAt: summary.savedAt }], evidenceOptions: [{ id: '01K00000000000000000000001', label: '학생 · 기숙사 이용도 검토할 수 있어요.' }],
             consultation: { status: 'completed', endAt: '2026-12-07T01:30:00.000Z', transcriptHash: 'a'.repeat(64) } };
+        if (options.conversationPlan) {
+            ws.conversationPlan = options.conversationPlan;
+            ws.readiness.items.push({ key:'conversationPlan',ready:false,blocking:true,label:'군별 대화 대조',detail:'확인 필요' });
+            ws.readiness.canFreeze = false;
+            if (options.priorChoice) content.strategy = { confirmed:true,choices:[options.priorChoice],reportType:'regular' };
+        }
         window.__reportSource = { ws, calls: [], versions: [structuredClone(summary)], deferGet: options.deferGet, failSave: false, failGet: false };
         if (['ended', 'external'].includes(options.completion)) {
             ws.workflowState = 'WRITTEN_SESSION_BOOKED';
@@ -289,6 +295,8 @@ async function prepare(page, options = {}) {
             } else if (input.type === 'admin_queue_report_consultation_draft') {
                 state.draftStatus = 'completed';
                 data = { status: 'pending' };
+            } else if (input.type === 'admin_get_report_consultation_draft' && input.data.planOffset !== undefined) {
+                data = { caseId, transcriptHash:ws.consultation.transcriptHash, conversationPlan:{...ws.conversationPlan,all:input.data.allMessages} };
             } else if (input.type === 'admin_get_report_consultation_draft') {
                 const status = state.draftStatus || (options.existingDraft ? 'completed' : 'not_requested');
                 const base = { caseId, status, summaryRevision: state.ws.currentSummaryRevision, surveyDigest: state.ws.surveyDigest };
@@ -360,6 +368,11 @@ async function prepare(page, options = {}) {
                 const saved = structuredClone(input.data.summary); saved.questions = saved.questions.map(q => ({ ...q, question: state.ws.questions.find(source => source.id === q.id).question }));
                 state.ws.summary = { revision, savedAt: '2026-12-08T03:01:00.000Z', savedBy: 'operator', content: saved };
                 state.ws.currentSummaryRevision = revision; state.ws.caseRevision++;
+                if (state.ws.conversationPlan && input.data.reviewedTranscriptHash === state.ws.consultation.transcriptHash && saved.strategy?.confirmed) {
+                    state.ws.conversationPlan.reviewed = true;
+                    state.ws.readiness.items = state.ws.readiness.items.filter(item => item.key !== 'conversationPlan');
+                    state.ws.readiness.canFreeze = !state.ws.readiness.items.some(item => item.blocking && !item.ready);
+                }
                 const summaryCheck = state.ws.readiness.items.find(item => item.key === 'summary');
                 if (summaryCheck && saved.conclusion && saved.requiredConditions && saved.unresolved.status !== 'unconfirmed') {
                     summaryCheck.ready = true;
@@ -2517,4 +2530,59 @@ test('후속 기록만 저장한 뒤 전문대·병행 전략에서 검토한 �
         vocational:[{school:fields.school,checkedAt:'2026-12-02',confirmed:true}]});
     expect(saved.followUps[0]).toMatchObject({party:'guardian',applied:false});
     expect(saved.meeting.channel).toBe('site');
+});
+
+function chatPlanFixture() {
+    const ga = {group:'ga',school:'숙명여자대학교',major:'행정학과',campus:'',refs:['M1','M2']};
+    const na = {group:'na',school:'서울시립대학교',major:'경영학부',campus:'',refs:['M1','M2']};
+    const first = {id:'M1',role:'counselor',text:'가군 숙대 행정학과, 나군 시립대 경영학부 어떠세요?',groups:['ga','na'],flags:['check'],choices:[ga,na]};
+    const reply = {id:'M2',role:'student',text:'네 좋아요',groups:[],flags:[],choices:[]};
+    const last = {id:'M3',role:'student',text:'나군은 일단 빼주세요',groups:['na'],flags:['change'],choices:[]};
+    return {needsReview:true,reviewed:false,count:3,total:3,next:null,all:false,groups:['ga','na'],rows:[first,reply,last],
+        latest:[{group:'ga',count:1,last:first,reply},{group:'na',count:2,last}]};
+}
+
+test('기존 상담 정리에서도 군별 대화를 대조하고 학생의 철회와 저장한 후보 변경을 확인한다', async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await prepare(page,{ conversationPlan:chatPlanFixture(),priorChoice:{group:'ga',school:'기존대학교',major:'사학과',status:'agreed'} });
+    await openReportStage(page,'strategy');
+    const panel = page.locator('#consultingStrategyConversation');
+    await expect(panel.locator('summary').first()).toBeVisible();
+    await expect(panel).toContainText('변경·철회 확인');
+    await expect(panel).toContainText('기존대학교');
+    await expect(panel.getByRole('button',{name:/경영학부 합의로 선택/})).toHaveCount(0);
+    page.once('dialog',dialog=>dialog.accept());
+    await panel.getByRole('button',{name:/가군 · 숙명여자대학교 · 행정학과 합의로 선택/}).click();
+    await expect(panel.getByRole('button',{name:'가군 확인 완료'})).toBeDisabled();
+    await page.locator('#consultingStrategyConfirm').click();
+    await expect(page.locator('#consultingStrategyNotice')).toContainText('나군 대화');
+    await panel.getByRole('button',{name:'나군 합의 없음 확인'}).click();
+    await panel.getByText('앞뒤 발언과 변경 내역 보기',{exact:true}).click();
+    await panel.getByRole('button',{name:'전체 대화 보기'}).click();
+    await expect(panel).toContainText('전체 대화 3건');
+    expect(await panel.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
+    page.once('dialog',dialog=>dialog.accept());
+    await page.locator('#consultingStrategyConfirm').click();
+    await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 2');
+    const saves = await page.evaluate(()=>window.__reportSource.calls.filter(c=>c.type==='admin_save_report_consultation_summary'));
+    expect(saves).toHaveLength(1);
+    expect(saves[0].data.reviewedTranscriptHash).toBe('a'.repeat(64));
+    expect(saves[0].data.summary.strategy).toMatchObject({confirmed:true,choices:[
+        {group:'ga',status:'review',school:'기존대학교'},
+        {group:'ga',status:'agreed',school:'숙명여자대학교',major:'행정학과',evidence:'상담 원문 M1, M2'}]});
+    await openReportDetails(page,'consultingStrategyConversation');
+    await expect(panel.getByRole('button',{name:'가군 확인 완료'})).toBeDisabled();
+    await expect(panel).toContainText('반영 예정 · 가군 · 숙명여자대학교 · 행정학과');
+});
+
+test('초안에서 빠진 학과를 발언 근거로 보완하고 나중에 철회된 군은 자동 입력하지 않는다', async ({page}) => {
+    await prepare(page,{draft:true,conversationPlan:chatPlanFixture()});
+    await expect(page.locator('#consultingReportDraftPreview')).toContainText('숙명여자대학교');
+    await openReportDetails(page,'consultingStrategyPlan');
+    const choices = page.locator('#consultingStrategyChoices');
+    await expect(choices.getByLabel('가군 대학',{exact:true})).toHaveValue('숙명여자대학교');
+    await expect(choices.getByLabel('학과·모집단위',{exact:true})).toHaveValue('행정학과');
+    await expect(choices.getByLabel('학생과 확인한 상태')).toHaveValue('review');
+    await expect(choices.getByLabel('나군 대학',{exact:true})).toHaveCount(0);
+    expect(await page.evaluate(()=>window.__reportSource.calls.some(c=>c.type==='admin_save_report_consultation_summary'))).toBe(false);
 });
