@@ -1,3 +1,4 @@
+import { carryoverDisplay } from './calculator-carryover.js';
 import { SUBJECTS } from './calculator-model.js';
 import { calculatorComparisonScores } from './calculator-execution.js';
 import { calculatorIndicator, calculatorSelectionNotice } from './calculator-indicators.js';
@@ -18,6 +19,13 @@ function summarizeScores(scores, compared) {
 
 function representativeCard(group, label, target, result) {
   if (!target) return { group, label, status: 'empty', identity: null, score: null, cutoff: null, indicator: null, reference: null, notes: [] };
+  const carryover = carryoverDisplay(result);
+  if (carryover) return { group, label, status: 'ready',
+    identity: { university: target.selection.universityName, campus: result.selectionCampusName ?? target.selection.campusName,
+      unit: target.selection.unitName, track: calculatorTrackLabel(target.selection.trackName) },
+    score: carryover.score ?? null, cutoff: carryover.lines.find(l => l.label.includes('예상 합격 컷'))?.value ?? null,
+    indicator: { band: null, label: carryover.label, points: null, caption: '모집 현황' },
+    reference: carryover.lines.length ? { lines: carryover.lines } : null, notes: [carryover.note] };
   const preview = result.previewCutoff;
   const formal = !preview && result.status === 'available' && finite(result.convertedScore), reference = result.referenceComparison;
   const notice = calculatorSelectionNotice(result);

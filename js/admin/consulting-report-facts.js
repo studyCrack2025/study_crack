@@ -296,6 +296,199 @@ function renderReportPortfolioChecks(root, result, facts, cleared) {
     }
     root.append(section);
 }
+function renderScoreExamples(section, summary, workspace, facts) {
+    const el = reportFactElement, control = workspace.baseline;
+    const current = workspace.status === 'current';
+    const badge = !current || !control ? '최신 작성 기준을 불러와 반영 여부를 확인하세요.'
+        : control.included ? '학생 PDF 3쪽 반영' : '관리자 참고용 · 현재 PDF 서식에서 제외';
+    const heading = el('div', undefined, 'consulting-heading-row');
+    heading.append(el('h3', '성적 기준 지원 범위'), el('strong', badge, 'consulting-baseline-badge'));
+    section.setAttribute('aria-label', '지원 범위 사례');
+    section.append(heading, el('p', '성적과 지원 조건으로 고른 비교 사례입니다. 실제 합격생 분포를 뜻하지 않습니다. 사례를 바꿔도 지원 플랜은 그대로 유지됩니다.', 'consulting-caption'));
+    const ids = workspace.record.result.baseline.factIds;
+    const counts = {ga:0,na:0,da:0};
+    for (const [index,id] of ids.entries()) {
+        const fact = facts.get(id);
+        if (!fact) continue;
+        const group = fact.admissionGroup, position = counts[group]++;
+        const row = control?.rows?.[index], edited = row && row.currentId !== row.originalId;
+        const name = reportFactGroups[group] + ' 사례 ' + (position + 1);
+        const card = reportFactCard(fact, name + (edited ? ' · 직접 선택' : ' · 자동 선정'));
+        card.dataset.example = group + position;
+        card.setAttribute('aria-label', name);
+        if (edited) card.append(el('p', [row.changedAt && new Date(row.changedAt).toLocaleString('ko-KR'),row.reason].filter(Boolean).join(' · '),'consulting-caption'));
+        if (control?.canEdit && current && row?.currentId === id) {
+            const actions = el('div', undefined, 'consulting-baseline-actions');
+            const open = restore => openScoreExample({workspace,section,group,position,name,fact,row,restore});
+            actions.append(reportPortfolioButton('사례 바꾸기',()=>open(false),name+' 바꾸기'));
+            if (edited) actions.append(reportPortfolioButton('자동 선정으로 복원',()=>open(true),name+' 자동 선정으로 복원'));
+            card.append(actions);
+        }
+        section.append(card);
+    }
+    for (const [group,count] of Object.entries(counts)) if (count<3) {
+        section.append(el('p',reportFactGroups[group]+' · 비교 가능한 사례 '+count+'개입니다. 나머지는 지원 조건 또는 산출 가능한 점수 자료가 부족합니다.','consulting-caption'));
+    }
+    if (current && ids.length) {
+        summary.hidden = false;
+        summary.append(el('h4','성적 기준 지원 범위'), el('p',badge,'consulting-caption'));
+        const list = el('dl',undefined,'consulting-report-range-list');
+        for (const group of Object.keys(counts)) {
+            const rows = ids.map(id=>facts.get(id)).filter(f=>f?.admissionGroup===group);
+            if (rows.length) list.append(el('dt',reportFactGroups[group]),el('dd',rows.map(f=>f.reportRisk.label+' · '+f.universityName+' '+f.admissionUnitName).join(' / ')));
+        }
+        summary.append(list);
+    }
+}
+
+function openScoreExample({workspace,section,group,position,name,fact,row,restore}) {
+    if (!reportPortfolioWritable() || workspace!==consultingReportFacts || !workspace.baseline?.canEdit) return;
+    const el = reportFactElement, source = consultingReportSource, basis = reportPortfolioBasis(source,workspace);
+    const dialog = el('dialog',undefined,'consulting-baseline-dialog');
+    const header = el('div',undefined,'consulting-heading-row');
+    const title = name+(restore?' 복원':' 바꾸기');
+    dialog.setAttribute('aria-label',title);
+    const button = (label,fn)=>{
+        const node=el('button',label,'consulting-btn consulting-btn-secondary');
+        node.type='button'; node.addEventListener('click',fn);
+        return node;
+    };
+    let serial=0, saving=false;
+    const cancel=button('취소',()=>dialog.close());
+    header.append(el('strong',title),cancel);
+    const status=el('p','','consulting-status');
+    status.setAttribute('role','status');
+    const body=el('div',undefined,'consulting-baseline-body');
+    dialog.append(header,status,body);
+    section.append(dialog);
+    dialog.addEventListener('cancel',event=>{if(saving) event.preventDefault();});
+    dialog.addEventListener('close',()=>{serial++;dialog.remove();},{once:true});
+    const owns=()=>dialog.open && dialog.isConnected && consultingReportSource===source && consultingReportFacts===workspace
+        && basis.expectedFactsRevision===workspace.revision && basis.expectedCaseRevision===source.caseRevision;
+    const request=async (action,fields,done)=>{
+        if (!owns() || saving || !reportPortfolioWritable()) return;
+        const id=++serial;
+        saving=['baselineApply','baselineRestore'].includes(action);
+        status.textContent=saving?'선택한 사례를 저장하고 있습니다.':'검수 성적으로 비교하고 있습니다.';
+        status.dataset.state='loading';
+        cancel.disabled=saving;
+        body.inert=true;
+        if (saving) {consultingReportPortfolioBusy=true;updateConsultingReportSourceButtons();}
+        try {
+            const data=await requestConsultingAdmin('admin_edit_report_portfolio',{
+                ...basis,action,group,position,currentId:row.currentId,...fields
+            });
+            if (id!==serial || !owns()) return;
+            status.textContent=''; status.dataset.state='';
+            body.inert=false;
+            await done(data);
+        } catch (error) {
+            if (id!==serial || !owns()) return;
+            status.dataset.state='error';
+            status.textContent=error.message || '최신 지원 범위를 확인하고 다시 시도해주세요.';
+        } finally {
+            if (saving && consultingReportSource?.caseId===source.caseId) {
+                consultingReportPortfolioBusy=false;
+                updateConsultingReportSourceButtons();
+            }
+            saving=false;
+            if (id===serial) {body.inert=false;cancel.disabled=false;}
+        }
+    };
+    const save=async (data,reason)=>{
+        if (!data.restore && data.changedBand && !reason.value.trim()) {
+            status.textContent='위험도가 달라지는 이유를 적어주세요.'; reason.focus(); return;
+        }
+        await request(data.restore?'baselineRestore':'baselineApply',{
+            unitId:data.candidate.admissionUnitId,previewDigest:data.previewDigest,reason:reason.value.trim(),
+            reviewSession:consultingReportReviewSession()
+        },async ()=>{
+            dialog.close();
+            workspace.canEditPortfolio=false;
+            const message=name+(data.restore?'를 자동 선정으로 복원했습니다.':'를 교체했습니다.')+' 본문과 PDF를 다시 생성하고 검수해주세요.';
+            const loaded=await loadConsultingReportSource(source.caseId,undefined,message,true);
+            if (consultingReportSource?.caseId!==source.caseId) return;
+            if (!loaded) {reportFactStatus('저장했습니다. 최신 지원 범위를 다시 불러와주세요.','error');return;}
+            const card=reportFactsNode('consultingReportFactsResult').querySelector('[data-example="'+group+position+'"]');
+            if (card && consultingReportStage==='portfolio') {
+                card.prepend(el('p',message,'consulting-caption'));
+                card.tabIndex=-1; card.focus({preventScroll:true}); card.scrollIntoView({block:'center'});
+            }
+        });
+    };
+    const preview=unitId=>request('baselinePreview',{unitId},data=>{
+        if (!data?.candidate || data.candidate.admissionUnitId!==unitId || data.candidate.admissionGroup!==group || !data.previewDigest) throw Error('비교할 사례를 다시 선택해주세요.');
+        const pair=el('div',undefined,'consulting-baseline-pair');
+        function exampleCard(item,label) {
+            const details = el('details');
+            const risk=el('span',item.reportRisk.label,'consulting-report-fact-risk');
+            risk.dataset.band=item.reportRisk.band;
+            const heading=el('div',undefined,'consulting-heading-row');
+            heading.append(el('strong',label),risk);
+            const card=el('article',undefined,'consulting-baseline-example');
+            const ref=item.referenceComparison;
+            const pass=ref?.passReference ?? item.expectedCutoff?.point;
+            const score=reportCalculationNumber(ref || {},'score',item.convertedScore);
+            const margin=Number.isFinite(pass) ? ' · 합격선 대비 '+reportFactDelta(item.convertedScore-pass) : '';
+            details.append(el('summary','상세 점수와 계산 근거'),reportFactCard(item,label));
+            card.append(heading,el('strong',item.universityName+' · '+item.admissionUnitName),
+                el('small',[item.campusName,item.trackName].filter(Boolean).join(' · ')),
+                el('span','환산 '+score+'점'+margin),details);
+            return card;
+        }
+        pair.append(exampleCard(fact,'현재 사례'),exampleCard(data.candidate,data.restore?'자동 선정 원본':'변경할 사례'));
+        const caption=el('p',data.changedBand ? reportFactGroups[group]+' · '+fact.reportRisk.label+' 1개 감소 · '+data.candidate.reportRisk.label+' 1개 증가' : '같은 위험 구간입니다.','consulting-caption');
+        const reason=el('input');
+        reason.maxLength=160; reason.type='text'; reason.autocomplete='off';
+        const label=el('label',data.changedBand?'변경 사유 (담당자용 · 필수)':'변경 사유 (담당자용 · 선택)');
+        label.append(reason);
+        const actions=el('div',undefined,'consulting-baseline-actions');
+        const apply=button(data.restore?'원본으로 복원':'사례 교체 저장',()=>save(data,reason));
+        apply.className='consulting-btn consulting-btn-primary';
+        if (!data.restore) actions.append(button('검색 결과로 돌아가기',()=>{body.replaceChildren(searchPane);body.scrollTop=0;query.focus();}));
+        actions.append(apply);
+        body.replaceChildren(pair,caption,...(data.restore?[]:[label]),el('p','저장하면 이전 본문과 PDF 승인이 만료됩니다. 새로 생성한 뒤 다시 승인해주세요.','consulting-caption'),actions);
+        body.scrollTop=0;
+    });
+    const query=el('input'), searchPane=el('div',undefined,'consulting-baseline-search');
+    query.type='search'; query.maxLength=80; query.placeholder='대학명, 캠퍼스 또는 학과명';
+    query.setAttribute('aria-label','사례 검색어');
+    const form=el('form',undefined,'consulting-baseline-actions');
+    const results=el('div',undefined,'consulting-baseline-results');
+    results.setAttribute('role','group');results.setAttribute('aria-label','같은 군 사례 검색 결과');
+    const find=el('button','검색','consulting-btn consulting-btn-primary');
+    find.type='submit';form.append(query,find);
+    const note=el('p','자동 선정 사례와 위험도가 같은 전형부터 표시합니다.','consulting-caption');
+    searchPane.append(el('strong','현재 · '+fact.universityName+' '+fact.admissionUnitName),form,note,results);
+    const holds={duplicate:'현재 사례 또는 복원용 원본',score:'점수·합격선 자료 부족',subjects:'반영 과목 미충족',carryover:'이월 확인 필요',
+        practical_review:'실기 확인 필요',interview_review:'면접 확인 필요',school_record_review:'학생부 확인 필요',pending:'자료 확인 필요',
+        EXCLUDED_BY_CONFIRMED_CONDITION:'상담에서 제외',MEDICAL_PATH_REQUIRES_CONSENT:'학생 의향 확인 필요'};
+    const search=offset=>request('baselineSearch',{query:query.value.trim(),offset},page=>{
+        if (!Array.isArray(page.items)) throw Error('사례 검색 결과를 다시 확인해주세요.');
+        if (!offset) results.replaceChildren();
+        else results.querySelector('[data-more]')?.remove();
+        for (const item of page.items) {
+            const line=item.hold ? el('div') : button('',()=>preview(item.unitId));
+            line.className='consulting-baseline-result';
+            const info=el('span',item.university+' · '+item.major);
+            info.append(el('small',[item.campus,item.track].filter(Boolean).join(' · ')));
+            line.append(info,el('strong',item.hold ? holds[item.hold] || '지원 자격 확인 필요'
+                : item.risk+' · '+reportFactNumber(item.score)+'점'+(Number.isFinite(item.delta)?' ('+reportFactDelta(item.delta)+')':'')));
+            results.append(line);
+        }
+        note.textContent=page.total ? page.total+'개 중 '+(offset+page.items.length)+'개 표시 · 자동 선정 사례와 같은 위험도 우선 · 괄호 안은 합격선 대비 차이'
+            : page.otherGroups?.length ? '이 군에는 없습니다. '+page.otherGroups.map(g=>reportFactGroups[g]).join('·')+'에서 확인하세요.' : '해당 모집군에서 일치하는 전형을 찾지 못했습니다.';
+        if (page.nextOffset!=null) {
+            const more=button('사례 더 보기',()=>search(page.nextOffset));more.dataset.more='';results.append(more);
+        }
+    });
+    form.addEventListener('submit',event=>{event.preventDefault(); search(0);});
+    query.addEventListener('input',()=>{results.replaceChildren();note.textContent='검색을 눌러 같은 군에서 찾아보세요.';});
+    if (!restore) body.append(searchPane);
+    dialog.showModal();
+    if (restore) preview(row.originalId); else query.focus();
+}
+
 function renderConsultingReportFacts(workspace) {
     consultingReportFacts = workspace || null;
     const root = reportFactsNode('consultingReportFactsResult');
@@ -346,19 +539,8 @@ function renderConsultingReportFacts(workspace) {
         for (const value of values) tr.append(reportFactElement('td', value)); body.append(tr);
     }
     table.append(body); wrap.append(table); scores.append(wrap);
-    const baseline = reportFactElement('section', undefined, 'consulting-report-source-section'); baseline.append(reportFactElement('h3', '성적 기준 지원 범위'), reportFactElement('p', '희망 대학·계열에 따른 가중치를 제외하고 성적·자격·필수 제외 조건으로 비교한 모집단위 사례입니다. 실제 합격생의 진학 분포나 대학 전체의 난이도를 뜻하지 않습니다.', 'consulting-caption'));
-    const baselineCards = reportFactElement('div', undefined, 'consulting-report-facts-grid'); for (const id of result.baseline.factIds) if (facts.has(id)) baselineCards.append(reportFactCard(facts.get(id))); baseline.append(baselineCards);
-    if (workspace.status === 'current' && result.baseline.factIds.length) {
-        scoreRange.hidden = false;
-        scoreRange.append(reportFactElement('h4', '성적 기준 지원 범위'));
-        const list = reportFactElement('dl', undefined, 'consulting-report-range-list');
-        for (const group of ['ga', 'na', 'da']) {
-            const rows = result.baseline.factIds.map(id => facts.get(id)).filter(fact => fact?.admissionGroup === group);
-            if (rows.length) list.append(reportFactElement('dt', reportFactGroups[group]),
-                reportFactElement('dd', rows.map(fact => `${fact.reportRisk?.label || '판단 보류'} · ${fact.universityName} ${fact.admissionUnitName}`).join(' / ')));
-        }
-        scoreRange.append(list);
-    }
+    const baseline = reportFactElement('section', undefined, 'consulting-report-source-section consulting-baseline');
+    renderScoreExamples(baseline,scoreRange,workspace,facts);
     reportFactsPlan(root, result.planA, 'A', '플랜 A · 상담 전략과 지망', '모집군별로 상담 합의와 지망을 확인하세요. 학교까지 합의한 경우에도 학과는 계산으로 제안될 수 있습니다.', facts);
     reportFactsPlan(root, result.planB, 'B', '플랜 B · 추가 비교 제안', '필수 조건에 맞는 다른 선택과 위험 배분을 비교합니다.', facts);
     const c = reportFactElement('section', undefined, 'consulting-report-source-section');

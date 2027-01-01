@@ -452,10 +452,15 @@ test('수능 성분과 미공표 소수점 정책은 최종 총점과 구분해 
 
 test('승인 대기·변환표 누락·미등록 표준점수·권한 부족은 가짜 숫자 없이 이유를 안내한다', async ({ page }) => {
   const control = await setup(page); await page.goto(path); await prepareConversion(page);
-  for (const [mode, message] of [['pending', '환산 결과는 정식 공개 후 조회'], ['missing-table', '입력한 성적으로는 아직 환산점수를 제공할 수 없습니다'], ['denied', '나의 계산기 신청']]) {
+  const result = page.locator('.jcalc-result');
+  for (const [mode, notice] of [
+    ['pending', result.getByText('2027학년도 환산 결과는 정식 공개 후 확인할 수 있습니다.', { exact: true })],
+    ['missing-table', result.getByText('입력한 성적으로는 아직 환산점수를 제공할 수 없습니다.', { exact: true })],
+    ['denied', page.getByRole('heading', { name: '나의 계산기 신청', exact: true })]
+  ]) {
     control.conversionMode = mode;
     await page.getByRole('button', { name: '환산점수·가능성 조회', exact: true }).click();
-    await expect(page.getByText(new RegExp(message))).toBeVisible();
+    await expect(notice).toBeVisible();
     await expect(page.locator('.jcalc-score')).toHaveCount(0);
   }
   control.conversionMode = 'ready';

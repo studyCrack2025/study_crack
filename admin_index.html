@@ -920,21 +920,8 @@
                                 <span class="consulting-caption" id="consultingExternalCount"></span>
                             </div>
                             <p id="consultingStrategyTransfer" role="status" class="consulting-report-source-notice" hidden></p>
-                            <details id="consultingExternalPanel" class="consulting-original" hidden>
-                                <summary>외부 상담 기록과 반영 내역</summary>
-                                <p class="consulting-caption">실명·연락처·계정·대화 원문 없이 요점만 적어주세요. 후속 기록을 추가해도 상담을 종료하거나 알림을 보내지 않습니다.</p>
-                                <div class="consulting-strategy-actions">
-                                    <button type="button" class="consulting-btn consulting-btn-secondary" id="consultingExternalMain">외부에서 본 상담 완료</button>
-                                    <button type="button" class="consulting-btn consulting-btn-secondary" id="consultingExternalFollow">후속 상담 추가</button>
-                                </div>
-                                <div id="consultingFollowUps" class="consulting-report-source-stack"></div>
-                                <div class="consulting-strategy-actions">
-                                    <button type="button" class="consulting-btn consulting-btn-secondary" id="consultingSaveExternal">기록만 저장</button>
-                                    <button type="button" class="consulting-btn consulting-btn-primary" id="consultingReviewExternal">변경점 검토 후 전략 반영</button>
-                                </div>
-                                <p id="consultingFollowUpStatus" role="status" class="consulting-status"></p>
-                            </details>
                             <div id="consultingVocationalChoices" hidden></div>
+                            <div id="consultingDecisionOverview"></div>
                             <details id="consultingStrategyDirection" class="consulting-strategy-card consulting-original">
                                 <summary>지원 방향 <span id="consultingStrategyLine" class="consulting-strategy-line"></span></summary>
                                 <div class="consulting-report-source-grid">
@@ -944,18 +931,6 @@
                                     <label data-regular-strategy>안정 지원 기준<select name="stableMode"><option value="none">개수 제약 없음</option><option value="exact">정확히</option><option value="min">최소</option><option value="max">최대</option></select></label>
                                     <label data-regular-strategy>안정 지원 개수<select name="stableCount"><option value="0">0곳</option><option value="1">1곳</option><option value="2">2곳</option><option value="3">3곳</option></select></label>
                                     <label class="consulting-report-source-wide">방향을 정한 근거<textarea name="directionReason" rows="2" maxlength="1500" placeholder="학생이 마지막에 확정한 조건과 근거가 된 발언을 적어주세요."></textarea></label>
-                                </div>
-                            </details>
-                            <details id="consultingStrategyConversation" class="consulting-strategy-card consulting-original" data-regular-strategy hidden></details>
-                            <details id="consultingStrategyPlan" class="consulting-strategy-card consulting-original" data-regular-strategy>
-                                <summary>상담에서 정한 조합 <span id="consultingPlanLine" class="consulting-strategy-line"></span></summary>
-                                <label>한 조합에 반영할 위치<select name="strategyPlan"><option value="auto">가능한 한 안에 배치</option><option value="A">A안 우선</option><option value="B">B안 지정</option></select></label>
-                                <p class="consulting-caption">모집군별로 대학이나 학과를 검색해 선택하세요. 대학만 정했다면 ‘대학만 선택’을 누르세요. 목록에 없는 후보는 직접 입력할 수 있어요. ‘학생과 합의’로 표시한 후보만 조합에 반영합니다.</p>
-                                <div id="consultingStrategyChoices" class="consulting-report-source-stack"></div>
-                                <div class="consulting-strategy-actions">
-                                    <button type="button" class="consulting-btn consulting-btn-secondary" data-add-choice="ga">가군 후보 추가</button>
-                                    <button type="button" class="consulting-btn consulting-btn-secondary" data-add-choice="na">나군 후보 추가</button>
-                                    <button type="button" class="consulting-btn consulting-btn-secondary" data-add-choice="da">다군 후보 추가</button>
                                 </div>
                             </details>
                             <details id="consultingStrategyLimits" class="consulting-strategy-card consulting-original">
@@ -970,13 +945,42 @@
                                 <div id="consultingStrategyExclusions" class="consulting-report-source-stack"></div>
                                 <button type="button" class="consulting-btn consulting-btn-secondary" id="consultingAddExclusion">제외 조건 추가</button>
                             </details>
+                            <details id="consultingStrategyConversation" class="consulting-strategy-card consulting-original" data-regular-strategy hidden></details>
+                            <details id="consultingStrategyPlan" class="consulting-strategy-card consulting-original" data-regular-strategy>
+                                <summary>후보 검색·직접 입력과 보고서 배치 <span id="consultingPlanLine" class="consulting-strategy-line"></span></summary>
+                                <label>보고서 반영 위치<select name="strategyPlan"><option value="auto">가능한 한 안에 배치</option><option value="A">A안 우선</option><option value="B">B안 지정</option></select></label>
+                                <p class="consulting-caption">모집군별로 대학이나 학과를 검색해 선택하세요. 대학만 정했다면 ‘대학만 선택’을 누르세요. 목록에 없는 후보는 직접 입력할 수 있어요. ‘학생과 합의’로 표시한 후보만 조합에 반영합니다.</p>
+                                <div id="consultingStrategyChoices" class="consulting-report-source-stack"></div>
+                                <div class="consulting-strategy-actions">
+                                    <button type="button" class="consulting-btn consulting-btn-secondary" data-add-choice="ga">가군 후보 추가</button>
+                                    <button type="button" class="consulting-btn consulting-btn-secondary" data-add-choice="na">나군 후보 추가</button>
+                                    <button type="button" class="consulting-btn consulting-btn-secondary" data-add-choice="da">다군 후보 추가</button>
+                                </div>
+                            </details>
+                            <details id="consultingExternalPanel" class="consulting-original" hidden>
+                                <summary>외부 상담 기록과 반영 내역</summary>
+                                <p class="consulting-caption">실명·연락처·계정·대화 원문 없이 요점만 적어주세요. 후속 기록을 추가해도 상담을 종료하거나 알림을 보내지 않습니다.</p>
+                                <div class="consulting-strategy-actions">
+                                    <button type="button" class="consulting-btn consulting-btn-secondary" id="consultingExternalMain">외부에서 본 상담 완료</button>
+                                    <button type="button" class="consulting-btn consulting-btn-secondary" id="consultingExternalFollow">후속 상담 추가</button>
+                                </div>
+                                <div id="consultingFollowUps" class="consulting-report-source-stack"></div>
+                                <div class="consulting-strategy-actions">
+                                    <button type="button" class="consulting-btn consulting-btn-secondary" id="consultingSaveExternal">기록만 저장</button>
+                                    <button type="button" class="consulting-btn consulting-btn-primary" id="consultingReviewExternal">변경점 검토 후 전략 반영</button>
+                                </div>
+                                <p id="consultingFollowUpStatus" role="status" class="consulting-status"></p>
+                            </details>
+                            <p id="consultingDecisionCount" class="consulting-decision-progress" hidden></p>
                             <p id="consultingStrategyReviewLine" class="consulting-caption" aria-live="polite"></p>
                             <div class="consulting-strategy-actions">
                                 <button type="button" class="consulting-btn consulting-btn-primary" id="consultingStrategyConfirm">전략 확정하고 후보 비교</button>
                                 <button type="button" class="consulting-btn consulting-btn-secondary" id="consultingEditDecision">상담 결론·미결 사항 수정</button>
                             </div>
+                            <section id="consultingStrategyFinal" class="consulting-decision-final" hidden></section>
                         </fieldset>
                         <p id="consultingStrategyNotice" class="consulting-status" role="status"></p>
+                        <details id="consultingConversationHistory" class="consulting-original" hidden></details>
                         <details id="consultingStrategyBackground" class="consulting-original">
                         <summary>조사서·상담 답변과 판단 근거 보기</summary>
                         <div class="consulting-report-strategy">
@@ -1252,6 +1256,7 @@
                         </div>
                         <aside id="consultingReportSidebar" class="consulting-report-sidebar" aria-label="현재 포트폴리오와 승인 현황">
                             <h3>현재 포트폴리오</h3>
+                            <section id="consultingStrategyPending" class="consulting-report-portfolio-mini" hidden></section>
                             <div id="consultingReportPortfolioSummary"></div>
                             <div id="consultingReportReviewProgress" class="consulting-report-review-progress"></div>
                         </aside>
