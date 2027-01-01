@@ -104,6 +104,14 @@ async function prepare(page, options = {}) {
             reportFacts: { status: 'not_calculated', canCalculate: false, sourceRevision: 0, sourceDigest: null, revision: 0, record: null } });
         if (options.planReview) ws.reportFacts.canRegenerate = true;
         if (options.portfolio) {
+            if (options.consulted) {
+                const active=ws.reportFacts.record.result;
+                active.planB.consultation={key:'C',partial:true,changed:['ga'],adjusted:['na']};
+                active.recommendationContext={strictHome:true,commuteReview:true,homeKnown:true,
+                    basis:{[active.baseline.factIds[1]]:['primaryMajor','lifeArea']},
+                    attempts:[{key:'C',school:'경북대학교',group:'ga',reason:'selected',schoolOnly:true},
+                        {key:'A',school:'경희대학교',group:'na',reason:'majorNeeded',schoolOnly:true,riskOnly:true}]};
+            }
             if (options.baseline) ws.reportFacts.baseline={included:options.baseline==='included',canEdit:options.baseline==='included',
                 rows:ws.reportFacts.record.result.baseline.factIds.map(id=>({currentId:id,originalId:id}))};
             ws.reportFacts.canEditPortfolio = true;
@@ -2672,6 +2680,10 @@ test('상담안 세 가지를 비교하고 학과를 유지하거나 나군만 �
     }
     await page.evaluate(()=>document.documentElement.style.zoom='1');
     await page.setViewportSize({width:390,height:844});
+    await openReportDetails(page,'consultingStrategyPlan');
+    const comparison=page.locator('#consultingStrategyPlan').getByRole('combobox',{name:'플랜 B에서 먼저 비교할 대안'});
+    await comparison.selectOption('C');
+    await expect(comparison).toHaveValue('C');
     const change = group('나').getByRole('button',{name:/경북대학교 대학만 지정/});
     await change.click();
     await expect(current('na')).toContainText('경북대학교');
@@ -2685,11 +2697,14 @@ test('상담안 세 가지를 비교하고 학과를 유지하거나 나군만 �
     const final = page.locator('#consultingStrategyFinal');
     await confirm.click();
     await expect(final).toContainText('경북대학교');
+    await expect(final).toContainText('B 비교 우선순위 · 상담안 C');
     await final.getByRole('button',{name:'계속 수정'}).click();
     expect(await page.evaluate(()=>window.__reportSource.calls.some(c=>c.type==='admin_save_report_consultation_summary'))).toBe(false);
     await confirm.click();
     await final.getByRole('button',{name:'확인 후 저장'}).click();
     await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 2');
+    await openReportDetails(page,'consultingStrategyPlan');
+    await expect(comparison).toHaveValue('C');
     await openReportDetails(page,'consultingStrategyConversation');
     const after = await state();
     expect(after.filter(x=>x.status==='agreed')).toHaveLength(3);
@@ -2729,8 +2744,19 @@ test('상담안에서 학과 찾기로 교체해도 기존 전형을 되돌리�
 });
 
 test('지원 범위에서 나군 사례만 비교하고 취소·교체·복원하며 모바일에서도 버튼이 겹치지 않는다', async ({page},testInfo)=>{
-    await prepare(page,{facts:true,withFactsResult:true,withContent:true,portfolio:true,baseline:'included'});
+    await prepare(page,{facts:true,withFactsResult:true,withContent:true,portfolio:true,baseline:'included',consulted:true});
+    const evidence=page.locator('.consulting-report-comparison');
+    await expect(evidence).toContainText('상담안 C · 가군 부분 반영');
+    await expect(evidence).toContainText('관련 학과를 직접 확인하세요');
+    await expect(evidence).toContainText('모두 위험 구간');
     const section=page.getByRole('region',{name:'지원 범위 사례'});
+    await expect(section).toContainText('같은 생활권');
+    await expect(section).toContainText('실제 통학 시간은 경로 확인 필요');
+    for (const width of [320,390,768,1440]) {
+        await page.setViewportSize({width,height:900});
+        expect(await evidence.evaluate(n=>n.clientWidth>0 && n.scrollWidth<=n.clientWidth+1)).toBe(true);
+        if(width===320) await evidence.screenshot({path:testInfo.outputPath('consultation-b.png')});
+    }
     await expect(section).toContainText('학생 PDF 3쪽 반영');
     const na=section.getByRole('article',{name:'나군 사례 1'});
     const edit=na.getByRole('button',{name:'나군 사례 1 바꾸기'});
