@@ -300,6 +300,8 @@ async function prepare(page, options = {}) {
                     inputCoverage: { studentMessages: 4, counselorMessages: 3, hasNote: true },
                     jobId: 'REPORT_CONTENT_CONSULTATION_DRAFT', optionalQuestionIds: state.ws.optionalQuestionIds,
                     result: { conclusion: '통학을 우선합니다.', requiredConditions: options.noConditions ? '' : '통학 90분 이내', openIssues: [],
+                        ...(options.portfolioDraft ? { portfolio: { choices:[{group:'ga',school:'숙명여대',major:'',refs:['M1']}],
+                            orientation:{direction:'challenge',stableMode:'exact',stableCount:1,refs:['M1']} } } : {}),
                         decisionDetails: { flexibleConditions: { text: '계열은 관련 전공까지 검토합니다.', refs: ['NOTE'] },
                             rationale: { text: '전공보다 통학 조건이 우선입니다.', refs: ['NOTE'] },
                             furtherChecks: { text: '모집요강에서 계열별 지원 조건을 확인합니다.', refs: ['NOTE'] } },
@@ -1827,6 +1829,19 @@ test('늦게 돌아온 초안 상태는 다른 자료에 적용하거나 작업�
     await page.evaluate(() => window.__reportSource.releaseDraft());
     await expect(page.locator('#consultingReportDraftPanel')).toBeHidden();
     expect(await page.evaluate(() => window.__reportSource.calls.filter(call => /queue|save/.test(call.type)))).toHaveLength(0);
+});
+
+test('대화에서 제안한 군별 학교와 안정 개수를 채우고 합의는 담당자가 확인한다', async ({page}) => {
+    await prepare(page, { draft:true, facts:true, unfrozen:true, portfolioDraft:true });
+    await expect(page.locator('#consultingReportDraftPreview')).toContainText('숙명여대');
+    await openReportDetails(page, 'consultingStrategyPlan');
+    const row = page.locator('#consultingStrategyChoices');
+    await expect(row.getByLabel('가군 대학', {exact:true})).toHaveValue('숙명여대');
+    await expect(row.getByLabel('학생과 확인한 상태')).toHaveValue('review');
+    await expect(row.getByLabel('근거가 된 발언·시각 (담당자용)')).toHaveValue('상담 원문 M1');
+    expect(await page.locator('#consultingReportStrategyBoard [name=stableCount]').inputValue()).toBe('1');
+    expect(await page.locator('#consultingReportStrategyBoard [name=stableMode]').inputValue()).toBe('exact');
+    expect(await page.evaluate(() => window.__reportSource.calls.some(call => call.type === 'admin_save_report_consultation_summary'))).toBe(false);
 });
 
 test('서면상담 초안을 검토·저장한 뒤 한 번에 기준을 고정하고 플랜을 계산한다', async ({ page }) => {

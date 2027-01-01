@@ -713,6 +713,20 @@ function renderConsultingReportDraft(draft) {
         item.append(reportSourceElement('h4', label), reportSourceElement('p', text));
         parent.append(item);
     };
+    const portfolio = draft.result.portfolio;
+    if (portfolio) {
+        for (const row of portfolio.choices) {
+            appendDraftItem(root, strategyGroupNames[row.group] + ' 상담 후보',
+                [row.school, row.major, '근거 ' + row.refs.join(', ')].filter(Boolean).join(' · '));
+        }
+        const direction = portfolio.orientation;
+        if (direction.refs.length) appendDraftItem(root, '지원 전략 제안',
+            [consultingReportLabels[direction.direction], direction.stableMode !== 'none' && stableProposalLabel(direction),
+                '근거 ' + direction.refs.join(', ')].filter(Boolean).join(' · '));
+        if (draft.segments && (portfolio.choices.length || direction.refs.length)) {
+            appendDraftItem(root, '최종 의사 확인', '여러 구간에서 찾은 제안입니다. 뒤에 철회하거나 변경한 내용이 있는지 원문을 확인하세요.');
+        }
+    }
     if (result.conclusion) appendDraftItem(root, '상담 결론', result.conclusion);
     if (result.requiredConditions) appendDraftItem(root, '필수 조건', result.requiredConditions);
     const details = reportSourceElement('details', undefined, 'consulting-original');
@@ -876,6 +890,36 @@ async function pollConsultingReportDraft(source, generation, action = 'initial',
     }
 }
 
+function stableProposalLabel(orientation) {
+    return '안정 ' + {min:'최소',max:'최대',exact:'정확히'}[orientation.stableMode] + ' ' + orientation.stableCount + '곳';
+}
+
+function applyReportPortfolioDraft(draft) {
+    const proposal = draft.result.portfolio;
+    if (!proposal || strategyConfirmed || strategyField('reportType').value === 'vocational') return;
+    const choices = readStrategyRows('consultingStrategyChoices');
+    let changed = false;
+    for (const item of proposal.choices) {
+        if (choices.length >= 12 || choices.some(row => row.group === item.group && row.school === item.school && row.major === item.major)) continue;
+        const choice = { group:item.group, school:item.school, major:item.major, status:'review', evidence:'상담 원문 ' + item.refs.join(', ') };
+        addStrategyRow(choice,true);
+        choices.push(choice);
+        changed = true;
+    }
+    const d = proposal.orientation;
+    if (!draft.segments && d.direction !== 'unconfirmed' && strategyField('direction').value === 'unconfirmed' && !strategyField('directionReason').value.trim()) {
+        strategySummary().riskTolerance.value = strategyField('direction').value = d.direction;
+        strategySummary().riskReason.value = strategyField('directionReason').value = '서면상담에서 확인한 지원 방향 · ' + consultingReportLabels[d.direction];
+        changed = true;
+    }
+    if (!draft.segments && d.stableMode !== 'none' && strategyField('stableMode').value === 'none' && !strategyEdited) {
+        strategyField('stableMode').value = d.stableMode;
+        strategyField('stableCount').value = String(d.stableCount);
+        changed = true;
+    }
+    if (changed) changeReportStrategy();
+}
+
 function applyConsultingReportDraft() {
     if (consultingReportNode('consultingReportDraftApply').disabled) return;
     if (consultingReportDraft?.result?.requiresReview && !confirm('앞뒤 발언과 구간별 차이를 대조했나요? 비어 있는 항목만 채우고, 다른 부분은 직접 수정해주세요.')) return;
@@ -921,10 +965,12 @@ function fillConsultingReportDraft() {
         form.elements.unresolvedStatus.value = form.elements.unresolvedDetail.value.trim() ? 'open' : 'none';
     }
     renderReportSourceQuestions(source, summary);
+    applyReportPortfolioDraft(draft);
     consultingReportDraftJobId = draft.jobId;
     updateConsultingReportSummaryFields();
     markConsultingReportSourceDirty();
-    reportDraftStatus('상담 기록으로 초안을 채웠습니다. 검토 후 저장하면 보고서 작성에 사용됩니다.', 'success');
+    reportDraftStatus(draft.result.portfolio?.choices.length ? '상담 후보와 원문 근거를 확인하세요. 반영할 후보는 상담에서 정한 조합에서 학생과 합의로 선택하고 전략을 확정하세요.'
+        : '상담 기록으로 초안을 채웠습니다. 검토 후 저장하면 보고서 작성에 사용됩니다.', 'success');
 }
 
 function reportClarificationEditor(descriptor, value) {
