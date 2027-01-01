@@ -98,8 +98,8 @@ function currentReportStep(source) {
             : missing('summary').detail,
         action: 'edit', label: '상담 정리 보완', draft: source.canDraftConsultation
     };
-    if (missing('vocational')) return {title:'전문대 후보의 입력과 확인이 필요합니다',text:missing('vocational').detail,action:'vocational',label:'전문대 후보 검토'};
-    if (missing('score')) return {
+    if (missing('vocational')) return {title:'전문대 후보의 입력과 확인이 필요합니다',text:missing('vocational').detail,action:'vocational',label:'전문대 지원 정보 입력'};
+    if (!vocational && missing('score')) return {
         title: '공식 성적을 확인해주세요',
         text: '조사서의 최신 점수를 성적표와 대조한 뒤 ‘공식 성적 확인·저장’을 눌러주세요.',
         ...(consultingWorkspaceStudent?.permissions?.materials ? { action: 'scores', label: '이 화면에서 성적 검수' } : {})
@@ -300,7 +300,7 @@ function renderConsultingReportStages(source, content) {
                 const row = reportSourceElement('p');
                 const pending = result[`plan${plan}`].missingGroupReasons?.[slot.group] === 'SAVED_UNIVERSITY_OVERLAP' ? ' 중복 조정 · 선택 대기' : ' 선택 대기';
                 row.append(reportSourceElement('strong', reportFactGroups[slot.group]), document.createTextNode(reviewed
-                    ? ` 검토 · ${reviewed.university} · ${reviewed.major}` : fact ? ` ${fact.universityName} · ${fact.admissionUnitName}` : pending));
+                    ? ` ${reviewed.university} · ${reviewed.major}` : fact ? ` ${fact.universityName} · ${fact.admissionUnitName}` : pending));
                 group.append(row);
             }
             return group;

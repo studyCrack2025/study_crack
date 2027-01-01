@@ -193,6 +193,7 @@ async function prepare(page, { loggedIn = true } = {}) {
       else if(type==='get_univ_list_only'){
         if(f.catalogUnavailable) return new Response(JSON.stringify({error:'목록 조회 실패'}),{status:503});
         return new Response(JSON.stringify([
+          {univName:'인하공업전문대학교',regions:['인천']},{univName:'한양대학교(ERICA)',regions:['경기']},
           {univName:'가상대학교',regions:['서울']},{univName:'예시대학교(분교)',regions:['경기']},
           {univName:'한국외국어대학교',regions:['서울']},{univName:'한국외국어대학교(글로벌)',regions:['경기']}
         ]));
@@ -1251,6 +1252,13 @@ test('통학·3지망·숫자 순위를 선택하고 파일 검사가 끝난 최
   const search = first.getByRole('searchbox', { name: '대학명 검색' });
   await search.fill('없는대학');
   await expect(first.getByText(/일치하는 대학이 없어요/)).toBeVisible();
+  const schools = first.getByRole('list', { name: '대학 검색 결과' });
+  await search.fill('한양대 에리카');
+  await expect(schools.getByRole('button', { name: /한양대학교\(ERICA\)/ })).toBeVisible();
+  await search.fill('인하공전');
+  await schools.getByRole('button', { name: /인하공업전문대학 인천/ }).click();
+  await expect(first.getByRole('status').getByText('인하공업전문대학', { exact: true })).toBeVisible();
+  await first.getByRole('button', { name: '선택 변경' }).click();
   await search.fill('가 상 대');
   await first.getByRole('button', { name: /가상대학교/ }).click();
   await expect(search).toHaveCount(0);
