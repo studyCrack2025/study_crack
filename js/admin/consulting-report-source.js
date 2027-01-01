@@ -986,8 +986,12 @@ function renderConversationPlan(source) {
     panel.append(el('summary','상담안 비교와 군별 결정'),notice,proposals,progress,cards);
     panel.open = review.needsReview && !review.reviewed;
     notice.textContent = plans.length ? [pref && !pref.superseded ? '학생이 상담안 ' + pref.key + ' 선택' : '학생 선택 확인 필요',
-        '상담안은 미리보기입니다. 군별로 확인한 조합만 보고서 A 또는 B에 반영합니다.'].join(' · ')
+        '합의한 후보를 먼저 배치합니다. 다른 상담안은 대안으로 비교하며 아래 ‘후보 검색·직접 입력과 보고서 배치’에서 순서를 바꿀 수 있습니다.'].join(' · ')
         : '학생이 동의한 후보만 선택하세요. 학과가 정해지지 않았다면 대학만 지정할 수 있습니다.';
+    if (review.reviewed && review.hasOptions === false) panel.append(el('p','저장된 이전 전략입니다. 대안까지 비교하려면 전략을 다시 확인·저장하고 작성 기준을 새로 확정해 주세요.','consulting-caption'));
+    const extracted = review.appliedLimits;
+    if (extracted?.length) panel.append(el('p','저장된 제외·철회 조건 · ' + extracted.map(c=>[Object.fromEntries(groupNames)[c.group],short(c)].filter(Boolean).join(' ')).join(' / '),'consulting-caption'));
+    if (review.unclear) panel.append(el('p','범위가 불명확하거나 합의와 충돌하는 조건이 있습니다. 꼭 지킬 조건과 군별 합의를 확인하세요.','consulting-caption'));
     function compare() {
         if (!plans.length) return;
         proposals.replaceChildren();
@@ -1821,7 +1825,7 @@ function collectReportStrategy() {
     sections.strategy = {
         reportType:val('reportType'), vocational:typeof readVocationalChoices === 'function' ? readVocationalChoices() : current?.strategy?.vocational || [],
         priority:val('priority'), stableMode:val('stableMode'), stableCount:Number(val('stableCount')),
-        plan:val('strategyPlan'), regions:val('regions').split(/[,，]/).map(x => x.trim()).filter(Boolean),
+        plan:val('strategyPlan'), ...(val('comparison') !== 'auto' && val('reportType') !== 'vocational' ? {comparison:val('comparison')} : {}), regions:val('regions').split(/[,，]/).map(x => x.trim()).filter(Boolean),
         origin:val('origin'), commuteLimit:val('strategyCommute') ? Number(val('strategyCommute')) : null,
         dormitoryAllowed:bool('dormitoryAllowed'), repeatStudyAllowed:bool('repeatStudyAllowed'),
         choices:readStrategyRows('consultingStrategyChoices'), exclusions:readStrategyRows('consultingStrategyExclusions'),
@@ -1988,6 +1992,7 @@ async function confirmReportStrategy(commit = false) {
         ...['consultingStrategyLine','consultingLimitsLine'].map(id=>consultingReportNode(id).textContent),
         regular && useTranscript && consultingReportNode('consultingDecisionCount').textContent,
         regular && '보고서 배치 · '+strategyField('strategyPlan').selectedOptions[0].textContent,
+        regular && 'B 비교 우선순위 · '+strategyField('comparison').selectedOptions[0].textContent,
         regular && !useTranscript && consultingReportNode('consultingPlanLine').textContent, ...checks].filter(Boolean);
     const stamp = JSON.stringify([current.caseRevision,current.currentSummaryRevision,collectConsultingReportSummary(),lines]);
     if (commit !== true || final.hidden || final.reviewStamp !== stamp) {
@@ -2077,8 +2082,12 @@ function renderStrategyBoard(data,content,completedSite) {
     strategyEdited = false;
     const values = {reportType:strategy.reportType || 'regular', direction:strategy.custom ? 'custom' : content.riskTolerance, directionReason:content.riskReason,
         priority:strategy.priority || 'survey', stableMode:strategy.stableMode || 'none', stableCount:strategy.stableCount ?? 0,
-        strategyPlan:strategy.plan || 'auto', regions:(strategy.regions || []).join(', '), strategyCommute:strategy.commuteLimit,
+        strategyPlan:strategy.plan || 'auto', comparison:strategy.comparison || 'auto', regions:(strategy.regions || []).join(', '), strategyCommute:strategy.commuteLimit,
         origin:strategy.origin,repeatStudyAllowed:strategy.repeatStudyAllowed,dormitoryAllowed:strategy.dormitoryAllowed};
+    const keys = new Set((data.conversationPlan?.plans || []).map(row=>row.key));
+    for (const option of strategyField('comparison').options) {
+        option.hidden = /^[ABC]$/.test(option.value) && !keys.has(option.value) && values.comparison !== option.value;
+    }
     for (const [name,val] of Object.entries(values)) strategyField(name).value = val ?? '';
     board.querySelectorAll('details').forEach(el => { el.open = false; });
     closeStrategySearches();

@@ -701,6 +701,11 @@ button.consulting-baseline-result:hover, button.consulting-baseline-result:focus
 .consulting-report-plan-rows .consulting-report-fact-risk { grid-area:1/3; margin:0; }
 .consulting-report-plan-rows .consulting-report-fact-footer { margin:0; }
 .consulting-report-plan-rows .consulting-actions { margin:4px 0 0; gap:6px; }
+.consulting-report-comparison { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; margin:12px 0 20px; overflow-wrap:anywhere; }
+.consulting-report-comparison > strong, .consulting-report-comparison > p { grid-column:1 / -1; margin:0; }
+.consulting-report-comparison-group { display:grid; align-content:start; gap:10px; min-width:0; padding:12px; border:1px solid #d5dfed; border-radius:10px; background:#f7f9fc; }
+.consulting-report-comparison-group > div { display:grid; gap:3px; font-size:.92rem; line-height:1.5; }
+.consulting-report-comparison-group small { color:#435775; font-size:.84rem; }
 .consulting-report-alternatives { container-type:inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:12px; margin:16px 0; }
 .consulting-report-alternatives > article { display:grid; grid-template-columns:minmax(0,1fr); gap:6px 20px; padding:12px 14px; }
 .consulting-report-alternatives .consulting-report-fact-head { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:2px 8px; }
