@@ -59,6 +59,9 @@ const reportFactReasons = {
     CUTOFF_OR_PROBABILITY_NOT_AVAILABLE: '일부 후보의 입결 기준선·가능성 판단은 자료 검수가 필요합니다.',
     CUT_REFERENCE_INDEX_NOT_EMPIRICAL_PROBABILITY: '가능성 지수는 입결 기준선에 따른 100점 척도입니다. 실제 합격률이 아니며 합격을 보장하지 않습니다.',
     RISK_ALLOCATION_NOT_SATISFIED: '현재 후보만으로는 확인된 위험 배분을 충족하지 못했습니다.', ADMISSION_GROUP_CANDIDATE_MISSING: '일부 모집군에 유효한 후보가 없습니다.',
+    PREFERRED_SCOPE_GROUP_UNAVAILABLE: '이 군에서 희망 대학·계열·지역과 연결되는 후보를 찾지 못했습니다.',
+    AGREED_CHOICE_UNAVAILABLE: '이 군에서 합의한 후보의 지원 자격과 계산 자료를 확인해주세요.',
+    PREFERRED_SCHOOL_GROUP_UNAVAILABLE: '이 군에서 자동 반영할 수 있는 지망 대학 전형이 없습니다. 지망별 확인 내역을 보거나 후보를 직접 선택해주세요.',
     UNIVERSITY_LIMIT_PREVENTS_COMPLETE_PLAN: '대학별 지원 한도 안에서 이 군에 넣을 다른 대학이 없습니다.',
     TWO_DIFFERENT_ALTERNATIVES_UNAVAILABLE: '현재 조건에서 A안과 두 자리 이상 다른 조합을 찾지 못했습니다.',
     PLAN_C_RATIONALE_REQUIRED: '상담 정리에 다른 진학 경로를 검토한 근거를 남겨주세요.',
@@ -197,11 +200,12 @@ function reportFactsPlan(parent, plan, planName, title, description, facts) {
     for (const group of ['ga', 'na', 'da']) {
         const slot = plan.slots.find(s => s.group === group), fact = facts.get(slot?.factId);
         const review = consultingReportFacts?.record?.result?.conditionalChoices?.find(c => c.plan === planName && c.group === group);
-        const card = fact ? reportFactCard(fact, review ? '점수 검증 대안' : reportFactGroups[group]) : reportFactElement('article', undefined, 'consulting-report-fact-card');
+        const basis = { agreed:'상담 합의', rankedSchool:'조사서·상담 지망 대학', trackOrRegion:'희망 계열·지역 반영', retained:'직접 선택·유지한 후보', score:'성적 기준 추가 제안' }[plan.selectionBasis?.[group]];
+        const card = fact ? reportFactCard(fact, review ? '점수 검증 대안' : [reportFactGroups[group], basis || '선정 근거 미기록'].join(' · ')) : reportFactElement('article', undefined, 'consulting-report-fact-card');
         if (!fact) {
             const cleared = consultingReportFacts?.clearedUniversitySlots?.find(slot => slot.plan === planName && slot.group === group);
             const reason = cleared ? `${cleared.universityName} 중복으로 비운 자리${cleared.wasLocked ? ' · 이전 고정 제외' : ''}`
-                : plan.missingGroupReasons?.[group] === 'UNIVERSITY_LIMIT_PREVENTS_COMPLETE_PLAN' ? '대학별 한도 내 후보 확인 필요' : '지원 후보 확인 필요';
+                : plan.missingGroupReasons?.[group] ? reportFactReason(plan.missingGroupReasons[group]) : '지원 후보 확인 필요';
             card.append(reportFactElement('h4', reportFactGroups[group]));
             appendReportFactValues(card, [], reason);
         }
@@ -310,6 +314,7 @@ function renderConsultingReportFacts(workspace) {
     const stateText = unavailable ? (workspace.record ? '이전 기준으로 계산한 결과를 참고용으로 표시합니다.' : '')
         : workspace.status === 'running' ? '계산이 진행 중입니다. 잠시 후 작성 자료를 새로고침해주세요.' : workspace.status === 'stale' ? '이전 기준의 계산 결과입니다. 현재 자료로 작성 기준을 다시 고정하고 계산해주세요.'
         : cleared.length ? '이전 조합의 중복을 정리했습니다. 빈 자리에서 후보를 고르거나 한 번에 다시 계산하세요.'
+        : workspace.selectionReviewNeeded ? '이전 방식으로 고른 조합입니다. 상담 합의와 지망을 적용하려면 지원 플랜을 다시 계산하세요.'
         : workspace.universityPolicyUpdateNeeded ? '현재 조합에 대학별 지원 한도를 적용하려면 지원 플랜을 다시 계산해주세요.'
         : workspace.record ? `계산 결과 ${workspace.revision} · 기준 ${workspace.record.sourceRevision} · ${formatConsultingDate(workspace.record.calculatedAt)}` : waitingText ? '' : workspace.canCalculate ? '고정한 기준으로 계산할 수 있습니다. 계산은 학생에게 전송되지 않습니다.' : '현재 작성 기준과 계산 실행 권한을 확인해주세요.';
     const needsCorrection = !unavailable && (workspace.status === 'stale' || waiting.includes('REPORT_NUMERICAL_BACKEND_UPDATE_REQUIRED'));
@@ -354,7 +359,7 @@ function renderConsultingReportFacts(workspace) {
         }
         scoreRange.append(list);
     }
-    reportFactsPlan(root, result.planA, 'A', '플랜 A · 학생이 원하는 방향', '확인된 희망과 우선순위를 중심으로 구성합니다.', facts);
+    reportFactsPlan(root, result.planA, 'A', '플랜 A · 상담 전략과 지망', '모집군별로 상담 합의와 지망을 확인하세요. 학교까지 합의한 경우에도 학과는 계산으로 제안될 수 있습니다.', facts);
     reportFactsPlan(root, result.planB, 'B', '플랜 B · 추가 비교 제안', '필수 조건에 맞는 다른 선택과 위험 배분을 비교합니다.', facts);
     const c = reportFactElement('section', undefined, 'consulting-report-source-section');
     c.append(reportFactElement('h3', '플랜 C · 조건부 다른 경로'), reportFactElement('p', '학생의 진학 동의로 간주하지 않습니다. 별도 지원 제도·교육 과정·상담 근거를 확인한 뒤 논의할 대안입니다.', 'consulting-caption'));
