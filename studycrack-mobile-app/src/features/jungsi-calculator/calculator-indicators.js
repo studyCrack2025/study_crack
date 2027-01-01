@@ -1,3 +1,4 @@
+import { carryoverDisplay } from './calculator-carryover.js';
 import { programDisplay } from './calculator-program-info.js';
 
 export const CALCULATOR_RISK_BANDS = [['stable', '안정'], ['appropriate', '적정'], ['neutral', '소신'], ['challenge', '상향'], ['risky', '위험']];
@@ -17,11 +18,13 @@ const selectionNotices = new Map([
   ['BIOLOGY_INQUIRY_REQUIRED', { label: '탐구 응시 요건 미충족', note: '이 모집단위에 지원하려면 생명과학Ⅰ 또는 Ⅱ에 응시해야 합니다.' }],
   ['SNU_SCIENCE_FIELD_COMBINATION_NOT_ALLOWED', { label: '탐구 응시 요건 미충족', note: '대학이 지정한 서로 다른 과학탐구 분야의 조합을 확인해주세요.' }],
   ['SNU_PHYSICS_OR_CHEMISTRY_REQUIRED', { label: '탐구 응시 요건 미충족', note: '이 모집단위에 지원하려면 물리학 또는 화학에 응시해야 합니다.' }],
-  ['SELECTION_CARRYOVER_ONLY', { label: '수시 이월 대기중', note: '수시 이월 인원이 발생하면 선발합니다. 대학의 최종 정시 모집인원을 확인해주세요.' }]
+  ['SELECTION_CARRYOVER_ONLY', { label: '모집인원 미확정', note: '최종 정시 모집인원은 대학 입학처에서 확인해주세요.' }]
 ]);
 const ineligibleNotice = { label: '지원 요건 미충족', note: '입력한 성적 기준입니다. 대학 모집요강에서 이 전형의 지원 요건을 확인해주세요.' };
 
 export function calculatorSelectionNotice(result) {
+  const detail = carryoverDisplay(result);
+  if (detail) return detail;
   if (result?.status === 'available' || result?.previewCutoff) return null;
   if (result?.status === 'unavailable' && result.capacityStage === 'not_listed'
     && result.reasonCodes?.includes('SELECTION_CARRYOVER_ONLY') && /^20\d\d-\d\d-\d\d$/.test(result.capacityAsOf)) {
@@ -29,7 +32,7 @@ export function calculatorSelectionNotice(result) {
       note: result.capacityAsOf + ' 공고에 지역인재 별도 모집인원이 없습니다. 지원 전 입학처의 정정 공지를 확인해 주세요.' };
   }
   if (result?.status === 'unavailable' && result.programInfo) {
-    const program = programDisplay(result.programInfo);
+    const program = programDisplay(result.programInfo, result.carryoverReference);
     if (program) return program;
   }
   if (result?.foreignGradeRequired && result.status === 'unavailable') return {

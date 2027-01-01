@@ -1,3 +1,4 @@
+import { validatedCarryover } from './calculator-carryover.js';
 import { apiFailure, apiInvalidResponse, postJson } from '../../shared/api/client.js';
 import { safeCalculatorReference } from './calculator-reference.js';
 import { calculatorComparisonScores } from './calculator-execution.js';
@@ -221,7 +222,7 @@ async function requestCalculatorConversionBatch({ apiFetch, analysisApiUrl, scor
   if (!comparisonScores) return apiInvalidResponse(response, '계산에 사용한 성적 기준을 확인하지 못했습니다. 다시 조회해주세요.');
   return { ...response, data: { ...response.data, results: response.data.results.map((row, index) => {
     const target = targets[index];
-    const { forecast, previewCutoff, offerEstimate, externalCutoff, ...rest } = row;
+    const { forecast, previewCutoff, offerEstimate, externalCutoff, carryoverReference, ...rest } = row;
     const preview = safePreviewCutoff(previewCutoff, row, response.data, target, comparisonScores);
     const possibility = safePossibility(row.possibility, row, response.data);
     const external = safeExternalCutoff(externalCutoff, row, target, preview, possibility);
@@ -231,7 +232,8 @@ async function requestCalculatorConversionBatch({ apiFetch, analysisApiUrl, scor
       && ref?.candidateAdmissionIdentity?.admissionUnitId === target.admissionUnitId
       && ((Array.isArray(ref.currentReasonCodes) && ref.currentReasonCodes.includes('SNU_FOREIGN_GRADE_REQUIRED'))
         || (Array.isArray(ref.reasonCodes) && ref.reasonCodes.includes('BASELINE_FOREIGN_METRICS_REQUIRED')));
-    return { ...rest, possibility, ...(needsForeign ? { foreignGradeRequired: true } : {}),
+    const carryover = validatedCarryover(carryoverReference, row, target);
+    return { ...rest, possibility, ...(carryover && { carryoverReference: carryover }), ...(needsForeign ? { foreignGradeRequired: true } : {}),
       referenceComparison: safeCalculatorReference(row.referenceComparison, target, comparisonScores),
       ...(preview ? { previewCutoff: preview } : {}), ...(external ? { externalCutoff: external } : {}) };
   }) } };

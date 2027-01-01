@@ -47,7 +47,7 @@ async function prepare(page, options = {}) {
             ws.conversationPlan = options.conversationPlan;
             ws.readiness.items.push({ key:'conversationPlan',ready:false,blocking:true,label:'군별 대화 대조',detail:'확인 필요' });
             ws.readiness.canFreeze = false;
-            if (options.priorChoice) content.strategy = { confirmed:true,choices:[options.priorChoice],reportType:'regular' };
+            if (options.priorChoice) content.strategy = { confirmed:true,choices:[options.priorChoice].flat(),reportType:'regular' };
         }
         window.__reportSource = { ws, calls: [], versions: [structuredClone(summary)], deferGet: options.deferGet, failSave: false, failGet: false };
         if (['ended', 'external'].includes(options.completion)) {
@@ -1851,7 +1851,7 @@ test('대화에서 제안한 군별 학교와 안정 개수를 채우고 합의�
     const row = page.locator('#consultingStrategyChoices');
     await expect(row.getByLabel('가군 대학', {exact:true})).toHaveValue('숙명여대');
     await expect(row.getByLabel('학생과 확인한 상태')).toHaveValue('review');
-    await expect(row.getByLabel('근거가 된 발언·시각 (담당자용)')).toHaveValue('상담 원문 M1');
+    await expect(row.getByLabel('근거가 된 발언·시각 (담당자용)')).toHaveValue('서면상담 발언 1건');
     expect(await page.locator('#consultingReportStrategyBoard [name=stableCount]').inputValue()).toBe('1');
     expect(await page.locator('#consultingReportStrategyBoard [name=stableMode]').inputValue()).toBe('exact');
     expect(await page.evaluate(() => window.__reportSource.calls.some(call => call.type === 'admin_save_report_consultation_summary'))).toBe(false);
@@ -2269,8 +2269,8 @@ test('상담 조합 검색만으로 확정이 풀리지 않고 대학만 선택�
     await history.click();
     await status.selectOption('agreed');
     const board = page.locator('#consultingReportStrategyBoard');
-    page.once('dialog', dialog => dialog.accept());
     await board.getByRole('button', { name: '전략 확정하고 후보 비교', exact: true }).click();
+    await page.locator('#consultingStrategyFinal').getByRole('button',{name:'확인 후 저장'}).click();
     await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 2');
     expect(await page.evaluate(() => window.__reportSource.ws.summary.content.strategy)).toMatchObject({
         confirmed: true, choices: [{ group: 'na', unitId: 'UNIT_REF_U_NA_0', school: '연세대학교', major: '사학과', status: 'agreed' }]
@@ -2506,8 +2506,8 @@ test('후속 기록만 저장한 뒤 전문대·병행 전략에서 검토한 �
     expect(await page.evaluate(() => window.__reportSource.ws.summary.content.strategy)).toBeUndefined();
     await expect(card.locator('[data-key="school"]')).toHaveValue(fields.school);
     await expect(board.locator('#consultingStrategyReviewLine')).not.toContainText('관리자 검토 전용');
-    page.once('dialog',dialog => dialog.accept());
     await board.getByRole('button',{name:'전략 확정하고 후보 비교'}).click();
+    await page.locator('#consultingStrategyFinal').getByRole('button',{name:'확인 후 저장'}).click();
     await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 3');
     await openReportStage(page,'strategy');
     await expect(type).toHaveValue('vocational');
@@ -2522,8 +2522,8 @@ test('후속 기록만 저장한 뒤 전문대·병행 전략에서 검토한 �
     await board.getByRole('button',{name:'가군 후보 추가'}).click();
     await board.getByLabel('가군 대학',{exact:true}).fill('예시대학교');
     await board.getByLabel('학생과 확인한 상태').selectOption('agreed');
-    page.once('dialog',dialog => dialog.accept());
     await board.getByRole('button',{name:'전략 확정하고 후보 비교'}).click();
+    await page.locator('#consultingStrategyFinal').getByRole('button',{name:'확인 후 저장'}).click();
     await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 4');
     const saved = await page.evaluate(() => window.__reportSource.ws.summary.content);
     expect(saved.strategy).toMatchObject({reportType:'mixed',confirmed:true,choices:[{group:'ga',school:'예시대학교',status:'agreed',major:''}],
@@ -2550,19 +2550,20 @@ test('기존 상담 정리에서도 군별 대화를 대조하고 학생의 철�
     await expect(panel.locator('summary').first()).toBeVisible();
     await expect(panel).toContainText('변경·철회 확인');
     await expect(panel).toContainText('기존대학교');
-    await expect(panel.getByRole('button',{name:/경영학부 합의로 선택/})).toHaveCount(0);
-    page.once('dialog',dialog=>dialog.accept());
-    await panel.getByRole('button',{name:/가군 · 숙명여자대학교 · 행정학과 합의로 선택/}).click();
+    await expect(panel.getByRole('button',{name:/경영학부 이 후보 선택/,includeHidden:true})).toHaveCount(0);
+    await panel.getByRole('region',{name:'가군 결정'}).getByText('변경 검토').click();
+    await panel.getByRole('button',{name:/가군 · 숙명여자대학교 · 행정학과 이 후보 선택/}).click();
     await expect(panel.getByRole('button',{name:'가군 확인 완료'})).toBeDisabled();
     await page.locator('#consultingStrategyConfirm').click();
     await expect(page.locator('#consultingStrategyNotice')).toContainText('나군 대화');
     await panel.getByRole('button',{name:'나군 합의 없음 확인'}).click();
-    await panel.getByText('앞뒤 발언과 변경 내역 보기',{exact:true}).click();
-    await panel.getByRole('button',{name:'전체 대화 보기'}).click();
-    await expect(panel).toContainText('전체 대화 3건');
+    const history = page.locator('#consultingConversationHistory');
+    await history.locator('summary').click();
+    await history.getByRole('button',{name:'전체 대화 보기'}).click();
+    await expect(history).toContainText('전체 대화 3건');
     expect(await panel.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
-    page.once('dialog',dialog=>dialog.accept());
     await page.locator('#consultingStrategyConfirm').click();
+    await page.locator('#consultingStrategyFinal').getByRole('button',{name:'확인 후 저장'}).click();
     await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 2');
     const saves = await page.evaluate(()=>window.__reportSource.calls.filter(c=>c.type==='admin_save_report_consultation_summary'));
     expect(saves).toHaveLength(1);
@@ -2572,7 +2573,7 @@ test('기존 상담 정리에서도 군별 대화를 대조하고 학생의 철�
         {group:'ga',status:'agreed',school:'숙명여자대학교',major:'행정학과',evidence:'상담 원문 M1, M2'}]});
     await openReportDetails(page,'consultingStrategyConversation');
     await expect(panel.getByRole('button',{name:'가군 확인 완료'})).toBeDisabled();
-    await expect(panel).toContainText('반영 예정 · 가군 · 숙명여자대학교 · 행정학과');
+    await expect(panel.locator('[data-plan-group=ga]')).toContainText('숙명여자대학교 행정학과');
 });
 
 test('초안에서 빠진 학과를 발언 근거로 보완하고 나중에 철회된 군은 자동 입력하지 않는다', async ({page}) => {
@@ -2584,5 +2585,121 @@ test('초안에서 빠진 학과를 발언 근거로 보완하고 나중에 철�
     await expect(choices.getByLabel('학과·모집단위',{exact:true})).toHaveValue('행정학과');
     await expect(choices.getByLabel('학생과 확인한 상태')).toHaveValue('review');
     await expect(choices.getByLabel('나군 대학',{exact:true})).toHaveCount(0);
+    expect(await page.evaluate(()=>window.__reportSource.calls.some(c=>c.type==='admin_save_report_consultation_summary'))).toBe(false);
+});
+
+function strategyComparisonFixture() {
+    const names = {ga:'가군',na:'나군',da:'다군'};
+    const rows = ['숙명여자대학교','경희대학교','홍익대학교'].map((school,index)=>({
+        school,group:Object.keys(names)[index],status:'agreed',major:['행정학과','골프산업학과','국어교육과'][index],
+        campus:['본교','국제캠퍼스(용인)','서울캠퍼스'][index],track:'수능(일반전형)',unitId:'UNIT_REF_U_KEEP_'+index,evidence:'직접 확인한 메모'
+    }));
+    const other = '경북대학교';
+    const turn = {id:'M22',role:'counselor',text:'전체 대화에만 나올 인사말',flags:[],groups:Object.keys(names),choices:[]};
+    const option = (group,school) => ({school,group,campus:'',major:'',refs:[turn.id]});
+    const proposal = (key,purpose,schools) => ({id:turn.id,key,role:turn.role,purpose,decisions:schools.flatMap((school,i)=>{
+        const group = rows[i].group;
+        return school ? [{group,choices:[option(group,school)],comparison:key==='A' ? [option(group,other)] : [],
+            proof:{id:turn.id,role:turn.role,text:names[group]+' '+school+' 검토'}}] : [];
+    })});
+    const plans = [proposal('A','',[null,rows[1].school]),proposal('B','안정 지원 한 곳',[rows[0].school,other,rows[2].school]),
+        proposal('C','안전한 지원 전략',[other,rows[1].school,rows[2].school])];
+    return {priorChoice:rows,conversationPlan:{plans,decisions:[],needsReview:true,reviewed:false,groups:Object.keys(names),
+        count:1,total:1,rows:[turn],next:null,all:false,latest:[]}};
+}
+
+test('상담안 세 가지를 비교하고 학과를 유지하거나 나군만 교체한 뒤 확인하고 저장한다',async ({page},testInfo)=>{
+    const fixture = strategyComparisonFixture();
+    await prepare(page,fixture);
+    await openReportDetails(page,'consultingStrategyConversation');
+    const panel = page.locator('#consultingStrategyConversation');
+    const group = key=>panel.getByRole('region',{name:key+'군 결정'});
+    const preview = key=>panel.getByRole('button',{name:'상담안 '+key+' 미리보기'});
+    const current = key=>panel.locator('[data-plan-group='+key+']');
+    const state = ()=>page.locator('#consultingStrategyChoices').evaluate(el=>[...el.children].map(row=>row.readStrategyRow()));
+    await expect(panel.locator('[aria-pressed=true]')).toHaveCount(0);
+    await expect(page.locator('#consultingConversationHistory')).not.toHaveAttribute('open','');
+    await preview('A').click();
+    await expect(group('가')).toContainText('언급 없음');
+    await expect(group('나')).toContainText('기존 학과 유지');
+    await expect(group('나')).toContainText('비교 대상 경북대학교');
+    await preview('C').click();
+    await expect(group('가')).toContainText('→ 경북대학교');
+    await expect(group('다')).toContainText('기존 학과 유지');
+    await preview('B').click();
+    await expect(group('나')).toContainText('→ 경북대학교');
+    expect(await state()).toEqual(fixture.priorChoice);
+    await group('나').getByText('관련 발언 보기').click();
+    await expect(group('나')).toContainText('나군 경북대학교 검토');
+    expect(await panel.innerText()).not.toMatch(/M\d+|인사말|홍익대학교 검토/);
+    await group('나').getByText('변경 검토').click();
+    for (const [width,zoom] of [[320,1],[390,1],[768,1],[1024,1],[1440,1],[1440,2]]) {
+        await page.setViewportSize({width,height:920});
+        await page.evaluate(z=>document.documentElement.style.zoom=String(z),zoom);
+        const layout = await panel.evaluate(el=>{
+            const buttons = [...el.querySelectorAll('button,summary')].map(n=>n.getBoundingClientRect()).filter(r=>r.height);
+            const overlap = buttons.some((r,i)=>buttons.slice(i+1).some(s=>Math.min(r.right,s.right)>Math.max(r.left,s.left)+1 && Math.min(r.bottom,s.bottom)>Math.max(r.top,s.top)+1));
+            return {panel:el.clientWidth,width:el.scrollWidth-el.clientWidth,short:buttons.filter(r=>r.height<43.9).length,overlap};
+        });
+        expect(layout).toMatchObject({overlap:false,short:0});
+        expect(layout.width).toBeLessThanOrEqual(1);
+        expect(layout.panel).toBeGreaterThanOrEqual(210);
+        if ((width===390 || width===1440) && zoom===1) await panel.screenshot({scale:'css',path:testInfo.outputPath('decisions-'+width+'.png')});
+    }
+    await page.evaluate(()=>document.documentElement.style.zoom='1');
+    await page.setViewportSize({width:390,height:844});
+    const change = group('나').getByRole('button',{name:/경북대학교 대학만 지정/});
+    await change.click();
+    await expect(current('na')).toContainText('경북대학교');
+    await expect(current('na')).not.toContainText('골프산업학과');
+    await group('나').getByRole('button',{name:'나군 되돌리기'}).click();
+    await expect(current('na')).toContainText('골프산업학과');
+    await group('나').getByText('변경 검토').click();
+    await change.click();
+    for (const key of ['가','다']) await group(key).getByRole('button',{name:key+'군 유지'}).click();
+    const confirm = page.locator('#consultingStrategyConfirm');
+    const final = page.locator('#consultingStrategyFinal');
+    await confirm.click();
+    await expect(final).toContainText('경북대학교');
+    await final.getByRole('button',{name:'계속 수정'}).click();
+    expect(await page.evaluate(()=>window.__reportSource.calls.some(c=>c.type==='admin_save_report_consultation_summary'))).toBe(false);
+    await confirm.click();
+    await final.getByRole('button',{name:'확인 후 저장'}).click();
+    await expect(page.locator('#consultingReportSummaryMeta')).toContainText('버전 2');
+    await openReportDetails(page,'consultingStrategyConversation');
+    const after = await state();
+    expect(after.filter(x=>x.status==='agreed')).toHaveLength(3);
+    expect(after).toEqual(expect.arrayContaining([fixture.priorChoice[0],fixture.priorChoice[2],{...fixture.priorChoice[1],status:'review'},
+        expect.objectContaining({group:'na',school:'경북대학교',major:'',track:'',campus:'',unitId:'',status:'agreed'})]));
+    await expect(group('나').getByRole('button',{name:'나군 확인 완료'})).toBeDisabled();
+    await expect(page.locator('#consultingConversationHistory')).not.toHaveAttribute('open','');
+});
+
+test('상담안에서 학과 찾기로 교체해도 기존 전형을 되돌리고 다른 군의 결정을 유지한다',async ({page})=>{
+    const fixture = strategyComparisonFixture();
+    const review = fixture.conversationPlan;
+    review.plans[1].decisions[1].choices[0].school = '연세대학교';
+    review.preference = {key:'B',proof:{role:'student',id:'M23',text:'B안으로 할게요'}};
+    await prepare(page,fixture);
+    await openReportDetails(page,'consultingStrategyConversation');
+    const panel = page.locator('#consultingStrategyConversation');
+    await expect(panel.getByRole('button',{name:'상담안 B 미리보기'})).toHaveAttribute('aria-pressed','true');
+    const na = panel.getByRole('region',{name:'나군 결정'});
+    await panel.getByRole('button',{name:'가군 유지'}).click();
+    await na.getByText('변경 검토',{exact:true}).click();
+    await na.getByRole('button',{name:'나군 연세대학교 학과 찾기'}).click();
+    const row = page.locator('#consultingStrategyChoices [data-group=na]').last();
+    await expect(row.getByRole('searchbox')).toHaveValue('연세대학교');
+    await row.getByRole('region',{name:'나군 후보 검색 결과'}).getByRole('button',{name:/연세대학교 사학과/}).click();
+    await expect(row.getByLabel('학과·모집단위',{exact:true})).toHaveValue('사학과');
+    await row.getByRole('button',{name:/이 후보로 변경/}).click();
+    await expect(na.locator('[data-plan-group]')).toContainText('연세대학교 신촌캠퍼스 사학과 일반전형');
+    await na.getByRole('button',{name:'나군 되돌리기'}).click();
+    await expect(na.locator('[data-plan-group]')).toContainText('골프산업학과');
+    await expect(panel.getByRole('button',{name:'가군 확인 완료'})).toBeDisabled();
+    await na.getByRole('button',{name:'나군 학과 지정 해제'}).click();
+    await expect(na.locator('[data-plan-group]')).not.toContainText('골프산업학과');
+    await na.getByRole('button',{name:'나군 되돌리기'}).click();
+    await expect(na.locator('[data-plan-group]')).toContainText('골프산업학과');
     expect(await page.evaluate(()=>window.__reportSource.calls.some(c=>c.type==='admin_save_report_consultation_summary'))).toBe(false);
 });
