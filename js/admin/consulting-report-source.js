@@ -119,7 +119,7 @@ function currentReportStep(source) {
         return { title: '새 대학별 한도로 다시 계산해주세요', text: '같은 대학에 지원이 몰리지 않도록 가·나·다군 조합을 다시 확인합니다.', action: 'calculate', label: '이 자료로 지원 플랜 다시 계산' };
     }
     if (source.sourceStatus.status === 'current' && facts?.status === 'current') {
-        if (facts.record?.result?.strategyReview?.pending) return {title:'합의한 지원 조합과 차이가 있어요',text:'어느 군이 다른지 확인하고 후보를 바꾸거나 상담과 전략에서 합의 내용을 수정하세요.', action:'plans',label:'합의 대조 보기'};
+        if (facts.record?.result?.strategyReview?.pending) return {title:'합의한 지원 조합과 차이가 있어요',text:'어느 군이 다른지 확인하고 후보를 바꾸거나 상담과 전략에서 합의 내용을 수정하세요.', action:'agreement',label:'합의 대조 보기'};
         if (content?.reviewWorkflow && !content.shared && content.canGenerateReview) return {
             title: '첫 검수판을 만들 수 있어요', text: '지원 플랜과 추가할 후보를 확인하세요.',
             action: 'generate', label: '첫 검수판 준비'
@@ -159,6 +159,8 @@ function renderConsultingReportNextStep(busy) {
     if (title.textContent !== step.title) title.textContent = step.title;
     if (message.textContent !== step.text) message.textContent = step.text;
     action.hidden = !step.action;
+    if (step.action === 'agreement') action.setAttribute('aria-controls', 'consultingReportAgreementReview');
+    else action.removeAttribute('aria-controls');
     action.disabled = busy || step.action === 'calculate' && consultingReportDraftBusy;
     if (action.textContent !== (step.label || '')) action.textContent = step.label || '';
     consultingReportNode('consultingReportNextPlans').hidden = step.action !== 'generate';
@@ -440,6 +442,19 @@ async function followConsultingReportNextStep() {
         selectConsultingReportStage('portfolio');
         if (source.sourceStatus.status === 'current') return calculateConsultingReportFacts();
         return freezeConsultingReportSource(true);
+    }
+    if (action === 'agreement') {
+        selectConsultingReportStage('portfolio');
+        const panel = consultingReportNode('consultingReportAgreementReview');
+        if (!panel) {
+            selectConsultingReportStage('strategy', true);
+            return;
+        }
+        panel.open = true;
+        const heading = panel.querySelector('summary');
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: 'center' });
+        return;
     }
     if (action === 'plans') selectConsultingReportStage('portfolio', true);
     if (action === 'content') selectConsultingReportStage('preview', true);
