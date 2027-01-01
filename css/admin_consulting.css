@@ -537,7 +537,7 @@ button.consulting-choice-option:hover { background:#f5f8ff; }
 .consulting-report-portfolio-editor { box-sizing:border-box; width:min(1320px,96vw); height:min(840px,94dvh); max-width:none; max-height:none; min-width:0; margin:auto; padding:clamp(10px,1.5vw,24px); border:0; border-radius:16px; background:#f6f9fe; color:#233754; overscroll-behavior:contain; }
 .consulting-report-portfolio-editor[open] { display:flex; flex-direction:column; }
 .consulting-report-portfolio-editor::backdrop { background:rgb(15 31 58 / 46%); }
-body:has(.consulting-report-portfolio-editor[open]) { overflow:hidden; }
+body:has(.consulting-report-portfolio-editor[open], .consulting-baseline-dialog[open]) { overflow:hidden; }
 .consulting-portfolio-mode { display:inline-flex; align-self:flex-start; padding:3px; margin-top:8px; border-radius:10px; background:#e8eef8; }
 .consulting-portfolio-mode button { min-height:44px; padding:6px 15px; background:transparent; color:#445875; font-size:0.92rem; font-weight:650; border:0; border-radius:8px; }
 .consulting-portfolio-mode button[aria-pressed="true"] { background:#354e8c; color:#fff; }
@@ -644,6 +644,41 @@ body:has(.consulting-report-portfolio-editor[open]) { overflow:hidden; }
 .consulting-report-source-notice { margin:16px 0; padding:14px 16px; border:1px solid #cbd5e1; border-radius:10px; background:#eff6ff; color:#1e3a8a; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
 .consulting-report-source-notice[data-state="stale"] { border-color:#e8c885; background:#fffbeb; color:#78350f; }
 .consulting-report-source-evidence { display:flex; min-height:44px; align-items:flex-start; gap:8px; color:#334155; line-height:1.6; }
+.consulting-baseline { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,278px),1fr)); gap:14px; }
+.consulting-baseline > :not(article) { grid-column:1/-1; min-width:0; }
+.consulting-baseline > .consulting-heading-row { flex-wrap:wrap; gap:6px 12px; }
+.consulting-baseline .consulting-heading-row h3 { margin:0; }
+.consulting-baseline-badge { color:#305089; font-size:.9rem; line-height:1.5; overflow-wrap:anywhere; }
+.consulting-baseline-actions { display:flex; gap:8px; flex-wrap:wrap; min-width:0; margin-top:auto; }
+.consulting-baseline-actions .consulting-btn, .consulting-baseline-dialog .consulting-btn { min-height:44px; white-space:normal; overflow-wrap:anywhere; max-width:100%; }
+.consulting-baseline-actions > button { flex:1 1 auto; }
+.consulting-baseline-dialog { box-sizing:border-box; width:min(780px,96vw); max-width:96%; max-height:92dvh; margin:auto; padding:clamp(10px,2vw,22px); border:0; border-radius:16px; background:#f6f9fe; color:#233754; overflow:hidden; overflow-wrap:anywhere; }
+.consulting-baseline-dialog[open] { display:flex; flex-direction:column; gap:12px; }
+.consulting-baseline-dialog::backdrop { background:rgb(15 31 58 / 46%); }
+.consulting-baseline-dialog > .consulting-heading-row { flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; margin:0; }
+.consulting-baseline-dialog > .consulting-status { margin:0; max-height:20dvh; overflow:auto; }
+.consulting-baseline-dialog > .consulting-status:empty { display:none; }
+.consulting-baseline-body { display:flex; flex-direction:column; gap:14px; overflow:auto; min-width:0; min-height:0; overscroll-behavior:contain; }
+.consulting-baseline-body > * { flex:none; min-width:0; margin:0; }
+.consulting-baseline-body label { display:grid; gap:8px; font-weight:700; }
+.consulting-baseline-body input { box-sizing:border-box; min-width:0; width:100%; min-height:44px; padding:10px; border-radius:8px; border:1px solid #a8bdd7; color:#182f53; background:white; font-size:16px; }
+.consulting-baseline-search { display:grid; gap:10px; grid-template-columns:minmax(0,1fr); }
+.consulting-baseline-search input { flex:4 1 175px; }
+.consulting-baseline-search p { margin:0; }
+.consulting-baseline-results { display:grid; gap:8px; grid-template-columns:minmax(0,1fr); }
+.consulting-baseline-result { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; justify-content:space-between; width:100%; min-width:0; min-height:48px; padding:12px; background:#edf1f6; border:1px solid #ced9e9; border-radius:10px; text-align:left; color:#52627a; font:inherit; line-height:1.5; overflow-wrap:anywhere; box-sizing:border-box; }
+button.consulting-baseline-result { background:white; color:#203b6d; cursor:pointer; }
+button.consulting-baseline-result:hover, button.consulting-baseline-result:focus-visible { background:#edf4ff; border-color:#3865ad; }
+.consulting-baseline-result span { flex:1 1 260px; font-weight:700; }
+.consulting-baseline-result small { display:block; font-size:.88em; color:#52647c; font-weight:400; }
+.consulting-baseline-result strong { font-size:.92em; font-variant-numeric:tabular-nums; }
+.consulting-baseline-pair { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,282px),1fr)); }
+.consulting-baseline-example { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:12px; border:1px solid #d8e1ed; border-radius:12px; background:#eff3fa; font-size:.94rem; line-height:1.45; }
+.consulting-baseline-example .consulting-heading-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin:0 0 4px; }
+.consulting-baseline-example small { color:#516688; font-size:.91em; }
+.consulting-baseline-example summary { min-height:44px; padding:10px 0; cursor:pointer; color:#305089; font-weight:700; box-sizing:border-box; }
+.consulting-baseline-example .consulting-report-fact-card { padding:8px; }
+.consulting-baseline-pair > :last-child { border-color:#7c9bd5; background:white; }
 .consulting-report-facts-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); min-width:0; gap:14px; margin:16px 0; }
 .consulting-report-fact-card { display:flex; flex-direction:column; min-width:0; gap:10px; margin:0; padding:16px; border:1px solid #d8e1ed; border-radius:12px; background:#f8fafc; overflow-wrap:anywhere; }
 .consulting-report-fact-card h4 { margin:4px 0; color:#1e293b; font-size:1rem; line-height:1.45; }

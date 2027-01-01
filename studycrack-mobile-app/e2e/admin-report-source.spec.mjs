@@ -104,6 +104,8 @@ async function prepare(page, options = {}) {
             reportFacts: { status: 'not_calculated', canCalculate: false, sourceRevision: 0, sourceDigest: null, revision: 0, record: null } });
         if (options.planReview) ws.reportFacts.canRegenerate = true;
         if (options.portfolio) {
+            if (options.baseline) ws.reportFacts.baseline={included:options.baseline==='included',canEdit:options.baseline==='included',
+                rows:ws.reportFacts.record.result.baseline.factIds.map(id=>({currentId:id,originalId:id}))};
             ws.reportFacts.canEditPortfolio = true;
             ws.reportFacts.portfolio = { locks: [], exclusions: [] };
             const index = options.legacyPortfolio ? 0 : 1;
@@ -407,7 +409,29 @@ async function prepare(page, options = {}) {
                 data = { schools: [{ name: allowed.university, key: 'UNIV_' + 'd'.repeat(32), count: 1 }], items: options.legacyPortfolio ? [{ ...allowed, unitId: 'UNIT_BLOCKED_GA', university: '겹쳤던대학교', universityLimitReached: true }, allowed] : options.scoreOnly ? [allowed, { ...allowed, unitId: 'UNIT_SCORE_NA', major: '참고학과' }] : [allowed], nextOffset: null };
             } else if (input.type === 'admin_edit_report_portfolio') {
                 const { action, plan, group } = input.data, workspace = state.ws.reportFacts;
-                if (action === 'trial') {
+                if (action.startsWith('baseline')) {
+                    const result = workspace.record.result;
+                    const row = workspace.baseline.rows[1];
+                    const candidate = input.data.unitId === row.originalId ? result.facts[1] : {...state.portfolioCandidate,scoreDelta:12.25,expectedCutoff:{low:810,point:821,high:832},probability:{low:81,point:84,high:87},reportRisk:{band:'stable',label:'안정'}};
+                    if (action === 'baselineSearch') {
+                        data = {total:2,nextOffset:null,items:[
+                            {unitId:'UNIT_DISABLED_001',university:'비교대',major:'무용과',hold:'practical_review'},
+                            {unitId:candidate.admissionUnitId,university:candidate.universityName,major:candidate.admissionUnitName,
+                                campus:candidate.campusName,track:candidate.trackName,risk:'안정',score:833.25,delta:12.25}
+                        ]};
+                    } else if (action === 'baselinePreview') {
+                        data = {candidate,changedBand:true,restore:input.data.unitId===row.originalId,previewDigest:'sha256:'+'1'.repeat(64)};
+                    } else {
+                        if (state.failBaseline) throw Object.assign(new Error('지원 범위가 바뀌었습니다.'),{status:409});
+                        if (input.data.currentId!==row.currentId || input.data.position!==0 || group!=='na' || input.data.expectedFactsRevision!==workspace.revision) throw Error('사례 불일치');
+                        if (!result.facts.some(x=>x.admissionUnitId===candidate.admissionUnitId)) result.facts.push(candidate);
+                        row.currentId=result.baseline.factIds[1]=input.data.unitId;
+                        row.reason=input.data.reason;
+                        state.ws.caseRevision++;
+                        workspace.record.revision=++workspace.revision;
+                        data={result,revision:workspace.revision};
+                    }
+                } else if (action === 'trial') {
                     data = { trialOnly: true, percent: 64, riskBand: 'neutral' };
                 } else if (input.data.manual && ['preview','select'].includes(action)) {
                     if (options.manualRejected) throw Object.assign(new Error('상담 정리의 입력 형식을 확인해주세요.'), { code:'INVALID_REPORT_SOURCE_INPUT' });
@@ -2702,4 +2726,81 @@ test('상담안에서 학과 찾기로 교체해도 기존 전형을 되돌리�
     await na.getByRole('button',{name:'나군 되돌리기'}).click();
     await expect(na.locator('[data-plan-group]')).toContainText('골프산업학과');
     expect(await page.evaluate(()=>window.__reportSource.calls.some(c=>c.type==='admin_save_report_consultation_summary'))).toBe(false);
+});
+
+test('지원 범위에서 나군 사례만 비교하고 취소·교체·복원하며 모바일에서도 버튼이 겹치지 않는다', async ({page},testInfo)=>{
+    await prepare(page,{facts:true,withFactsResult:true,withContent:true,portfolio:true,baseline:'included'});
+    const section=page.getByRole('region',{name:'지원 범위 사례'});
+    await expect(section).toContainText('학생 PDF 3쪽 반영');
+    const na=section.getByRole('article',{name:'나군 사례 1'});
+    const edit=na.getByRole('button',{name:'나군 사례 1 바꾸기'});
+    const dialog=page.getByRole('dialog',{name:'나군 사례 1 바꾸기'});
+    const inspect=async root=>{
+        const ok=await root.evaluate(node=>{
+            const list=[...node.querySelectorAll('button,input')].map(b=>b.getBoundingClientRect()).filter(b=>b.width);
+            return node.scrollWidth<=node.clientWidth+1 && list.every((r,i)=>r.height>=43 && !list.slice(i+1).some(b=>
+                r.right>b.left+1 && r.left<b.right-1 && r.bottom>b.top+1 && r.top<b.bottom-1));
+        });
+        expect(ok).toBe(true);
+    };
+    const getPlans=()=>page.evaluate(()=>{const r=window.__reportSource.ws.reportFacts.record.result;return [r.planA,r.planB,r.planC];});
+    const plans=await getPlans();
+    for (const width of [1440,1024,768,390,320]) {
+        await page.setViewportSize({width,height:860});
+        await inspect(section);
+        await edit.click();
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole('searchbox').fill('새로운대');
+        await dialog.getByRole('searchbox').press('Enter');
+        const list=dialog.getByRole('group',{name:'같은 군 사례 검색 결과'});
+        await expect(list).toContainText('실기 확인 필요');
+        await inspect(dialog);
+        await list.getByRole('button',{name:/새로운대학교/}).click();
+        await expect(dialog).toContainText('1개 감소');
+        await inspect(dialog);
+        if (width===390 || width===1440) await page.screenshot({path:testInfo.outputPath('comparison-'+width+'.png'),scale:'css'});
+        if (width===320) {
+            const score=dialog.locator('details').first();
+            await score.locator('summary').first().click();
+            await expect(score.locator('.consulting-report-fact-card')).toBeVisible();
+            await inspect(dialog);
+            await score.locator('summary').first().click();
+        }
+        if (width===1440) {
+            await page.evaluate(()=>document.documentElement.style.zoom='2');
+            await inspect(dialog);
+            await page.evaluate(()=>document.documentElement.style.zoom='');
+        }
+        if (width!==320) await dialog.getByRole('button',{name:'취소'}).click();
+    }
+    const save=dialog.getByRole('button',{name:'사례 교체 저장'});
+    await save.click();
+    await expect(dialog.getByRole('status')).toContainText('이유');
+    const reason=dialog.getByRole('textbox',{name:/변경 사유/});
+    await reason.fill('학과 선호를 함께 비교');
+    await page.evaluate(()=>{window.__reportSource.failBaseline=true;});
+    await save.click();
+    await expect(dialog.getByRole('status')).toContainText('바뀌었습니다');
+    await expect(reason).toHaveValue('학과 선호를 함께 비교');
+    await page.evaluate(()=>{window.__reportSource.failBaseline=false;});
+    await save.click();
+    await expect(na).toContainText('직접 선택');
+    await expect(na).toContainText('새로운대학교');
+    expect(await getPlans()).toEqual(plans);
+    await na.getByRole('button',{name:/자동 선정으로 복원/}).click();
+    const restore=page.getByRole('dialog',{name:'나군 사례 1 복원'});
+    await restore.getByRole('button',{name:'원본으로 복원'}).click();
+    await expect(na).toContainText('합성대학교 1');
+    await expect(na).not.toContainText('직접 선택');
+    expect(await getPlans()).toEqual(plans);
+    const calls=await page.evaluate(()=>window.__reportSource.calls.filter(c=>/baseline(Apply|Restore)/.test(c.data?.action)).map(c=>c.data));
+    expect(calls.map(x=>x.action)).toEqual(['baselineApply','baselineApply','baselineRestore']);
+    expect(calls[1]).toMatchObject({unitId:'UNIT_NEW_NA',currentId:'UNIT_TEST_001',position:0,reason:'학과 선호를 함께 비교'});
+});
+
+test('지원 범위가 PDF에 없는 서식은 참고용으로만 표시한다',async({page})=>{
+    await prepare(page,{facts:true,withFactsResult:true,withContent:true,portfolio:true,baseline:'excluded'});
+    const section=page.getByRole('region',{name:'지원 범위 사례'});
+    await expect(section).toContainText('현재 PDF 서식에서 제외');
+    await expect(section.getByRole('button')).toHaveCount(0);
 });
