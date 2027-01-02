@@ -1048,3 +1048,9 @@ button.consulting-baseline-result:hover, button.consulting-baseline-result:focus
 .consulting-vocational-confirm { display: flex; gap: 8px; margin: 14px 0; align-items: center; }
 .consulting-vocational-confirm input[type=checkbox] { flex: 0 0 18px; width: 18px; height: 18px; }
 .consulting-vocational-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.consulting-cutoff-trigger { display:inline-block; max-width:100%; border:0; border-radius:4px; padding:3px 0; background:transparent; color:#1d4fa7; font:inherit; font-weight:700; line-height:1.4; text-decoration:underline; text-underline-offset:3px; cursor:pointer; white-space:normal; text-align:left; }
+.consulting-cutoff-trigger:disabled { opacity:.65; cursor:default; }
+.consulting-cutoff-dialog { max-width:min(96vw,480px); }
+.consulting-cutoff-comparison:not(:empty) { display:grid; grid-template-columns:1fr auto; gap:8px 12px; padding:14px; border-radius:10px; background:#e9f1fb; font-variant-numeric:tabular-nums; }
+.consulting-cutoff-comparison strong { text-align:right; }
+.consulting-cutoff-comparison strong:last-child { color:#174b9c; }

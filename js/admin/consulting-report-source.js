@@ -129,6 +129,10 @@ function currentReportStep(source) {
     }
     if (source.sourceStatus.status === 'current' && facts?.status === 'current') {
         if (facts.record?.result?.strategyReview?.pending) return {title:'합의한 지원 조합과 차이가 있어요',text:'어느 군이 다른지 확인하고 후보를 바꾸거나 상담과 전략에서 합의 내용을 수정하세요.', action:'agreement',label:'합의 대조 보기'};
+        if (content?.reviewWorkflow && !content.shared && consultingReportContentPollingPaused) return {
+            title: '생성 상태를 확인하지 못했어요', text: '다시 요청하기 전에 최근 작업이 접수됐는지 확인해주세요.',
+            action: 'refreshContent', label: '생성 상태 다시 확인'
+        };
         if (content?.reviewWorkflow && !content.shared && content.canGenerateReview) return {
             title: '첫 검수판을 만들 수 있어요', text: '지원 플랜과 추가할 후보를 확인하세요.',
             action: 'generate', label: '첫 검수판 준비'
@@ -138,13 +142,23 @@ function currentReportStep(source) {
             action: 'content', label: '변경한 기준 확인'
         };
         if (content?.shared) return { title: '검수용 보고서 상태', text: 'PDF를 열어 페이지별로 확인하고 수정 요청과 역할별 승인을 남깁니다.', action: 'review', label: 'PDF 검수 보기' };
+        if (reportGenerationMode(content) === 'draft') return {
+            title: '보고서 본문 초안을 만들 수 있어요', text: '저장된 상담 내용과 지원 플랜으로 초안을 만듭니다. 검수용 PDF는 생성되지 않습니다.',
+            action: 'generate', label: content.status === 'failed' ? '본문 초안 생성 재시도' : '본문 초안 생성'
+        };
+        if (consultingReportStage === 'preview' && ['pending','processing'].includes(content?.status)) {
+            return { title: '보고서 본문을 생성하고 있어요', text: '작업이 끝나면 아래에 본문이 표시됩니다.' };
+        }
         if (consultingReportStage === 'preview' && content?.status === 'completed') {
+            if (content.reviewWorkflow && content.record?.content?.numericalReady === false && !content.strategyTemplate && !vocational) {
+                return { title: '보고서 본문 초안이 준비됐어요', text: reportDraftReviewHint(facts.record?.result), action: 'plans', label: '지원 포트폴리오 확인' };
+            }
             return { title: '보고서 초안이 준비됐어요', text: '아래에서 초안을 확인한 뒤 관리자 검수로 이동하세요.', action: 'review', label: '관리자 검수 보기' };
         }
         if (content?.record || ['pending', 'processing', 'failed'].includes(content?.status)) {
             return { title: '보고서 본문 상태를 확인해주세요', text: '보고서 본문과 검수 진행 상태를 볼 수 있습니다.', action: 'content', label: '보고서 본문 보기' };
         }
-        if (content?.canGenerate || content?.canGenerateReview) return { title: '보고서를 생성할 수 있어요',
+        if (!content?.reviewWorkflow && content?.canGenerate) return { title: '보고서를 생성할 수 있어요',
             text: vocational ? '지원 순서와 대학별 준비 사항을 검토한 뒤 보고서를 생성하세요.' : '플랜 A·B를 검토한 뒤 검수용 보고서를 생성하세요.', action: 'generate', label: '보고서 생성' };
         if (vocational) return {title:'전문대 후보를 확인해주세요',text:'대학별 지원 조건과 확인 자료를 검토해주세요.',action:'plans',label:'지원 순서 보기'};
         return { title: '지원 플랜을 확인해주세요', text: '가·나·다군 조합과 수치 검수 항목을 확인해주세요.', action: 'plans', label: '계산 결과 보기' };
@@ -170,7 +184,8 @@ function renderConsultingReportNextStep(busy) {
     action.hidden = !step.action;
     if (step.action === 'agreement') action.setAttribute('aria-controls', 'consultingReportAgreementReview');
     else action.removeAttribute('aria-controls');
-    action.disabled = busy || step.action === 'calculate' && consultingReportDraftBusy;
+    action.disabled = busy || step.action === 'calculate' && consultingReportDraftBusy
+        || step.action === 'generate' && consultingReportNode('consultingReportGenerateFromPortfolio').disabled;
     if (action.textContent !== (step.label || '')) action.textContent = step.label || '';
     consultingReportNode('consultingReportNextPlans').hidden = step.action !== 'generate';
     link.hidden = !step.chat;
@@ -466,6 +481,10 @@ async function followConsultingReportNextStep() {
         return;
     }
     if (action === 'plans') selectConsultingReportStage('portfolio', true);
+    if (action === 'refreshContent') {
+        selectConsultingReportStage('preview', true);
+        return refreshConsultingReportContent();
+    }
     if (action === 'content') selectConsultingReportStage('preview', true);
     if (action === 'review') selectConsultingReportStage('review', true);
     if (action === 'generate') {
