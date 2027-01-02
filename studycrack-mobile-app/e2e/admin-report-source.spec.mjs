@@ -241,16 +241,17 @@ async function prepare(page, options = {}) {
                 state.pairRevision = 0;
                 state.pdfComplete = () => state.pdfApprovedRoles.length === 3 || (state.pdfApprovedRoles.length === 2 && state.pdfApprovedRoles.every(r => state.pairRoles.includes(r)));
                 state.pdfOwnRole = options.pdfOwnRole === undefined ? 'CMO' : options.pdfOwnRole;
-                state.pdfApprovalView = () => ({ target: { id: state.pdfApprovalTarget || 'sha256:' + '8'.repeat(64), artifactId: file.artifactId, pdfSha256: file.pdfSha256, contentRevision: file.contentRevision },
+                state.pdfApprovalView = () => ({ autoPublish: options.autoPublish === true, target: { id: state.pdfApprovalTarget || 'sha256:' + '8'.repeat(64), artifactId: file.artifactId, pdfSha256: file.pdfSha256, contentRevision: file.contentRevision },
                     status: state.pdfPublished ? 'published' : state.pdfBlocked ? 'blocked' : state.pdfComplete() ? 'approved' : 'awaiting_approvals', count: state.pdfBlocked ? 0 : state.pdfApprovedRoles.length, ownRole: state.pdfOwnRole,
                     canApprove: !options.readOnly && Boolean(state.pdfOwnRole) && !state.pdfPublished && !state.pdfBlocked && !state.pdfApprovedRoles.includes(state.pdfOwnRole),
                     canWithdraw: !options.readOnly && !state.pdfPublished && state.pdfApprovedRoles.includes(state.pdfOwnRole), canPublish: !options.readOnly && Boolean(state.pdfOwnRole) && !state.pdfPublished && !state.pdfBlocked && state.pdfComplete(),
-                    pairConsent: !state.pdfBlocked && state.pdfApprovedRoles.length === 2 ? {
+                    pairConsent: !options.autoPublish && !state.pdfBlocked && state.pdfApprovedRoles.length === 2 ? {
                         agreedRoles: [...state.pairRoles], revision: state.pairRevision,
                         canChange: !options.readOnly && !state.pdfPublished && state.pdfApprovedRoles.includes(state.pdfOwnRole)
                     } : null,
                     roles: ['CEO', 'CTO', 'CMO'].map(role => ({ role, own: role === state.pdfOwnRole, status: !state.pdfBlocked && state.pdfApprovedRoles.includes(role) ? 'approved' : 'pending', approvedAt: state.pdfApprovedRoles.includes(role) ? '2026-12-08T03:05:00.000Z' : null })),
-                    blockers: state.pdfBlocked ? [{ message: '현재 PDF를 다시 확인해주세요.' }] : [], notifications: state.pdfPublished ? ['inapp', 'kakao', 'email'].map(channel => ({ channel, status: channel === 'email' ? 'dead_letter' : 'sent', code: channel === 'email' ? 'NOTIFICATION_DELIVERY_UNCERTAIN' : null })) : [] });
+                    blockers: state.pdfBlocked ? [{ message: '현재 PDF를 다시 확인해주세요.' }] : [], notifications: state.pdfPublished ? ['inapp', 'kakao', 'email'].map(channel => options.autoPublish
+                        ? {channel, status:'pending'} : { channel, status: channel === 'email' ? 'dead_letter' : 'sent', code: channel === 'email' ? 'NOTIFICATION_DELIVERY_UNCERTAIN' : null }) : [] });
                 state.syncPdfApproval = () => { state.pdf.approval = state.pdfApprovalView(); };
                 state.syncPdfApproval();
             }
@@ -370,7 +371,10 @@ async function prepare(page, options = {}) {
             } else if (['admin_approve_report_pdf', 'admin_set_report_pdf_pair_consent', 'admin_withdraw_report_pdf_approval', 'admin_publish_report_pdf'].includes(input.type)) {
                 if (state.deferPdfMutation) await new Promise(resolve => { state.resolvePdfMutation = resolve; });
                 if (state.failPdfMutation) throw new Error('승인 상태가 바뀌었습니다.');
-                if (input.type === 'admin_approve_report_pdf') state.pdfApprovedRoles = [...new Set([...state.pdfApprovedRoles, state.pdfOwnRole])];
+                if (input.type === 'admin_approve_report_pdf') {
+                    state.pdfApprovedRoles = [...new Set([...state.pdfApprovedRoles, state.pdfOwnRole])];
+                    if (options.autoPublish && input.data.publishOnSecondApproval && state.pdfApprovedRoles.length === 2) state.pdfPublished = true;
+                }
                 if (input.type === 'admin_set_report_pdf_pair_consent') {
                     state.pairRoles = state.pairRoles.filter(r => r !== state.pdfOwnRole);
                     if (input.data.agreed) state.pairRoles.push(state.pdfOwnRole);
@@ -1802,6 +1806,7 @@ test('2인 승인 후 공개된 PDF는 초안이 만료돼도 열람할 수 있�
     await expect(pdf.locator('#consultingReportPdfApprovalRoles')).not.toContainText('검수 대기');
     await expect(pdf.locator('#consultingReportPdfApprovalMeta')).toContainText('2인 승인 완료');
     await expect(pdf.locator('#consultingReportPdfApprovalStatus')).toContainText('알림 3건은 발송되지 않았습니다');
+    await expect(pdf.locator('#consultingReportPdfApprovalStatus')).toContainText('자동으로 다시 보내지 않습니다');
     await expect(pdf.locator('#consultingReportPdfDelivery li').filter({hasText:'미발송'})).toHaveCount(3);
     await expect(pdf.locator('#consultingReportPdfPublish')).toBeHidden();
     const form = pdf.locator('#consultingReportCorrectionPanel');
@@ -3736,6 +3741,55 @@ test('공동 PDF 승인 시 편집을 시작하지 않은 담당자에게도 차
     await expect(panel.getByRole('button',{name:'내 역할로 PDF 승인'})).toHaveCount(0);
 });
 
+test('두 번째 PDF 승인 즉시 자동 전송하고 채널별 접수 상태를 구분한다',async({page},testInfo)=>{
+    await prepare(page,{...sharedLayout,generationMode:'existing',pdfOwnRole:'CTO',pdfApprovedRoles:['CEO'],autoPublish:true});
+    const panel=page.locator('#consultingReportPdfApproval');
+    const send=panel.getByRole('button',{name:'승인하고 학생에게 전송',exact:true});
+    await expect(panel).toContainText('1/2 승인');
+    await expect(panel).toContainText('한 명이 더 승인하면');
+    await expect(panel.locator('#consultingReportPdfPublish')).toBeHidden();
+    await expect(panel.locator('#consultingReportPdfPair')).toBeHidden();
+    await expect(send).toBeDisabled();
+    await panel.getByRole('button',{name:'최신 PDF 열기'}).click();
+    await panel.getByRole('checkbox',{name:/즉시 전송하는 데 동의/}).check();
+    for(const width of [1280,320,390]){
+        await page.setViewportSize({width,height:900});
+        expect(await panel.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
+        await panel.evaluate(node=>node.scrollIntoView({block:'center'}));
+        await panel.screenshot({path:testInfo.outputPath('auto-vote-'+width+'.png'),scale:'css'});
+    }
+    await send.click();
+    await expect(panel).toContainText('학생 페이지에 공개했습니다');
+    await expect(panel).toContainText('알림 발송 접수 0/3건');
+    await expect(panel.getByText('발송 대기',{exact:true})).toHaveCount(3);
+    await expect(panel.locator('#consultingReportPdfPublish')).toBeHidden();
+    expect(await memoCalls(page,'admin_approve_report_pdf')).toEqual([{caseId:expect.any(String),targetId:expect.any(String),confirmed:true,publishOnSecondApproval:true}]);
+    for(const type of ['admin_set_report_pdf_pair_consent','admin_publish_report_pdf','admin_change_report_review_lock']) expect(await memoCalls(page,type)).toHaveLength(0);
+    const refresh=page.getByRole('button',{name:'PDF 상태 확인',exact:true});
+    await page.evaluate(()=>{
+        const [app,kakao,email]=window.__reportSource.pdf.approval.notifications;
+        app.status='sent';
+        kakao.status='not_queued';
+        Object.assign(email,{status:'pending',code:'NOTIFICATION_CONFIGURATION_ERROR'});
+    });
+    await refresh.click();
+    await expect(panel).toContainText('알림 발송 접수 1/3건');
+    await expect(panel).toContainText('발송 요청 기록 없음');
+    await expect(panel).toContainText('발송 설정 확인 필요');
+    await page.evaluate(()=>{
+        const a=window.__reportSource.pdf.approval;
+        a.notifications.forEach(n=>Object.assign(n,{status:'sent',acceptedAt:'2027-01-03T03:00:00.000Z'}));
+    });
+    await refresh.click();
+    await expect(panel).toContainText('알림 발송 접수 3/3건');
+    await expect(panel).not.toContainText('발송 설정 확인 필요');
+    await expect(panel).toContainText('수신이나 열람 여부');
+    await expect(panel.getByText(/발송 접수 완료 · .*2027/)).toHaveCount(3);
+    expect(await panel.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
+    await panel.evaluate(node=>node.scrollIntoView({block:'center'}));
+    await panel.screenshot({path:testInfo.outputPath('auto-sent-390.png'),scale:'css'});
+});
+
 test('PDF 2인 발송은 각자 별도 동의하고 전송 전 동의만 취소할 수 있다',async({page},testInfo)=>{
     await prepare(page,{...sharedLayout,generationMode:'existing',pdfOwnRole:'CTO',pdfApprovedRoles:['CEO','CTO']});
     const panel=page.locator('#consultingReportPdfApproval');
@@ -3809,7 +3863,7 @@ function twoPageReport() {
 
 test('외부 PDF 기본 첨부와 다운로드 확인 후 담당자 승인',async({page},testInfo)=>{
     await page.setViewportSize({width:390,height:844});
-    await prepare(page,{...sharedLayout,generationMode:'initial',externalUpload:true});
+    await prepare(page,{...sharedLayout,generationMode:'initial',externalUpload:true,autoPublish:true});
     const bytes=twoPageReport();
     let stored;
     await page.route('https://synthetic.s3.ap-northeast-2.amazonaws.com/**',async route=>{
@@ -3845,6 +3899,9 @@ test('외부 PDF 기본 첨부와 다운로드 확인 후 담당자 승인',asyn
     await check.check();
     await page.locator('#consultingReportPdfApprove').click();
     await expect.poll(async()=> (await memoCalls(page,'admin_approve_report_pdf')).length).toBe(1);
+    expect((await memoCalls(page,'admin_approve_report_pdf'))[0].publishOnSecondApproval).toBe(true);
+    await expect(page.locator('#consultingReportPdfApprovalMeta')).toContainText('1/2 승인');
+    await expect(page.locator('#consultingReportPdfPublish')).toBeHidden();
     expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(0);
     expect(await memoCalls(page,'admin_preview_report_pdf_page')).toHaveLength(0);
 });

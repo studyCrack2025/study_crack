@@ -71,7 +71,8 @@ function updateConsultingReportPdfButtons() {
         preview.disabled = !current;
         const protectedHint = reportPdfNode('consultingReportPdfProtectedHint');
         protectedHint.hidden = !shared || editable || !(a?.canPublish || a?.canWithdraw);
-        reportPdfNode('consultingReportPdfPublish').disabled = !writable || !a?.canPublish;
+        protectedHint.textContent = a?.autoPublish ? '승인 철회는 본문 수정 권한을 가진 담당자만 할 수 있습니다.' : '승인 철회와 학생 전송은 검수를 시작한 담당자만 할 수 있습니다.';
+        reportPdfNode('consultingReportPdfPublish').disabled = !writable || !a?.canPublish || a.autoPublish === true;
         reportPdfNode('consultingReportPdfWithdraw').disabled = !writable || !a?.canWithdraw || !reportPdfNode('consultingReportPdfWithdrawReason').value.trim();
         reportPdfNode('consultingReportPdfWithdrawReason').disabled = !writable || !a?.canWithdraw;
     }
@@ -313,7 +314,7 @@ function reportPdfArtifactCard(row) {
 }
 function renderConsultingReportPdf(view, append = false) {
     const s = consultingReportPdf; clearTimeout(s.timer); s.timer = null;
-    if (s.view?.approval?.target?.id !== view.approval?.target?.id) { s.viewedTarget = null; if (reportPdfNode('consultingReportPdfConfirmed')) reportPdfNode('consultingReportPdfConfirmed').checked = false; }
+    if (s.view?.approval?.target?.id !== view.approval?.target?.id || s.view?.approval?.autoPublish !== view.approval?.autoPublish) { s.viewedTarget = null; if (reportPdfNode('consultingReportPdfConfirmed')) reportPdfNode('consultingReportPdfConfirmed').checked = false; }
     s.view = view;
     s.history = append ? [...s.history, ...(view.history || [])].filter((r, i, rows) => rows.findIndex(x => x.artifactId === r.artifactId) === i) : view.history || [];
     s.cursor = view.nextCursor || null;
@@ -456,10 +457,15 @@ function renderConsultingReportPdfApproval(a) {
     const panel = reportPdfNode('consultingReportPdfApproval'); if (!panel) return;
     panel.hidden = !a; if (!a) return;
     const published = a.status === 'published';
-    const countLabel = published ? `${a.count}인 승인 완료` : `${a.count || 0}/3 승인`;
+    const automatic = a.autoPublish === true;
+    const countLabel = published ? `${a.count}인 승인 완료` : `${a.count || 0}/${automatic ? 2 : 3} 승인`;
     reportPdfNode('consultingReportPdfApprovalTitle').textContent = published ? '공개본 승인 및 알림 내역' : '완성 PDF 최종 검수';
     reportPdfNode('consultingReportPdfApprovalMeta').textContent = countLabel + (a.ownRole ? ' · 내 역할 ' + a.ownRole : ' · 조회 전용');
-    reportPdfNode('consultingReportPdfPublishGuide').hidden = published;
+    const guide = reportPdfNode('consultingReportPdfPublishGuide');
+    guide.hidden = published;
+    guide.textContent = automatic
+        ? 'PDF를 교체하면 기존 승인이 모두 초기화됩니다. 두 번째 승인과 동시에 학생 페이지에 공개하고 알림을 요청합니다.'
+        : 'PDF가 바뀌면 기존 승인과 2인 발송 동의가 모두 초기화됩니다. 전송 버튼을 누르면 학생 페이지에 공개하고 카카오톡·이메일로 안내합니다.';
     const pair = a.pairConsent;
     const participants = (a.roles || []).filter(r => r.status === 'approved').map(r => r.role);
     const pairBox = reportPdfNode('consultingReportPdfPair');
@@ -485,24 +491,44 @@ function renderConsultingReportPdfApproval(a) {
     }
     reportPdfNode('consultingReportPdfOpenForApproval').onclick = () => openConsultingReportPdf(a.target.artifactId, true);
     const awaitingDownload = a.externalPdf && a.ownRole && a.status === 'awaiting_approvals' && !a.roles.some(r=>r.own && r.downloadedAt);
-    reportPdfNode('consultingReportPdfConfirmedLabel').textContent = a.externalPdf ? '다운로드한 최신 PDF 전체를 검수했습니다.' : '최신 PDF 6쪽의 성적, 지원 플랜과 표현을 확인했습니다.';
+    const review = a.externalPdf ? '다운로드한 최신 PDF 전체를 검수했습니다.' : '최신 PDF 6쪽의 성적, 지원 플랜과 표현을 확인했습니다.';
+    reportPdfNode('consultingReportPdfConfirmedLabel').textContent = review + (automatic ? ' 두 명이 승인하면 학생에게 즉시 전송하는 데 동의합니다.' : '');
+    reportPdfNode('consultingReportPdfApprove').textContent = automatic && a.count === 1 ? '승인하고 학생에게 전송' : '내 역할로 PDF 승인';
     reportPdfNode('consultingReportPdfConfirmedRow').hidden = !a.canApprove && !awaitingDownload;
     if (!a.canApprove) reportPdfNode('consultingReportPdfConfirmed').checked = false;
     reportPdfNode('consultingReportPdfApprove').hidden = !a.canApprove && !awaitingDownload;
     reportPdfNode('consultingReportPdfWithdrawFields').hidden = !a.canWithdraw;
-    reportPdfNode('consultingReportPdfPublish').hidden = published;
+    reportPdfNode('consultingReportPdfPublish').hidden = published || automatic;
     reportPdfNode('consultingReportPdfPublish').textContent = consultingReportPdf.view?.correction?.active ? '정정본을 학생에게 재전송' : '학생에게 보고서 전송';
     const labels = { published: '보고서를 학생 페이지에 공개했습니다. 채널별 안내 상태는 아래에서 확인해주세요.', approved: pair ? '두 명의 PDF 승인과 발송 동의가 완료됐습니다.' : '같은 PDF에 세 명의 승인이 모두 모였습니다. 학생에게 전송할 수 있습니다.', awaiting_approvals: pair ? '세 번째 승인 또는 두 승인자의 발송 동의가 필요합니다.' : '기본은 3인 승인입니다. 두 명이 승인하면 두 승인자가 2인 발송에 별도로 동의할 수 있습니다.', blocked: a.blockers?.[0]?.message || '현재 본문과 PDF 상태를 먼저 확인해주세요.' };
-    const skipped = (a.notifications || []).filter(n => n.status === 'skipped').length;
-    if (published && skipped) labels.published = `보고서를 학생 페이지에 공개했습니다. 알림 ${skipped}건은 발송되지 않았습니다. 아래에서 채널별 상태를 확인하세요.`;
-    consultingWorkspaceStatus('consultingReportPdfApprovalStatus', labels[a.status] || 'PDF 승인 상태를 확인해주세요.', published ? (skipped ? 'error' : 'success') : '');
+    if (automatic) labels.awaiting_approvals = a.count === 1
+        ? '한 명이 더 승인하면 학생에게 즉시 전송됩니다.'
+        : '같은 PDF를 두 명이 승인하면 학생에게 자동 전송됩니다.';
+    const notices = published ? a.notifications || [] : [];
+    const skipped = notices.filter(n => n.status === 'skipped').length;
+    const failed = notices.some(n => n.status === 'dead_letter' || n.status === 'not_queued');
+    if (published && notices.length) {
+        const accepted = notices.filter(n => n.status === 'sent').length;
+        labels.published = `보고서를 학생 페이지에 공개했습니다. 알림 발송 접수 ${accepted}/${notices.length}건.`;
+        if (skipped) labels.published += ` 알림 ${skipped}건은 발송되지 않았습니다. 생략된 알림은 자동으로 다시 보내지 않습니다.`;
+        if (failed) labels.published += ' 발송 내역을 확인해야 하는 채널이 있습니다.';
+        if (notices.some(n => ['pending', 'processing'].includes(n.status))) labels.published += ' 처리 중인 알림은 PDF 상태 확인에서 다시 확인할 수 있습니다.';
+        if (accepted) labels.published += ' 발송 접수만으로 학생의 수신이나 열람 여부는 확인할 수 없습니다.';
+    }
+    consultingWorkspaceStatus('consultingReportPdfApprovalStatus', labels[a.status] || 'PDF 승인 상태를 확인해주세요.', published ? (skipped || failed ? 'error' : 'success') : '');
     const delivery = reportPdfNode('consultingReportPdfDelivery'); delivery.replaceChildren();
     const channels = { inapp: '학생 페이지 알림', kakao: '카카오톡·문자 대체 안내', email: '이메일 안내' };
-    const statuses = { not_queued: '요청 전', pending: '발송 대기', processing: '처리 중', sent: '발송 접수 완료', skipped: '미발송 · 안내 생략', dead_letter: '발송 확인 필요' };
-    for (const n of a.notifications || []) {
+    const statuses = { not_queued: '발송 요청 기록 없음', pending: '발송 대기', processing: '처리 중', sent: '발송 접수 완료', skipped: '미발송 · 안내 생략', dead_letter: '발송 확인 필요' };
+    for (const n of notices) {
         const li = reportFactElement('li');
         li.dataset.state = n.status;
-        li.append(reportFactElement('strong', channels[n.channel] || '보고서 안내'), reportFactElement('span', n.code === 'NOTIFICATION_DELIVERY_UNCERTAIN' ? '접수 여부 확인 필요 · 중복 방지를 위해 자동 재발송 중지' : n.code === 'NOTIFICATION_CONFIGURATION_ERROR' ? '발송 설정 확인 필요' : statuses[n.status] || '상태 확인 필요'));
+        let status = statuses[n.status] || '상태 확인 필요';
+        if (n.status !== 'sent' && n.status !== 'skipped') {
+            if (n.code === 'NOTIFICATION_DELIVERY_UNCERTAIN') status = '접수 여부 확인 필요 · 중복 방지를 위해 자동 재발송 중지';
+            if (n.code === 'NOTIFICATION_CONFIGURATION_ERROR') status = '발송 설정 확인 필요';
+        }
+        const time = n.status === 'sent' && n.acceptedAt ? ' · ' + formatConsultingDate(n.acceptedAt) : '';
+        li.append(reportFactElement('strong', channels[n.channel] || '보고서 안내'), reportFactElement('span', status + time));
         delivery.append(li);
     }
 }
@@ -510,15 +536,19 @@ async function mutateConsultingReportPdf(type, extra = {}) {
     const s = consultingReportPdf, a = s.view?.approval;
     if (!s.caseId || !a?.target || consultingReportPdfBusy || s.loading || !s.fresh) return;
     const generation = s.generation, caseId = s.caseId; consultingReportPdfBusy = true; clearTimeout(s.timer); s.timer = null; updateConsultingReportSourceButtons();
+    let published = false;
     try {
         const result = await requestConsultingAdmin(type, { caseId, targetId: a.target.id, confirmed: true, ...extra, ...(['admin_withdraw_report_pdf_approval', 'admin_publish_report_pdf'].includes(type) && consultingReportContent?.shared ? { reviewSession: consultingReportReviewSession() } : {}) });
         if (generation !== consultingReportPdf.generation || consultingReportSource?.caseId !== caseId) return;
         if (result.caseId !== caseId || !result.approval) throw new Error('처리 결과를 확인하지 못했습니다. PDF 상태를 확인해주세요.');
         consultingReportSource.caseRevision = Math.max(consultingReportSource.caseRevision || 0, result.caseRevision || 0); s.fresh = true;
+        published = result.approval.status === 'published';
         const next = { ...s.view, approval: result.approval };
+        if (published) s.polls = 0;
         if (consultingReportContent?.shared) {
             consultingReportContent.pdf = next;
-            if (result.approval.status === 'published') {
+            if (published) {
+                consultingReportContentPolls = 0;
                 consultingReportContent.canAttachPdf = false;
                 consultingReportContent.canGenerateReview = false;
             }
@@ -532,11 +562,14 @@ async function mutateConsultingReportPdf(type, extra = {}) {
         reportPdfNode('consultingReportPdfConfirmed').checked = false;
         s.fresh = false; consultingWorkspaceStatus('consultingReportPdfApprovalStatus', (error.message || '처리 결과를 확인하지 못했습니다.') + ' PDF 상태 확인 후 다시 확인해주세요.', 'error');
     } finally { if (generation === consultingReportPdf.generation) { consultingReportPdfBusy = false; updateConsultingReportSourceButtons(); } }
+    if (published && generation === consultingReportPdf.generation && consultingReportContent?.shared) await refreshConsultingReportPdf(false, true);
 }
 async function submitConsultingReportPdfApproval(withdraw = false) {
     updateConsultingReportPdfButtons(); const button = reportPdfNode(withdraw ? 'consultingReportPdfWithdraw' : 'consultingReportPdfApprove'); if (button.disabled) return;
     if (withdraw && !window.confirm('PDF 승인을 철회하면 기존 승인과 2인 발송 동의가 모두 초기화됩니다. 철회할까요?')) return;
-    return mutateConsultingReportPdf(withdraw ? 'admin_withdraw_report_pdf_approval' : 'admin_approve_report_pdf', withdraw ? { reason: reportPdfNode('consultingReportPdfWithdrawReason').value.trim() } : {});
+    return mutateConsultingReportPdf(withdraw ? 'admin_withdraw_report_pdf_approval' : 'admin_approve_report_pdf', withdraw
+        ? { reason: reportPdfNode('consultingReportPdfWithdrawReason').value.trim() }
+        : consultingReportPdf.view.approval.autoPublish === true ? { publishOnSecondApproval: true } : {});
 }
 async function changeReportPdfPairConsent() {
     updateConsultingReportPdfButtons();
@@ -569,7 +602,7 @@ function renderConsultingReportCorrection(c) {
     reportPdfNode('consultingReportCorrectionReason').textContent = c.active ? `학생에게 안내할 사유 · ${c.active.reason}` : c.latest.correction ? `최근 정정 사유 · ${c.latest.correction.reason}` : '';
     const changes = reportPdfNode('consultingReportCorrectionChanges'); changes.replaceChildren();
     for (const change of c.changes || []) changes.append(reportFactElement('li', `변경 항목 · ${change.label}`));
-    reportPdfNode('consultingReportCorrectionGuide').textContent = c.active ? '기존 공개본과 상담 일정은 유지됩니다. 내용을 고친 뒤 ' + (consultingReportContent?.shared ? '' : '본문 3인 승인 → ') + '새 PDF 생성 → PDF 승인 → 정정본 재전송 순서로 진행해주세요. 새 PDF는 세 명이 승인하거나 두 승인자가 각각 2인 발송에 동의해야 합니다.' : '정정본을 승인하고 다시 전송할 때까지 학생에게는 기존 PDF가 보입니다.';
+    reportPdfNode('consultingReportCorrectionGuide').textContent = c.active ? '기존 공개본과 상담 일정은 유지됩니다. 내용을 고친 뒤 ' + (consultingReportContent?.shared ? '' : '본문 3인 승인 → ') + (consultingReportPdf.view?.approval?.autoPublish ? '새 PDF를 두 명이 승인하면 정정본이 학생에게 자동 전송됩니다.' : '새 PDF 생성 → PDF 승인 → 정정본 재전송 순서로 진행해주세요. 새 PDF는 세 명이 승인하거나 두 승인자가 각각 2인 발송에 동의해야 합니다.') : '정정본을 승인하고 다시 전송할 때까지 학생에게는 기존 PDF가 보입니다.';
 }
 async function startConsultingReportCorrection() {
     updateConsultingReportPdfButtons(); if (reportPdfNode('consultingReportCorrectionStart').disabled) return;
