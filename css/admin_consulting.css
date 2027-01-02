@@ -971,9 +971,24 @@ button.consulting-baseline-result:hover, button.consulting-baseline-result:focus
 .consulting-pdf-vote-hint:not([hidden]) { margin:12px 0; padding:12px 14px; border-radius:10px; background:var(--admin-surface,#f1f5fc); color:var(--admin-text,#334155); line-height:1.65; word-break:keep-all; overflow-wrap:anywhere; }
 #consultingReportPdfOpenForApproval { margin-bottom:12px; }
 .consulting-report-pdf-approval > h5 { margin:0 0 12px; font-size:1rem; color:var(--admin-text,#1e293b); }
+#consultingReportCorrectionFields:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; padding:clamp(12px,2vw,20px); margin-top:16px; border:1px solid var(--admin-border,#dce2eb); border-radius:12px; background:var(--admin-surface,#f5f8fd); }
+.consulting-correction-field { display:grid; gap:8px; align-content:start; min-width:0; }
+.consulting-correction-field label { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; font-weight:700; line-height:1.5; color:var(--admin-text,#1e293b); }
+.consulting-correction-field label span { color:var(--admin-muted,#516078); font-size:.87rem; font-weight:500; }
+.consulting-correction-control { box-sizing:border-box; width:100%; min-width:0; padding:10px 12px; border:1px solid var(--admin-border,#bccae0); border-radius:8px; background:var(--admin-card-bg,#fff); color:var(--admin-text,#1e293b); font:inherit; font-size:1rem; line-height:1.55; }
+.consulting-correction-field select { -webkit-appearance:none; appearance:none; height:3rem; min-height:44px; padding-right:32px; cursor:pointer; background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%); background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%; background-size:5px 5px; background-repeat:no-repeat; }
+.consulting-correction-field textarea { resize:vertical; min-height:104px; }
+.consulting-correction-footer { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+#consultingReportCorrectionStart { min-height:44px; width:100%; }
+#consultingReportCorrectionChanges:empty, #consultingReportCorrectionReason:empty { display:none; }
+@container (min-width:680px) {
+    #consultingReportCorrectionPanel #consultingReportCorrectionFields:not([hidden]) { grid-template-columns:minmax(180px,25%) minmax(0,1fr); }
+    .consulting-correction-footer #consultingReportCorrectionStart { width:auto; }
+}
 .consulting-report-pdf-delivery { display:grid; gap:10px; list-style:none; margin:18px 0 0; padding:0; }
 .consulting-report-pdf-delivery li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px 16px; padding:14px; border:1px solid var(--admin-border,#dce2eb); border-radius:10px; background:var(--admin-card-bg,#fff); font-size:.85rem; line-height:1.7; }
 .consulting-report-pdf-delivery span { color:var(--admin-muted,#516078); overflow-wrap:anywhere; }
+.consulting-report-pdf-delivery li[data-state="skipped"] span, .consulting-report-pdf-delivery li[data-state="dead_letter"] span { color:#92400e; font-weight:700; }
 #consultingReportPdfWithdrawReason { display:block; box-sizing:border-box; width:100%; padding:12px; margin:10px 0; border:1px solid var(--admin-border,#cad4e2); border-radius:9px; font:inherit; line-height:1.7; resize:vertical; }
 .consulting-alert-badge { display:inline-flex; align-items:center; justify-content:center; min-width:22px; min-height:22px; padding:1px 6px; margin-inline-start:6px; border-radius:99px; background:#c13f4b; color:#fff; font-size:.75rem; font-weight:750; }
 .consulting-alert-badge[hidden] { display:none; }

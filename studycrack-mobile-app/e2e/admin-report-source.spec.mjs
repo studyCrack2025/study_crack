@@ -1775,6 +1775,63 @@ test('읽기 전용 계정은 PDF와 세 역할 승인 상태만 조회하며 �
     await expect(page.locator('#consultingReportPdfApprovalMeta')).toContainText('조회 전용'); await expect(page.locator('#consultingReportPdfPublish')).toBeDisabled(); await expect(page.locator('#consultingReportPdfApprove')).toBeHidden();
 });
 
+test('2인 승인 후 공개된 PDF는 초안이 만료돼도 열람할 수 있고 생략된 알림과 정정 양식을 구분한다', async ({page}, testInfo) => {
+    await prepare(page, {...sharedLayout, pdfCorrection:true, pdfOwnRole:'CTO', pdfApprovedRoles:['CEO','CTO'], pairRoles:['CEO','CTO']});
+    await page.evaluate(() => {
+        const state = window.__reportSource;
+        Object.assign(state.ws.reportContent,{status:'stale',record:null,canGenerateReview:false});
+        state.pdf.status = 'stale';
+        Object.assign(state.pdf.approval,{
+            published:{artifactId:state.pdfFile.artifactId, version:1},
+            pairConsent:null,
+            notifications:['inapp','kakao','email'].map(channel=>({channel,status:'skipped'}))
+        });
+    });
+    await page.getByRole('button',{name:'PDF 상태 확인',exact:true}).click();
+    const pdf = page.locator('#consultingReportPdfPanel');
+    await expect(pdf.locator('#consultingReportPdfStatus')).toContainText('학생 공개본 1판');
+    await expect(page.locator('#consultingReportApprovalCount')).toHaveText('2인 승인 · 학생 공개 완료');
+    await expect(page.locator('#consultingReportReviewStart')).toBeHidden();
+    await expect(page.locator('#consultingReportReviewBar').getByRole('button',{name:'PDF 상태 확인',exact:true})).toBeEnabled();
+    await expect(page.locator('#consultingReportContentStatus')).not.toContainText('현재 자료와 다른 기준');
+    await expect(pdf.locator('#consultingReportPageStatus')).toHaveText('학생 공개본 · 1/6페이지');
+    await expect(pdf.locator('#consultingReportPageSelect option:checked')).toHaveText('1. 학생 공개본');
+    await pdf.locator('#consultingReportPageNext').click();
+    await expect(pdf.locator('#consultingReportPageStatus')).toHaveText('학생 공개본 · 2/6페이지');
+    await expect(pdf.locator('#consultingReportPageItems')).toContainText('학생이 보는 PDF');
+    await expect(pdf.locator('#consultingReportPdfApprovalRoles')).not.toContainText('검수 대기');
+    await expect(pdf.locator('#consultingReportPdfApprovalMeta')).toContainText('2인 승인 완료');
+    await expect(pdf.locator('#consultingReportPdfApprovalStatus')).toContainText('알림 3건은 발송되지 않았습니다');
+    await expect(pdf.locator('#consultingReportPdfDelivery li').filter({hasText:'미발송'})).toHaveCount(3);
+    await expect(pdf.locator('#consultingReportPdfPublish')).toBeHidden();
+    const form = pdf.locator('#consultingReportCorrectionPanel');
+    const reason = form.getByRole('textbox',{name:/정정 사유/});
+    const category = form.getByRole('combobox',{name:'정정 종류'});
+    const start = form.getByRole('button',{name:'정정 작업 시작'});
+    await expect(start).toBeDisabled();
+    await category.selectOption('layout');
+    await reason.fill('지원 학과 이름의 줄바꿈 위치를 바로잡습니다.');
+    await expect(start).toBeEnabled();
+    for (const width of [320,390,1280]) {
+        await page.setViewportSize({width,height:960});
+        await expect(form).toBeVisible();
+        const box=await form.boundingBox(), input=await reason.boundingBox(), select=await category.boundingBox(), button=await start.boundingBox();
+        expect(input.width).toBeGreaterThan(box.width * 0.55);
+        expect(input.height).toBeGreaterThanOrEqual(100);
+        expect(select.height).toBeGreaterThanOrEqual(44);
+        expect(button.y).toBeGreaterThanOrEqual(input.y+input.height);
+        if(width<400) expect(input.y).toBeGreaterThan(select.y+select.height);
+        expect(await form.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+        const delivery = pdf.locator('#consultingReportPdfApproval');
+        for (const [panel, name] of [[form, 'correction'], [delivery, 'delivery']]) {
+            await panel.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+            await panel.screenshot({path:testInfo.outputPath(`published-${name}-${width}.png`),scale:'css'});
+        }
+    }
+    expect(await memoCalls(page,'admin_start_report_pdf_correction')).toHaveLength(0);
+    expect(await memoCalls(page,'admin_publish_report_pdf')).toHaveLength(0);
+});
+
 test('공개 후 정정은 사유·기준 버전만 보내고 원본 보존과 새 승인 순서를 안내한다', async ({ page }, testInfo) => {
     await prepare(page, { facts: true, withFactsResult: true, withContent: true, contentStatus: 'completed', withRevisions: true, withApprovals: true, withPdf: true, pdfStatus: 'ready', pdfApproval: true, pdfApprovedRoles: ['CEO', 'CTO', 'CMO'], pdfCorrection: true });
     const start = page.locator('#consultingReportCorrectionStart'); await expect(start).toBeDisabled();
