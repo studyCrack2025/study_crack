@@ -134,6 +134,32 @@ async function prepare(page, options = {}) {
             const index = options.legacyPortfolio ? 0 : 1;
             window.__reportSource.portfolioCandidate = { ...window.__reportSource.factResult.facts[index], admissionUnitId: options.legacyPortfolio ? 'UNIT_NEW_GA' : 'UNIT_NEW_NA',
                 universityId: 'UNIV_NEW', universityName: '새로운대학교', admissionUnitName: '경영학과', trackName: '일반전형', convertedScore: 833.25 };
+            if (options.allocation) {
+                const workspace = ws.reportFacts, active = workspace.record.result;
+                const old = active.facts[1], candidate = window.__reportSource.portfolioCandidate;
+                Object.assign(active.facts[0],{universityName:'숙명여자대학교',admissionUnitName:'경영학부'});
+                Object.assign(active.facts[2],{universityName:'국민대학교',admissionUnitName:'KMU International Business School'});
+                Object.assign(old,{universityName:'이화여자대학교',admissionUnitName:'계열별 통합선발(인문)',trackName:'일반전형',campusName:'서울'});
+                Object.assign(candidate,{universityName:'가천대학교',admissionUnitName:'건축공학과',campusName:'글로벌캠퍼스(성남)',trackName:'수능(일반전형1)'});
+                Object.assign(candidate,{reportRisk:{band:'stable',label:'안정'},probability:{low:80,point:84,high:88}});
+                workspace.strategy = { reportType:'regular', stableMode:'exact', stableCount:0, regions:[], choices:[
+                    {group:'na', school:old.universityName, major:old.admissionUnitName, status:'agreed'}
+                ] };
+                const projection = changed => {
+                    const plans = ['A','B'].map(plan=>{
+                        const swap=changed && plan==='A';
+                        return {plan,stable:Number(swap),met:swap,slots:[
+                            {group:'ga',point:59,band:'neutral'}, {group:'na',point:swap?84:2,band:swap?'stable':'risky'}, {group:'da',point:25,band:'challenge'}
+                        ]};
+                    });
+                    return {allocation:{basis:'balanced',floor:25,required:60,unit:'%',plans},
+                        strategyReview:{target:'A',pending:changed,agreed:1,plans:plans.map(({plan,stable})=>({plan,stable,stableMet:!stable,
+                            matched:stable?0:1,rows:[{group:'na',unitId:stable?null:old.admissionUnitId,status:stable?'unmatched':'selected'}]}))}};
+                };
+                workspace.allocation=projection(false).allocation;
+                active.strategyReview=projection(false).strategyReview;
+                window.__reportSource.projection=projection(true);
+            }
         }
         if (options.legacyPortfolio) {
             const { factResult } = window.__reportSource;
@@ -535,10 +561,15 @@ async function prepare(page, options = {}) {
                 } else if (action === 'preview' && input.data.unitId === 'UNIT_SCORE_NA' && input.data.includeScoreOnly === true) {
                     data = { scorePreview: { unitId: 'UNIT_SCORE_NA', group, convertedScore: 811.23 } };
                 } else if (action === 'preview' || action === 'recommend') {
-                    data = { candidate: state.portfolioCandidate, plan: { riskSatisfied: true } };
+                    data = { candidate: state.portfolioCandidate, plan: { riskSatisfied: true }, ...state.projection };
                 } else if (action === 'select') {
                     const revised = structuredClone(workspace.record.result);
                     revised.facts.push(state.portfolioCandidate);
+                    if (options.allocation) {
+                        workspace.allocation=state.projection.allocation;
+                        revised.strategyReview=state.projection.strategyReview;
+                        revised.planA.riskSatisfied=true;
+                    }
                     const slot = revised[`plan${plan}`].slots.find(item => item.group === group);
                     if (input.data.excludePrevious) workspace.portfolio.exclusions.push({ plan, group, unitId: slot.factId, label: '이전 나군 후보' });
                     slot.factId = input.data.unitId;
@@ -2038,6 +2069,71 @@ test('점수 참고 후보로 바꾸면 직전 채택 버튼을 없애고 환산
     expect(await page.evaluate(() => window.__reportSource.ws.reportFacts.record)).toEqual(before);
 });
 
+test('위험 배분과 상담 합의 차이를 따로 보여주고 A안 나군 교체를 저장한다', async ({page},testInfo)=>{
+    await prepare(page,{facts:true,withFactsResult:true,withContent:true,portfolio:true,allocation:true});
+    await openReportStage(page,'portfolio');
+    const overview=page.locator('.consulting-allocation');
+    await expect(overview).toContainText('균형형 · 각 안에서 세 군 모두 25% 이상, 한 군 이상 60% 이상');
+    await expect(overview).toContainText('나군 25% 미만 · 60% 이상인 군 없음');
+    await expect(overview).toContainText('안정은 80% 이상');
+    await expect(overview).toContainText('합의 일치');
+    const checks=page.locator('.consulting-report-review-summary');
+    await expect(checks.getByRole('heading',{name:'확정 전 직접 확인'})).toBeVisible();
+    const ready=checks.locator('details').filter({hasText:'자동 확인 완료'});
+    await ready.locator('summary').click();
+    await expect(ready.getByText('가·나·다군 구성',{exact:true})).toBeVisible();
+    await expect(overview.locator('.consulting-agreement-item').getByText(/이화여자대학교/)).toHaveCount(1);
+    await page.locator('[data-portfolio-slot="A.na"]').getByRole('button',{name:'A안 나군 후보 바꾸기'}).click();
+    const editor=page.getByRole('dialog',{name:'A안 나군 후보 비교'});
+    await editor.getByRole('list',{name:'모집군 대학 목록'}).getByRole('button',{name:'가천대학교'}).click();
+    await editor.getByRole('list',{name:'대학·학과 검색 결과'}).getByRole('button',{name:/건축공학과.*점수 비교/}).click();
+    const impact=editor.locator('.consulting-allocation-preview');
+    await expect(impact).toContainText('A안 나군 → 가천대학교 · 건축공학과');
+    await expect(impact).toContainText('글로벌캠퍼스(성남) · 수능(일반전형1)');
+    await expect(impact).toContainText('2% 위험 → 84% 안정');
+    await expect(impact).toContainText('A안 · 위험 배분 충족');
+    await expect(impact.locator('.consulting-allocation-card')).toHaveAttribute('data-met','true');
+    await expect(impact).toContainText('안정 0개 → 1개');
+    await expect(impact).toContainText('상담에서 정한 안정 개수와 다름');
+    await expect(impact).toContainText('합의와 다른 자리 · A안 나군 · 이화여자대학교');
+    const save=editor.getByRole('button',{name:'이 후보 저장',exact:true});
+    for (const width of [1440,390,320]) {
+        await page.setViewportSize({width,height:850});
+        await expect(save).toBeEnabled();
+        await expect(save).toBeInViewport();
+        expect(await editor.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);
+        expect(await impact.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);
+        const body=editor.locator('.consulting-comparison-body');
+        expect(await body.evaluate(n=>n.getBoundingClientRect().bottom<=n.nextElementSibling.getBoundingClientRect().top+1)).toBe(true);
+        await body.evaluate(n=>n.scrollTop=0);
+        if (width!==390) await editor.screenshot({path:testInfo.outputPath('preview-'+width+'.png'),scale:'css'});
+    }
+    await save.click();
+    await expect(editor).not.toBeVisible();
+    await expect(overview).toContainText('현재 후보 · 가천대학교 · 건축공학과');
+    await expect(overview).toContainText('학생과 합의한 후보 · 이화여자대학교');
+    await expect(overview.locator('summary')).toBeVisible();
+    const plans=overview.locator('.consulting-allocation-list');
+    await expect(plans.first()).toContainText('가천대학교');
+    await expect(plans.last()).toContainText('이화여자대학교');
+    await page.getByRole('button',{name:'작성 자료 새로고침'}).click();
+    await expect(overview).toContainText('현재 후보 · 가천대학교');
+    for (const width of [320,1440]) {
+        await page.setViewportSize({width,height:850});
+        expect(await overview.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true);
+        const top=overview.getByRole('heading',{name:'전형 확정 전 확인'});
+        await top.evaluate(n=>n.scrollIntoView({block:'center'}));
+        await expect(top).toBeInViewport();
+        if (width===320) {
+            await overview.locator('.consulting-allocation-card').first().evaluate(n=>n.scrollIntoView({block:'center'}));
+            await page.screenshot({path:testInfo.outputPath('overview-320.png'),scale:'css'});
+        } else {
+            await overview.screenshot({path:testInfo.outputPath('overview-1440.png'),scale:'css'});
+        }
+    }
+    expect(await page.evaluate(()=>window.__reportSource.calls.filter(c=>c.type==='admin_edit_report_portfolio').map(c=>c.data.action))).toEqual(['preview','select']);
+});
+
 test('가군 고정 후 나군 후보만 검색·비교·교체하고 저장한 구성으로 초안을 요청한다', async ({ page }, testInfo) => {
     await prepare(page, { facts: true, withFactsResult: true, withContent: true, portfolio: true });
     await expect(page.locator('#consultingStudentProgress')).toBeVisible();
@@ -2301,7 +2397,7 @@ test('직접 입력 후보로 위험 배분이 깨지면 채택 전에 PDF 생�
     const {dialog,form} = await openManualGa(page,{riskConflict:true});
     await expect(dialog).toContainText('개발 접수');
     await form.getByRole('button',{name:'합격 가능성 계산'}).click();
-    await expect(dialog).toContainText('다른 군의 후보를 조정해야 검수용 PDF를 만들 수 있습니다.');
+    await expect(dialog).toContainText('위험 배분 미충족 · 교체 후 다른 군을 조정할 수 있습니다. 보고서 초안에서 생성 조건을 확인하세요.');
     await expect(dialog.getByRole('button',{name:'이 후보 저장'})).toBeEnabled();
 });
 
