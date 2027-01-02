@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 const caseId = 'CASE_123e4567-e89b-12d3-a456-426614174000';
 function installApi() {
   window.hasClientSession = () => true;
-  const publishedVersion = version => ({ format: 'approved_pdf_v1', ...(version === 2 && window.__amend.reportType ? { reportType: window.__amend.reportType, strategyVersion: 1 } : {}), reportId: version === 1 ? window.__amend.reportId : 'REPORT_123e4567-e89b-12d3-a456-426614174003', version, artifactId: version === 1 ? 'ARTIFACT_123e4567-e89b-12d3-a456-426614174002' : 'ARTIFACT_123e4567-e89b-12d3-a456-426614174004', pdfSha256: 'sha256:' + (version === 1 ? 'a' : 'b').repeat(64), bytes: 120000, pageCount: 6, contentRevision: version + 1, publishedAt: '2026-12-08T03:05:00.000Z', correction: version === 1 ? null : { baseVersion: 1, reason: '<img src=x onerror=alert(1)> 상담 우선순위를 바로잡았습니다.', category: 'text', changes: [{ key: 'cover', label: '전략 요약' }] } });
+  const publishedVersion = version => ({ format: 'approved_pdf_v1', ...(version === 2 && window.__amend.reportType ? { reportType: window.__amend.reportType, strategyVersion: 1 } : {}), reportId: version === 1 ? window.__amend.reportId : 'REPORT_123e4567-e89b-12d3-a456-426614174003', version, artifactId: version === 1 ? 'ARTIFACT_123e4567-e89b-12d3-a456-426614174002' : 'ARTIFACT_123e4567-e89b-12d3-a456-426614174004', pdfSha256: 'sha256:' + (version === 1 ? 'a' : 'b').repeat(64), bytes: 120000, ...(window.__amend.externalPdf ? { externalPdf:true, pageCount:8 } : { pageCount:6 }), contentRevision: version + 1, publishedAt: '2026-12-08T03:05:00.000Z', correction: version === 1 ? null : { baseVersion: 1, reason: '<img src=x onerror=alert(1)> 상담 우선순위를 바로잡았습니다.', category: 'text', changes: [{ key: 'cover', label: '전략 요약' }] } });
   window.apiFetch = async (_url, options) => {
     const body = JSON.parse(options.body), { type, data } = body, s = window.__amend; s.calls.push(body);
     const reply = (data, status = 200) => new Response(JSON.stringify(status === 200 ? { success: true, data } : { success: false, error: '합성 검사 응답', code: 'AMENDMENT_CONFLICT' }), { status, headers: { 'Content-Type': 'application/json' } });
@@ -132,3 +132,16 @@ for (const [reportType, heading] of [['vocational', '전문대 지원 전략'], 
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
   });
 }
+
+test('외부 PDF 학생 공개본은 실제 쪽수를 표시하고 원본을 연다', async ({page},testInfo)=>{
+  await prepare(page,'student',{publishedPdf:true,externalPdf:true});
+  await expect(page.getByText('8페이지 · 보고서 버전 1 · 본문 2')).toBeVisible();
+  await page.getByRole('button',{name:'PDF 보고서 열기',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.__openedPdf.length)).toBe(1);
+  await expect(page.getByRole('button',{name:'PDF 다운로드'})).toBeEnabled();
+  for(const width of [320,390,1280]){
+    await page.setViewportSize({width,height:900});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.screenshot({path:testInfo.outputPath('student-external-'+width+'.png')});
+  }
+});

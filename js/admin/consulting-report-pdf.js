@@ -29,9 +29,10 @@ function pdfApprovalHint(approval, view, busy, dirty, historical) {
     if (approval.status === 'blocked') return approval.blockers?.[0]?.message || '최신 검수용 PDF가 준비되면 승인할 수 있습니다.';
     if (approval.roles?.some(role => role.own && role.status === 'approved'))
         return approval.pairConsent ? '' : '내 승인이 완료됐습니다. ‘PDF 상태 확인’에서 다른 담당자의 승인을 확인할 수 있습니다.';
+    if (approval.externalPdf && !approval.roles?.some(role=>role.own && role.downloadedAt)) return '현재 PDF를 다운로드하면 확인란이 활성화됩니다. 파일을 검수한 뒤 체크해주세요.';
     if (!approval.canApprove) return '이 계정의 PDF 승인 권한을 확인해주세요.';
     if (!approval.target?.id) return '승인할 PDF가 없습니다. ‘PDF 상태 확인’을 눌러주세요.';
-    if (view.viewedTarget !== approval.target.id) {
+    if (!approval.externalPdf && view.viewedTarget !== approval.target.id) {
         const pages = consultingReportPages;
         if (pages.artifact?.artifactId === approval.target.artifactId && pages.artifact.pdfSha256 === approval.target.pdfSha256) {
             const missing = [1,2,3,4,5,6].filter(n => !pages.urls.has(n));
@@ -60,13 +61,13 @@ function updateConsultingReportPdfButtons() {
         const confirmed = reportPdfNode('consultingReportPdfConfirmed');
         const hint = reportPdfNode('consultingReportPdfViewHint');
         const preview = reportPdfNode('consultingReportPdfOpenForApproval');
-        confirmed.disabled = !current || !a?.canApprove || !a.target?.id || s.viewedTarget !== a.target.id;
+        confirmed.disabled = !current || !a?.canApprove || !a.target?.id || (!a.externalPdf && s.viewedTarget !== a.target.id);
         reportPdfNode('consultingReportPdfApprove').disabled = confirmed.disabled || !confirmed.checked;
         reportPdfNode('consultingReportPdfPairToggle').disabled = !current || !a?.pairConsent?.canChange;
         const reason = pdfApprovalHint(a, s, busy, dirty, historical);
         if (hint.textContent !== reason) hint.textContent = reason;
         hint.hidden = !reason;
-        preview.hidden = !a?.canApprove || !a.target?.id || s.viewedTarget === a.target.id || s.view.current?.artifactId !== a.target.artifactId;
+        preview.hidden = a?.externalPdf || !a?.canApprove || !a.target?.id || s.viewedTarget === a.target.id || s.view.current?.artifactId !== a.target.artifactId;
         preview.disabled = !current;
         const protectedHint = reportPdfNode('consultingReportPdfProtectedHint');
         protectedHint.hidden = !shared || editable || !(a?.canPublish || a?.canWithdraw);
@@ -238,6 +239,11 @@ async function selectConsultingReportPdfPage(value, relative = false, automatic 
 }
 function renderConsultingReportPages(view) {
     const panel = reportPdfNode('consultingReportPageReview'); if (!panel) return;
+    if (consultingReportContent?.externalPdf || (view.current || view.lastArtifact)?.templateVersion === 'external-pdf-1.0.0') {
+        if (consultingReportPages.artifact) resetConsultingReportPages();
+        panel.hidden = true;
+        return;
+    }
     const artifact = consultingReportContent?.shared && !view.draftRequestId ? view.current || view.lastArtifact : null;
     if (!artifact && consultingReportPages.artifact) resetConsultingReportPages();
     panel.hidden = !artifact && !(consultingReportContent?.shared && consultingReportContent.record);
@@ -305,6 +311,7 @@ function renderConsultingReportPdf(view, append = false) {
     let message = (shared && sharedLabels[view.status]) || labels[view.status] || 'PDF 제작 상태를 확인해주세요.';
     reportPdfNode('consultingReportPdfTitle').textContent = shared ? '공통 검수 PDF' : '승인 본문 · 6페이지 PDF';
     reportPdfNode('consultingReportPdfSummary').hidden = shared;
+    if (consultingReportContent?.externalPdf && view.current) message = '외부 PDF · ' + view.current.pageCount + '페이지 · 원본을 내려받아 검수하세요.';
     if (contentFailed && reportRenderStopped(consultingReportContent)) message = reportFailureText(consultingReportContent);
     else if (contentFailed) message = `본문 생성에 실패했습니다. ${reportFailureText(consultingReportContent)}`;
     if (errorCode === 'PDF_LAYOUT_OVERFLOW' && !contentFailed) message += ` ${view.job.errorPages.join(', ')}페이지의 내용이 서식 범위를 넘었습니다. ${shared ? '해당 페이지의 본문을 다듬은 뒤 새 PDF를 생성해주세요.' : '본문 길이를 정리하고 세 명의 승인을 다시 받아주세요.'}`;
@@ -323,7 +330,7 @@ function renderConsultingReportPdf(view, append = false) {
     reportPdfNode('consultingReportPdfQueue').hidden = !view.canQueue;
     reportPdfNode('consultingReportPdfQueue').textContent = shared ? '기존 본문으로 PDF 출력 재시도' : view.status === 'awaiting_renderer' ? '승인 본문으로 PDF 제작 요청' : 'PDF 제작 다시 요청';
     renderConsultingReportPdfApproval(waitingForBody ? null : view.approval); renderConsultingReportCorrection(view.correction); renderConsultingReportPages(view);
-    if (shared && typeof renderRevisionList === 'function') {
+    if (shared && !consultingReportContent.externalPdf && typeof renderRevisionList === 'function') {
         renderRevisionList();
         updateConsultingReportRevisionButtons();
         showLatestReportChange();
@@ -374,18 +381,45 @@ async function queueConsultingReportPdf() {
     } catch (error) { if (generation === consultingReportPdf.generation) { s.fresh = false; reportPdfMessage(error.message || '제작을 요청하지 못했습니다.', 'error'); } }
     finally { if (generation === consultingReportPdf.generation) { consultingReportPdfBusy = false; updateConsultingReportSourceButtons(); } }
 }
+function checkedReportPdfUrl(value) {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || !/^[a-z0-9][a-z0-9.-]+\.s3\.ap-northeast-2\.amazonaws\.com$/.test(url.hostname) || !/^\/generated_reports\/[^/]+\/(DEV|PROD)-ARTIFACT_[a-f0-9-]{36}\.pdf$/.test(url.pathname)) throw new Error('PDF 파일 주소를 확인하지 못했습니다.');
+    return url;
+}
 async function openConsultingReportPdf(artifactId, inline) {
     const s = consultingReportPdf; updateConsultingReportPdfButtons();
     const button = [...reportPdfNode('consultingReportPdfPanel').querySelectorAll('[data-pdf-artifact]')].find(b => b.dataset.pdfArtifact === artifactId);
     if (!button || button.disabled || !s.caseId) return;
-    const generation = s.generation, caseId = s.caseId, tab = window.open('about:blank', '_blank'); if (tab) tab.opener = null;
+    const approval = s.view?.approval;
+    const record = !inline && approval?.externalPdf && approval.ownRole && approval.status !== 'published' && approval.target?.artifactId === artifactId;
+    const generation = s.generation, caseId = s.caseId, tab = record ? null : window.open('about:blank', '_blank'); if (tab) tab.opener = null;
     consultingReportPdfBusy = true; updateConsultingReportSourceButtons();
     try {
         const data = await requestConsultingAdmin('admin_preview_report_pdf', { caseId, artifactId, inline });
         if (generation !== consultingReportPdf.generation || consultingReportSource?.caseId !== caseId) { tab?.close(); return; }
-        const url = new URL(data.url);
-        if (data.caseId !== caseId || data.artifactId !== artifactId || url.protocol !== 'https:' || url.username || url.password || url.port || !/^[a-z0-9][a-z0-9.-]+\.s3\.ap-northeast-2\.amazonaws\.com$/.test(url.hostname) || !/^\/generated_reports\/[^/]+\/(DEV|PROD)-ARTIFACT_[a-f0-9-]{36}\.pdf$/.test(url.pathname)) throw new Error('PDF 파일 주소를 확인하지 못했습니다.');
-        if (inline && data.current && s.view?.approval?.target?.artifactId === artifactId && s.view.approval.target.pdfSha256 === data.pdfSha256) s.viewedTarget = s.view.approval.target.id;
+        const url = checkedReportPdfUrl(data.url);
+        if (data.caseId !== caseId || data.artifactId !== artifactId) throw new Error('PDF 파일 주소를 확인하지 못했습니다.');
+        if (record) {
+            if (!data.current || data.pdfSha256 !== approval.target.pdfSha256) throw new Error('검수용 PDF가 변경되었습니다. 상태를 다시 확인해주세요.');
+            const response = await fetch(url,{credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer'});
+            if (!response.ok) throw new Error('PDF를 다운로드하지 못했습니다. 다시 시도해주세요.');
+            const bytes = await response.arrayBuffer();
+            if (bytes.byteLength !== s.view?.current?.bytes || await reportPdfHash(bytes) !== data.pdfSha256) throw new Error('파일 확인값이 일치하지 않습니다. PDF 상태를 확인해주세요.');
+            const blob = new Blob([bytes],{type:'application/pdf'});
+            const proof = await reportPdfHash(await new Blob([artifactId+'|'+approval.ownRole+'|',blob]).arrayBuffer());
+            if (generation !== consultingReportPdf.generation || approval.target.id !== s.view?.approval?.target?.id) return;
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = 'studycrack-report-v'+s.view.current.contentRevision+'.pdf';
+            document.body.append(link); link.click(); link.remove();
+            setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+            const saved = await requestConsultingAdmin('admin_record_report_pdf_download',{caseId,targetId:approval.target.id,proof});
+            if (generation !== consultingReportPdf.generation || saved.targetId !== s.view?.approval?.target?.id) return;
+            consultingReportPdfBusy = false;
+            await refreshConsultingReportPdf();
+            return;
+        }
+        if (inline && !approval?.externalPdf && data.current && s.view?.approval?.target?.artifactId === artifactId && s.view.approval.target.pdfSha256 === data.pdfSha256) s.viewedTarget = s.view.approval.target.id;
         if (tab) tab.location.replace(url.href);
         else { const link = reportFactElement('a', '여기를 눌러 PDF 열기', 'consulting-btn consulting-btn-secondary'); link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer'; reportPdfNode('consultingReportPdfCurrent').append(link); }
         const label = reportPdfCurrentLabel(artifactId);
@@ -419,13 +453,16 @@ function renderConsultingReportPdfApproval(a) {
         const card = reportFactElement('article', undefined, 'consulting-report-approval-role'); card.dataset.state = role.status;
         card.append(reportFactElement('h5', `${role.role}${role.own ? ' · 나' : ''}`), reportFactElement('strong', role.status === 'approved' ? 'PDF 승인 완료' : 'PDF 검수 대기'));
         if (pair?.agreedRoles.includes(role.role)) card.append(reportFactElement('span', '2인 발송 동의 완료'));
+        if (a.externalPdf) card.append(reportFactElement('span',role.downloadedAt ? '다운로드 완료 · ' + formatConsultingDate(role.downloadedAt) : '다운로드 대기'));
         if (role.approvedAt) card.append(reportFactElement('span', formatConsultingDate(role.approvedAt)));
         roles.append(card);
     }
     reportPdfNode('consultingReportPdfOpenForApproval').onclick = () => openConsultingReportPdf(a.target.artifactId, true);
-    reportPdfNode('consultingReportPdfConfirmedRow').hidden = !a.canApprove;
+    const awaitingDownload = a.externalPdf && a.ownRole && a.status === 'awaiting_approvals' && !a.roles.some(r=>r.own && r.downloadedAt);
+    reportPdfNode('consultingReportPdfConfirmedLabel').textContent = a.externalPdf ? '다운로드한 최신 PDF 전체를 검수했습니다.' : '최신 PDF 6쪽의 성적, 지원 플랜과 표현을 확인했습니다.';
+    reportPdfNode('consultingReportPdfConfirmedRow').hidden = !a.canApprove && !awaitingDownload;
     if (!a.canApprove) reportPdfNode('consultingReportPdfConfirmed').checked = false;
-    reportPdfNode('consultingReportPdfApprove').hidden = !a.canApprove;
+    reportPdfNode('consultingReportPdfApprove').hidden = !a.canApprove && !awaitingDownload;
     reportPdfNode('consultingReportPdfWithdrawFields').hidden = !a.canWithdraw;
     reportPdfNode('consultingReportPdfPublish').textContent = a.status === 'published' ? '학생에게 전송된 보고서' : consultingReportPdf.view?.correction?.active ? '정정본을 학생에게 재전송' : '학생에게 보고서 전송';
     const labels = { published: '보고서를 학생 페이지에 공개했습니다. 채널별 안내 상태는 아래에서 확인해주세요.', approved: pair ? '두 명의 PDF 승인과 발송 동의가 완료됐습니다.' : '같은 PDF에 세 명의 승인이 모두 모였습니다. 학생에게 전송할 수 있습니다.', awaiting_approvals: pair ? '세 번째 승인 또는 두 승인자의 발송 동의가 필요합니다.' : '기본은 3인 승인입니다. 두 명이 승인하면 두 승인자가 2인 발송에 별도로 동의할 수 있습니다.', blocked: a.blockers?.[0]?.message || '현재 본문과 PDF 상태를 먼저 확인해주세요.' };
@@ -447,7 +484,13 @@ async function mutateConsultingReportPdf(type, extra = {}) {
         if (result.caseId !== caseId || !result.approval) throw new Error('처리 결과를 확인하지 못했습니다. PDF 상태를 확인해주세요.');
         consultingReportSource.caseRevision = Math.max(consultingReportSource.caseRevision || 0, result.caseRevision || 0); s.fresh = true;
         const next = { ...s.view, approval: result.approval };
-        if (consultingReportContent?.shared) consultingReportContent.pdf = next;
+        if (consultingReportContent?.shared) {
+            consultingReportContent.pdf = next;
+            if (result.approval.status === 'published') {
+                consultingReportContent.canAttachPdf = false;
+                consultingReportContent.canGenerateReview = false;
+            }
+        }
         renderConsultingReportPdf(next); reportPdfNode('consultingReportPdfConfirmed').checked = false;
         reportPdfNode('consultingReportPdfWithdrawReason').value = '';
         renderConsultingReportStages(consultingReportSource, consultingReportContent);
