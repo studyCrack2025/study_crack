@@ -50,6 +50,9 @@ const selectSlots = async page => {
 test('파이널 콜 날짜별 22시 선택과 우선순위를 보존하고 보고서를 위에서 연다', async ({page},testInfo) => {
   await page.setViewportSize({width:390,height:844});
   await prepare(page);
+  const heading = page.locator('.consulting-survey-card .consulting-survey-intro h1');
+  await expect(heading).toBeVisible();
+  expect(await heading.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeLessThanOrEqual(32);
   const dates = page.getByRole('group',{name:'통화 날짜'});
   await expect(dates.getByRole('button')).toHaveCount(3);
   await expect(page.getByRole('button',{name:'공개 보고서 보기'})).toBeInViewport();
