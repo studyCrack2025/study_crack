@@ -59,6 +59,13 @@ function currentReportStep(source) {
         title: '이전 상담 정리', text: '이 버전은 열람용입니다. 보고서를 만들려면 현재 상담 정리로 돌아가세요.',
         action: 'current', label: '현재 상담 정리로 돌아가기'
     };
+    const attachment = typeof consultingReportContent === 'undefined' ? source.reportContent : consultingReportContent;
+    if (attachment?.externalPdf && attachment.pdf?.current && !consultingReportSourceDirty) {
+        const sent = attachment.pdf.approval?.status === 'published';
+        return {title:sent ? '보고서 전송 완료' : '외부 PDF가 준비됐습니다',
+            text:sent ? '전송 이력과 안내 상태를 확인하세요.' : '담당자별 다운로드와 승인 상태를 확인하세요.',
+            action:'review',label:sent ? '전송 이력 보기' : 'PDF 검수하기'};
+    }
     const vocational = source.summary?.content?.strategy?.reportType === 'vocational';
     const missing = key => source.readiness.items.find(item => item.key === key && !item.ready);
     const blocked = missing('held') || missing('published') || missing('survey');
@@ -129,10 +136,7 @@ function currentReportStep(source) {
     }
     if (source.sourceStatus.status === 'current' && facts?.status === 'current') {
         if (facts.record?.result?.strategyReview?.pending) return {title:'합의한 지원 조합과 차이가 있어요',text:'어느 군이 다른지 확인하고 후보를 바꾸거나 상담과 전략에서 합의 내용을 수정하세요.', action:'agreement',label:'합의 대조 보기'};
-        if (content?.externalPdf && content.pdf?.current) return {
-            title:'외부 PDF가 준비됐습니다', text:'담당자별 다운로드와 승인 상태를 확인하세요.',action:'review',label:'PDF 검수하기'
-        };
-        if (content?.canAttachPdf && !content.pdf?.current) return {
+        if (content?.canAttachPdf && !content.directPdf && !content.pdf?.current) return {
             title:'지원 포트폴리오를 확인했습니다',text:'외부 PDF를 첨부하거나 AI 보고서 자동 생성을 선택하세요.',action:'generate',label:'보고서 준비'
         };
         if (content?.reviewWorkflow && !content.shared && consultingReportContentPollingPaused) return {
@@ -226,12 +230,13 @@ function renderConsultingReportNextStep(busy) {
     if (start.textContent !== draftLabel) start.textContent = draftLabel;
     consultingReportNode('consultingReportDraftPanel').hidden = !showDraft;
     const content = typeof consultingReportContent === 'undefined' ? source.reportContent : consultingReportContent;
-    consultingReportNode('consultingReportContentPanel').hidden = !(source.reportFacts?.record || content?.record || content?.job || content?.canGenerate);
+    consultingReportNode('consultingReportContentPanel').hidden = !(source.reportFacts?.record || content?.record || content?.job || content?.canGenerate || content?.canAttachPdf);
     renderConsultingReportStages(source, content);
     const inGeneration = consultingReportStage === 'preview' && content?.reviewWorkflow && content.canGenerateReview
         && ['generate', 'content'].includes(step.action);
     const inReview = consultingReportStage === 'review' && content?.shared === true && step.action === 'review' && content.status === 'completed';
-    title.parentElement.hidden = (inGeneration || inReview) && !reportAdmissionUnavailable(source.reportFacts);
+    title.parentElement.hidden = (consultingReportStage === 'preview' && content?.canAttachPdf && !consultingReportUseAI)
+        || (consultingReportStage === 'review' && content?.externalPdf) || (inGeneration || inReview) && !reportAdmissionUnavailable(source.reportFacts);
 }
 
 function toggleConsultingReportSidebar(expand = consultingReportNode('consultingReportSidebar').hidden) {
@@ -284,7 +289,14 @@ function renderConsultingReportStages(source, content) {
     const unavailable = reportAdmissionUnavailable(facts);
     const currentFacts = facts?.status === 'current' && !unavailable;
     const reportReady = content?.status === 'completed';
-    if (!consultingReportStage) consultingReportStage = !strategyReady ? 'strategy' : !scoresReady ? 'scores'
+    const shortcut = consultingReportNode('consultingReportDirectPdf');
+    shortcut.hidden = !content?.canAttachPdf || Boolean(consultingReportNode('consultingReportSummaryVersion').value);
+    consultingReportNode('consultingReportDirectPdfButton').disabled = consultingReportSourceDirty || consultingReportSourceBusy
+        || consultingReportFactsBusy || consultingReportContentBusy || consultingReportPortfolioBusy || consultingReportPdfBusy || consultingReportApprovalBusy;
+    consultingReportNode('consultingReportDirectPdfHint').textContent = consultingReportSourceDirty
+        ? '상담 변경 사항을 저장하거나 작성 자료를 새로고침하세요.'
+        : '포트폴리오 계산과 AI 작성을 건너뛰고, 첨부한 원본을 검수한 뒤 전송합니다.';
+    if (!consultingReportStage) consultingReportStage = content?.externalPdf && pdf?.current ? 'review' : !strategyReady ? 'strategy' : !scoresReady ? 'scores'
         : unavailable || facts?.status === 'stale' ? 'portfolio' : content?.shared ? 'review' : reportReady ? 'preview' : 'portfolio';
     const stages = {
         strategy: strategyReady ? '확인 완료' : '확인 필요',
@@ -293,6 +305,12 @@ function renderConsultingReportStages(source, content) {
         preview: unavailable ? '자료 확인 대기' : content?.status === 'failed' ? '생성 실패' : reportReady ? '생성 완료' : ['pending', 'processing'].includes(content?.status) ? '생성 중' : content?.status === 'stale' ? '다시 생성' : '생성 대기',
         review: pdf?.approval?.status === 'published' ? '전송 완료' : pdf?.approval?.status === 'approved' ? '검수 완료' : reportReady ? '검수 진행' : '검수 대기'
     };
+    if (content?.externalPdf && content.record?.content?.directPdf && pdf?.current) {
+        if (!strategyReady) stages.strategy = '선택 사항';
+        if (!scoresReady) stages.scores = '생략';
+        if (!currentFacts) stages.portfolio = '생략';
+        stages.preview = '원본 첨부 완료';
+    }
     const writing = content?.job?.sectionProgress;
     if (writing && ['pending','processing','failed'].includes(content.status)) {
         const caption = reportRenderStopped(content) ? 'PDF 준비 중단'
@@ -313,12 +331,12 @@ function renderConsultingReportStages(source, content) {
         const stage = button.dataset.stage;
         if (stage === 'preview') {
             button.firstElementChild.textContent = content?.canAttachPdf ? '보고서 준비' : consultingReportStages.preview;
-            if (content?.canAttachPdf) stages.preview = content.pdf?.current ? 'PDF 교체' : '첨부 또는 AI 생성';
+            if (content?.canAttachPdf) stages.preview = content.pdf?.current ? 'PDF 교체' : content.directPdf ? '외부 PDF 첨부' : '첨부 또는 AI 생성';
         }
         button.hidden = !content?.canAttachPdf && content?.shared && stage === 'preview' && consultingReportStage !== 'preview';
         button.lastElementChild.textContent = stages[stage];
         button.setAttribute('aria-current', stage === consultingReportStage ? 'step' : 'false');
-        button.disabled = stage === 'preview' ? !facts?.record && !content?.record && !content?.job && !content?.canGenerate
+        button.disabled = stage === 'preview' ? !content?.canAttachPdf && !facts?.record && !content?.record && !content?.job && !content?.canGenerate
             : stage === 'review' && !content?.shared && !content?.record && !pdf?.current;
     }
     const reviewing = consultingReportStage === 'review';
@@ -374,6 +392,11 @@ function renderConsultingReportStages(source, content) {
     consultingReportNode('consultingReportApprovalCount').textContent = pairComplete ? '2인 발송 동의 완료' : `승인 ${pdfCount}`;
 }
 
+function openConsultingExternalPdf() {
+    if (!consultingReportContent?.canAttachPdf || consultingReportNode('consultingReportDirectPdfButton').disabled) return;
+    chooseConsultingReportMethod(false);
+    selectConsultingReportStage('preview',true);
+}
 function selectConsultingReportStage(stage, focus = false) {
     if (!consultingReportSource || !Object.hasOwn(consultingReportStages, stage)) return;
     consultingReportStage = stage;
@@ -1566,7 +1589,7 @@ function setConsultingReportNoRequiredConditions() {
 
 function renderConsultingReportSource(data, revision) {
     renderStudentReference(consultingWorkspaceStudent, data.canViewReportReference === true && data.caseId === consultingWorkspaceStudent?.case?.caseId);
-    if (reportAdmissionUnavailable(data.reportFacts) && ['preview', 'review'].includes(consultingReportStage)) consultingReportStage = 'portfolio';
+    if (!data.reportContent?.directPdf && reportAdmissionUnavailable(data.reportFacts) && ['preview', 'review'].includes(consultingReportStage)) consultingReportStage = 'portfolio';
     consultingReportSource = data; consultingReportSourceDirty = false; consultingReportDraftJobId = null;
     const environment = consultingReportNode('consultingReportEnvironment');
     if (environment) {

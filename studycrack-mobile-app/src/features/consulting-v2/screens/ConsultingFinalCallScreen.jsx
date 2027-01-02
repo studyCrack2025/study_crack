@@ -36,7 +36,7 @@ function FinalTimePicker({ resource, binding }) {
     resource.run(signal => finalCallRequest(binding, 'student_submit_v2_final_call_availability', payload, signal));
   };
   if (!active) return <p className="consulting-call-note">선택할 수 있는 시간이 없습니다. 일정 조율이 필요하면 운영팀에 문의해주세요.</p>;
-  return <div className="consulting-call-layout">
+  return <div className="consulting-step-grid">
     <section className="consulting-call-picker" aria-label="통화 가능한 시간">
       <div className="consulting-call-section"><h2>통화 가능한 시간</h2><span>한국 시간 · 30분</span></div>
       <p className="consulting-call-help">{minDays > 1 ? `최소 ${minDays}일에 나눠 ` : '남은 시간 중 '}{minSlots}개 이상 선택해주세요. 1순위부터 배정합니다.</p>
@@ -59,7 +59,7 @@ function FinalTimePicker({ resource, binding }) {
         </section> : null;
       })}
     </section>
-    <section className="consulting-call-summary" aria-label="선택한 시간과 우선순위">
+    <section className="consulting-step-aside consulting-call-summary" aria-label="선택한 시간과 우선순위">
       <div className="consulting-call-section"><h2>선택한 시간</h2><span aria-live="polite">{dayCount}일 · {chosen.length}/{maxSlots}개</span></div>
       <p className="consulting-call-help">{chosen.length ? '가장 편한 시간을 1순위로 바꿔주세요.' : '시간을 선택하면 여기서 우선순위를 정할 수 있어요.'}</p>
       {chosen.length > 0 && <ul>{chosen.map(({ slotId, localDate, localTime }) => <li key={slotId}>
@@ -70,7 +70,7 @@ function FinalTimePicker({ resource, binding }) {
         </select>
         <button type="button" disabled={busy} aria-label={`${localDate} ${localTime} 선택 취소`} onClick={() => toggle(slotId)}>×</button>
       </li>)}</ul>}
-      <button className="consulting-v2-primary consulting-v2-wide" type="button" disabled={busy} onClick={submit}>{busy ? '저장 중…' : '가능 시간 제출·자동 배정'}</button>
+      <button className="consulting-v2-primary" type="button" disabled={busy} onClick={submit}>{busy ? '저장 중…' : '가능 시간 제출·자동 배정'}</button>
       <p className="consulting-call-footnote">상담사 일정과 맞으면 자동으로 확정됩니다. 확정 전에는 다시 제출할 수 있어요.</p>
     </section>
   </div>;
@@ -88,13 +88,14 @@ function StudentFinalCall({ binding }) {
   const resource = useFinalCallResource(loader), data = resource.data;
   const completed = data?.workflowState === 'SERVICE_COMPLETED';
   const booked = ['booked', 'review', 'completed'].includes(data?.session?.status);
-  return <FinalCallFrame resource={resource} binding={binding} student>
-    {data && <>
-      <p className="consulting-call-intro">{completed ? '상담이 끝났어요. 공개된 보고서는 계속 확인할 수 있습니다.'
+  const guide = data && (completed ? '상담이 끝났어요. 공개된 보고서는 계속 확인할 수 있습니다.'
         : booked ? '예약 시간에 상담사가 등록된 전화번호로 연락드립니다. 일정 변경은 운영팀에 문의해주세요.'
           : data.availabilityRevision ? '가능 시간을 제출했어요. 확정 전까지 선택을 변경할 수 있습니다.'
-            : '보고서를 읽고 지원 전략에 대해 궁금한 점을 상담사와 나눠보세요.'}</p>
-      {booked && <div className="consulting-schedule-confirmed">
+            : '보고서를 읽고 지원 전략에 대해 궁금한 점을 상담사와 나눠보세요.');
+  const status = data && (completed ? '상담 완료' : data.session?.status === 'review' ? '통화 결과 확인 중' : booked ? '예약 확인' : data.availabilityRevision ? '시간 제출 완료' : '일정 선택');
+  return <FinalCallFrame resource={resource} binding={binding} student guide={guide} status={status}>
+    {data && <>
+      {booked && <div className="consulting-schedule-confirmed consulting-call-confirmed">
         <strong>{completed ? '파이널 콜 완료' : data.session.status === 'review' ? '통화 결과 확인 중' : '확정 일정'}</strong>
         <span>{finalSessionTime(data.session)}</span><small>한국 시간 · 30분</small>
       </div>}
