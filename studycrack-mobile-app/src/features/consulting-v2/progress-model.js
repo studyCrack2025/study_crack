@@ -45,8 +45,8 @@ export const HOME_GUIDANCE = Object.freeze({
     button: '보고서 상태 보기'
   },
   SUBMIT_FINAL_CALL_AVAILABILITY: {
-    title: '파이널 콜 가능 시간을 알려주세요.',
-    description: '보고서를 바탕으로 마지막으로 확인할 내용을 상담사와 정리해요.',
+    title: '지원 전략 보고서가 도착했어요.',
+    description: '보고서를 먼저 읽고, 상담사와 통화할 수 있는 시간을 선택해주세요.',
     button: '파이널 콜 시간 선택하기'
   },
   WAIT_FOR_FINAL_CALL_ASSIGNMENT: {

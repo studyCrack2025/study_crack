@@ -57,6 +57,9 @@ function updateConsultingReportPdfButtons() {
     const a = s.view?.approval, historical = Boolean(reportPdfNode('consultingReportSummaryVersion')?.value);
     const current = !blocked && !dirty && s.fresh && !historical;
     const writable = editable && current;
+    for (const button of reportPdfNode('consultingReportPdfDelivery').querySelectorAll('[data-resend-notice]')) {
+        button.disabled = !current || a?.status !== 'published' || !a.target?.id;
+    }
     if (reportPdfNode('consultingReportPdfApprove')) {
         const confirmed = reportPdfNode('consultingReportPdfConfirmed');
         const hint = reportPdfNode('consultingReportPdfViewHint');
@@ -359,7 +362,7 @@ function renderConsultingReportPdf(view, append = false) {
         showLatestReportChange();
     }
     updateConsultingReportPdfButtons();
-    if (!shared && (['pending', 'processing'].includes(view.status) || view.approval?.notifications?.some(n => ['pending', 'processing'].includes(n.status))) && s.polls < 30 && !document.hidden) {
+    if ((!shared && ['pending', 'processing'].includes(view.status) || view.approval?.status === 'published' && view.approval.notifications?.some(n => ['pending', 'processing'].includes(n.status))) && s.polls < 30 && !document.hidden) {
         const generation = s.generation; s.timer = setTimeout(() => { if (generation === consultingReportPdf.generation && !document.hidden) { s.polls++; refreshConsultingReportPdf(false, true); } }, 10000);
     }
 }
@@ -512,13 +515,38 @@ function renderConsultingReportPdfApproval(a) {
         labels.published = `보고서를 학생 페이지에 공개했습니다. 알림 발송 접수 ${accepted}/${notices.length}건.`;
         if (skipped) labels.published += ` 알림 ${skipped}건은 발송되지 않았습니다. 생략된 알림은 자동으로 다시 보내지 않습니다.`;
         if (failed) labels.published += ' 발송 내역을 확인해야 하는 채널이 있습니다.';
-        if (notices.some(n => ['pending', 'processing'].includes(n.status))) labels.published += ' 처리 중인 알림은 PDF 상태 확인에서 다시 확인할 수 있습니다.';
+        if (notices.some(n => ['pending', 'processing'].includes(n.status))) labels.published += ' 처리 중인 알림은 자동으로 확인합니다. 상태가 바뀌지 않으면 PDF 상태 확인을 눌러주세요.';
         if (accepted) labels.published += ' 발송 접수만으로 학생의 수신이나 열람 여부는 확인할 수 없습니다.';
     }
     consultingWorkspaceStatus('consultingReportPdfApprovalStatus', labels[a.status] || 'PDF 승인 상태를 확인해주세요.', published ? (skipped || failed ? 'error' : 'success') : '');
     const delivery = reportPdfNode('consultingReportPdfDelivery'); delivery.replaceChildren();
     const channels = { inapp: '학생 페이지 알림', kakao: '카카오톡·문자 대체 안내', email: '이메일 안내' };
     const statuses = { not_queued: '발송 요청 기록 없음', pending: '발송 대기', processing: '처리 중', sent: '발송 접수 완료', skipped: '미발송 · 안내 생략', dead_letter: '발송 확인 필요' };
+    const unsent = notices.filter(n => n.resendToken && ['not_queued', 'skipped', 'dead_letter'].includes(n.status));
+    function resendButton(selected, bulk) {
+        const first = selected[0];
+        const repeat = first.status === 'sent';
+        const button = reportFactElement('button', bulk ? '미발송 채널 전체 재발송 (' + selected.length + ')' : '재발송',
+            'consulting-btn ' + (bulk ? 'consulting-btn-primary' : 'consulting-btn-secondary'));
+        button.type = 'button';
+        button.dataset.resendNotice = bulk ? 'unsent' : first.channel;
+        if (!bulk) button.setAttribute('aria-label', channels[first.channel] + ' 재발송');
+        button.addEventListener('click', () => {
+            if (button.disabled || consultingReportPdf.view?.approval !== a) return;
+            const names = selected.map(n => channels[n.channel]).join(', ');
+            const warning = repeat ? '이미 발송 접수된 채널입니다. 학생이 같은 안내를 두 번 받을 수 있습니다.\n\n' : '';
+            if (!window.confirm(warning + names + '로 보고서 안내를 다시 보낼까요?\n공개된 PDF와 승인 내역은 그대로 유지됩니다.')) return;
+            return mutateConsultingReportPdf('admin_resend_report_pdf_notifications', {
+                channel: button.dataset.resendNotice, tokens: selected.map(n => n.resendToken), allowRepeat: repeat
+            });
+        });
+        return button;
+    }
+    if (unsent.length) {
+        const actions = reportFactElement('li');
+        actions.append(reportFactElement('strong', '재발송 대상 · ' + unsent.map(n => channels[n.channel]).join(', ')), resendButton(unsent, true));
+        delivery.append(actions);
+    }
     for (const n of notices) {
         const li = reportFactElement('li');
         li.dataset.state = n.status;
@@ -529,6 +557,17 @@ function renderConsultingReportPdfApproval(a) {
         }
         const time = n.status === 'sent' && n.acceptedAt ? ' · ' + formatConsultingDate(n.acceptedAt) : '';
         li.append(reportFactElement('strong', channels[n.channel] || '보고서 안내'), reportFactElement('span', status + time));
+        if (n.resendToken && channels[n.channel]) li.append(resendButton([n], false));
+        if (n.requestedAt && n.resendCount) {
+            const history = reportFactElement('details');
+            history.append(reportFactElement('summary', '재발송 ' + n.resendCount + '회 · 최근 요청 ' + formatConsultingDate(n.requestedAt)));
+            for (const entry of n.history || []) {
+                const label = statuses[entry.status] || '확인 필요';
+                const date = entry.acceptedAt || entry.requestedAt;
+                history.append(reportFactElement('div', label + (date && entry.status !== 'not_queued' ? ' · ' + formatConsultingDate(date) : '')));
+            }
+            li.append(history);
+        }
         delivery.append(li);
     }
 }

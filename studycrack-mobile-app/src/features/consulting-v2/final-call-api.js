@@ -12,10 +12,12 @@ export function finalRequestKey(previous, data) {
   return { ...data, idempotencyKey: previous.current.key };
 }
 
-export function validateFinalSelection(selected) {
+export function validateFinalSelection(selected, { minSlots = 3, maxSlots = 20, minDays = 2 } = {}) {
   const entries = Object.entries(selected);
-  if (entries.length < 3 || entries.length > 20) return { error: '가능 시간은 3개 이상 20개 이하로 선택해주세요.' };
-  if (new Set(entries.map(([id]) => id.slice(4, 12))).size < 2) return { error: '최소 2일에 나누어 선택해주세요.' };
+  if (!entries.length || entries.length < minSlots || entries.length > maxSlots) {
+    return { error: `가능 시간은 ${minSlots}개 이상 ${maxSlots}개 이하로 선택해주세요.` };
+  }
+  if (new Set(entries.map(([id]) => id.slice(4, 12))).size < minDays) return { error: `최소 ${minDays}일에 나누어 선택해주세요.` };
   return { selectedSlots: entries.map(([slotId, priority]) => ({ slotId, priority: Number(priority) })) };
 }
 

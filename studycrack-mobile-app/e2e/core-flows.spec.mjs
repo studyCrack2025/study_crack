@@ -783,6 +783,23 @@ test('Standard 분석은 실제 +1 환산 효율과 역산 조합을 함께 보�
   await expectNoHorizontalOverflow(page);
 });
 
+test('정시 컨설팅 알림 상세는 공개 보고서와 파이널 콜의 고정 경로만 연결한다', async ({ page }) => {
+  await installAuthenticatedSession(page);
+  await installApiMock(page);
+  await page.route('**/api/**', route => route.request().postDataJSON()?.type === 'student_get_notifications'
+    ? route.fulfill({json:{notifications:['consulting_report','consulting_final_call'].map((actionType,index)=>({
+        id:'notice-'+index,title:index?'통화 일정 안내':'지원 보고서 도착',message:'상세 안내',isRead:false,type:'notice',actionType,actionUrl:'https://example.invalid/'
+      }))}}) : route.fallback());
+  for (const [title,action,slug] of [['지원 보고서 도착','공개 보고서 보기','report'],['통화 일정 안내','파이널 콜 일정 확인','final-call']]) {
+    await page.goto('/studycrack-mobile.html?screen=notificationList');
+    await page.getByRole('button',{name:new RegExp(title)}).click();
+    const link = page.getByRole('dialog').getByRole('link',{name:action});
+    await expect(link).toHaveAttribute('href','/2027-jungsi-consulting/'+slug);
+    await link.click();
+    await expect(page).toHaveURL(new RegExp('/2027-jungsi-consulting/'+slug+'$'));
+  }
+});
+
 test('알림 상세·문의 작성·성적 입력 보조 화면이 React 전환 후 동작한다', async ({ page }) => {
   await installAuthenticatedSession(page);
   await installApiMock(page);
