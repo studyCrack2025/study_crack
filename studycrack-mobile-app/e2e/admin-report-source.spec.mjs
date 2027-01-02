@@ -3292,7 +3292,7 @@ test('본문 초안 권한이 없거나 검수판이 잠긴 접수는 일반 초
     expect(await memoCalls(page, 'admin_queue_report_content')).toHaveLength(0);
 });
 
-test('한도 소진 후 상담 플랜 유지와 위험 확인을 거쳐 한 번만 복구한다', async ({page},testInfo)=>{
+test('기존 일반 초안은 상담 플랜 유지와 위험 확인을 거쳐 중복 없이 복구한다', async ({page},testInfo)=>{
     await page.setViewportSize({width:390,height:844});
     await prepare(page,{...sharedLayout,generationMode:'initial',exhaustedDraft:true});
     await page.locator('#consultingReportGenerateFromPortfolio').click();
@@ -3361,7 +3361,7 @@ test('본문 길이 한도와 저장한 항목을 구분하고 실패한 플랜�
     const list=status.getByRole('list',{name:'항목별 작성 상태'});
     await expect(list.getByRole('listitem')).toHaveCount(6);
     await expect(list.getByText('저장됨',{exact:true})).toHaveCount(4);
-    await expect(status).toContainText('남은 재시도 2회');
+    await expect(status).not.toContainText('남은 재시도');
     await expect(page.locator('#consultingReportPdfApproval')).toBeHidden();
     const retry=preview.getByRole('button',{name:'플랜 B 재시도',exact:true});
     for(const width of [320,390,427,1280]){
@@ -3394,7 +3394,7 @@ test('본문 길이 한도와 저장한 항목을 구분하고 실패한 플랜�
         Object.assign(ws.job,{status:'failed',retriesRemaining:0,lastErrorCode:'AI_PROVIDER_OUTPUT_LIMIT'});
     });
     await refresh.click();
-    await expect(status).toContainText('재시도 한도에 도달');
+    await expect(status).toContainText('현재 작성 기준으로 요청할 수 없습니다');
     await expect(page.locator('#consultingReportNextAction')).toHaveAccessibleName('작성 상태 확인');
     await expect(preview.getByRole('button',{name:'최종 권고 재시도'})).toBeHidden();
     expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(1);
@@ -3464,4 +3464,56 @@ test('검수자 역할과 이전 탭 복구를 구분하고 본인이 확인한 
     await expect(page.locator('#consultingReportGenerationHint')).toContainText('CMO님이 검수 중입니다.');
     await expect(page.getByRole('button',{name:'본문 생성 재시도',exact:true})).toBeDisabled();
     await expect(page.locator('#consultingReportReviewStart')).toBeDisabled();
+});
+
+test('플랜 A 길이 초과로 멈춘 검수판은 앞 세 항목을 유지하고 횟수 제한 없이 이어 쓴다',async({page},testInfo)=>{
+    await prepare(page,lockFixture);
+    const panel=page.locator('[data-report-stage="preview"]');
+    const status=page.locator('#consultingReportContentStatus');
+    const refresh=page.getByRole('button',{name:'PDF 상태 확인',exact:true});
+    const queue=()=>memoCalls(page,'admin_queue_report_content');
+    const fail=async current=>{
+        await page.evaluate(current=>{
+            const state=window.__reportSource, a=current==='planA';
+            Object.assign(state.pdf,{status:'not_queued',current:null,job:null});
+            Object.assign(state.ws.reportContent,{
+                status:'failed',record:null,canGenerateReview:true,
+                reviewGeneration:{mode:'retry',canChangePlanC:false,changes:[]},
+                job:{jobId:'REPORT_CONTENT_SYNTHETIC',status:'failed',attempts:2,retriesRemaining:0,
+                    canRestorePlanA:a,planAFromFacts:!a,lastErrorCode:'AI_PROVIDER_OUTPUT_LIMIT',
+                    sectionProgress:{total:6,current,completed:['cover','scoreAnalysis','baseline',...(a?[]:['planA'])],
+                        remaining:a?['planB','conclusion']:['conclusion']}}
+            });
+        },current);
+        await refresh.click();
+        await expect(status).not.toContainText(/남은 재시도|마지막 복구 기회|재시도 한도/);
+    };
+    await fail('planA');
+    const recover=panel.getByRole('button',{name:'기존 자료로 플랜 A 복구',exact:true});
+    await expect(status.getByText('저장됨',{exact:true})).toHaveCount(3);
+    await expect(panel.locator('#consultingReportGenerationHint')).toContainText('조사서 우선순위');
+    for (const width of [320,390,427,1280]) {
+        await page.setViewportSize({width,height:844});
+        await expect(recover).toBeEnabled();
+        await expect.poll(()=>panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+        expect((await recover.boundingBox()).height).toBeGreaterThanOrEqual(44);
+        await recover.evaluate(el=>el.scrollIntoView({block:'center'}));
+        await page.screenshot({path:testInfo.outputPath('plan-a-'+width+'.png'),scale:'css'});
+    }
+    await recover.click();
+    await expect(status).toContainText('생성 대기 중');
+    for (let i=1;i<=4;i++) {
+        await fail('planB');
+        await expect(status).toContainText('플랜 A는 확정된 지원 자료');
+        await expect(status.getByText('저장됨',{exact:true})).toHaveCount(4);
+        expect(await queue()).toHaveLength(i);
+        await panel.getByRole('button',{name:'플랜 B 재시도',exact:true}).click();
+        await expect(status).toContainText('생성 대기 중');
+    }
+    const jobs=await queue();
+    expect(jobs).toHaveLength(5);
+    for(const job of jobs) {
+        expect(job).toMatchObject({retry:true,reviewSession:jobs[0].reviewSession,planC:jobs[0].planC});
+        expect(job).not.toHaveProperty('recoverJobId');
+    }
 });
