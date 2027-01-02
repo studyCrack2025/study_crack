@@ -359,6 +359,11 @@ const directoryGrid = (() => {
         displayName.id = description;
         link.setAttribute('aria-describedby', description);
         link.append(displayName,text('span',item.phoneMask || '연락처 확인 필요','directory-phone'));
+        if (!v.calc && ['DEV','PROD'].includes(item.recordStage)) {
+            const env = text('span', item.recordStage === 'DEV' ? '개발 접수 · DEV' : '운영 접수 · PROD', 'directory-environment');
+            env.dataset.stage = item.recordStage;
+            link.append(env);
+        }
         if (!v.calc && !item.readOnly && item.referenceStatus) {
             const badge = text('span','','directory-reference');
             displayConsultingReferenceStatus(badge,item.referenceStatus,'진학사 · ');

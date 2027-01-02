@@ -1006,7 +1006,10 @@ async function showConsultingStudentTab(requested) {
         } else setConsultingScheduleStatus('이 단계에서는 서면상담 신규 배정이 필요하지 않습니다.');
         return;
     }
-    if (consultingWorkspaceLoadedTabs.has(tab)) return;
+    if (consultingWorkspaceLoadedTabs.has(tab)) {
+        if (tab === 'report' && typeof resumeReportContentPolling === 'function') resumeReportContentPolling();
+        return;
+    }
     if (tab === 'report' && typeof loadConsultingReportSource === 'function') {
         consultingWorkspaceLoadedTabs.add(tab);
         const loaded = await loadConsultingReportSource(data.case.caseId);
