@@ -206,7 +206,7 @@ function renderConsultingReportReviewControls(workspace) {
         state.lockRef = null;
     }
     const own = Boolean(consultingReportReviewSession());
-    panel.hidden = !enabled || !(shared || own || holder);
+    panel.hidden = !enabled || !(shared || own || holder) || (!own && isStudentReportPdf(workspace?.pdf));
     const start = reportContentNode('consultingReportReviewStart');
     const waiting = reportAdmissionUnavailable(consultingReportSource?.reportFacts);
     const other = holder && workspace.reviewLock.mine === false;
@@ -450,7 +450,8 @@ function renderConsultingReportContent(workspace) {
         labels.processing = count + ' · ' + progress.name + ' 작성 중';
     }
     const unverified = workspace.status === 'stale' && reportAdmissionUnavailable(consultingReportSource?.reportFacts);
-    if (workspace.reviewGeneration?.mode === 'recovery' && !workspace.canGenerateReview && workspace.status === 'failed')
+    if (isStudentReportPdf(workspace.pdf)) reportContentMessage('');
+    else if (workspace.reviewGeneration?.mode === 'recovery' && !workspace.canGenerateReview && workspace.status === 'failed')
         reportContentMessage(failure + ' 복구 전 지원 포트폴리오의 빈 자리, 성적 자료 및 검수 권한을 확인해주세요.', 'error');
     else if (workspace.reviewGeneration?.mode === 'blocked' && workspace.status === 'failed')
         reportContentMessage(failure + ' 현재 작성 기준으로 요청할 수 없습니다. 생성 상태와 지원 플랜을 확인해주세요.', 'error');
@@ -459,7 +460,7 @@ function renderConsultingReportContent(workspace) {
     if (workspace.externalPdf && typeof resetConsultingReportRevisions === 'function') resetConsultingReportRevisions();
     else if (typeof bindConsultingReportRevisions === 'function') bindConsultingReportRevisions(workspace);
     if (typeof bindConsultingReportApprovals === 'function') bindConsultingReportApprovals(workspace);
-    if (workspace.externalPdf) reportContentMessage('외부 PDF 첨부 완료', 'success');
+    if (workspace.externalPdf && !isStudentReportPdf(workspace.pdf)) reportContentMessage('외부 PDF 첨부 완료', 'success');
     if (workspace.shared) reportContentNode('consultingReportApprovalPanel').hidden = true;
     if (typeof bindConsultingReportPdf === 'function') bindConsultingReportPdf(workspace);
     const content = workspace.record?.content;

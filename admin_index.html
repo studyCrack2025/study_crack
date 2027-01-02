@@ -1151,7 +1151,7 @@
                                 <p id="consultingExternalPdfWarning" class="consulting-report-warning" hidden>교체하면 이전 PDF의 승인과 2인 발송 동의가 모두 무효가 됩니다.</p>
                                 <p id="consultingExternalPdfStatus" class="consulting-status" role="status" aria-live="polite"></p>
                                 <button id="consultingExternalPdfUpload" type="button" disabled class="consulting-btn consulting-btn-primary" onclick="attachConsultingExternalPdf()">PDF 첨부 후 검수하기</button>
-                                <p class="consulting-caption">담당자가 각자 원본을 다운로드하고 검수합니다. 3명 승인 또는 2명 승인과 두 사람의 별도 동의 후 직접 전송하세요.</p>
+                                <p class="consulting-caption">담당자가 각자 원본을 다운로드하고 검수합니다. 아래 최종 검수에서 승인과 전송 조건을 확인하세요.</p>
                             </div>
                         </section>
                         <section data-report-stage="preview" aria-labelledby="consultingReportContentTitle" hidden>
@@ -1226,11 +1226,6 @@
                         </section>
                         <section id="consultingReportPdfPanel" class="consulting-report-pdf-panel" aria-labelledby="consultingReportPdfTitle" aria-busy="false" hidden>
                             <div class="consulting-heading-row"><div><h4 id="consultingReportPdfTitle">승인 본문 · 6페이지 PDF</h4><p id="consultingReportPdfSummary" class="consulting-caption">표지 · 점수 분석 · 기준 지원 범위 · 플랜 A · 플랜 B/C · 최종 제안</p></div><button id="consultingReportPdfRefresh" type="button" class="consulting-btn consulting-btn-secondary" onclick="refreshConsultingReportPdf()">PDF 상태 확인</button></div>
-                            <section id="consultingReportCorrectionPanel" class="consulting-report-pdf-approval" hidden aria-labelledby="consultingReportCorrectionTitle">
-                                <h5 id="consultingReportCorrectionTitle">공개 후 보고서 정정</h5><p id="consultingReportCorrectionMeta" class="consulting-caption"></p><p id="consultingReportCorrectionReason"></p><ul id="consultingReportCorrectionChanges"></ul>
-                                <div id="consultingReportCorrectionFields"><label for="consultingReportCorrectionCategory">정정 종류</label><select id="consultingReportCorrectionCategory"><option value="text">본문 설명·표현</option><option value="source">조사서·상담 반영</option><option value="numbers">성적·지원 플랜</option><option value="layout">서식·문장 길이</option></select><label for="consultingReportCorrectionInput">정정 사유 (학생에게 공개, 10자 이상)</label><textarea id="consultingReportCorrectionInput" maxlength="1000" rows="3" oninput="updateConsultingReportPdfButtons()" placeholder="무엇을 왜 바로잡는지 학생이 이해할 수 있게 적어주세요. 개인정보는 입력하지 마세요."></textarea><button id="consultingReportCorrectionStart" type="button" class="consulting-btn consulting-btn-secondary" onclick="startConsultingReportCorrection()" disabled>정정 작업 시작</button></div>
-                                <p id="consultingReportCorrectionGuide" class="consulting-caption"></p><p id="consultingReportCorrectionStatus" class="consulting-status" role="status" aria-live="polite"></p>
-                            </section>
                             <p id="consultingReportPdfStatus" class="consulting-status" role="status" aria-live="polite"></p>
                             <section id="consultingReportPageReview" aria-label="보고서 페이지 검수" hidden>
                                 <nav class="consulting-report-page-nav" aria-label="PDF 페이지 선택">
@@ -1274,8 +1269,35 @@
                                 <p id="consultingReportPdfProtectedHint" class="consulting-caption" hidden>승인 철회와 학생 전송은 검수를 시작한 담당자만 할 수 있습니다.</p>
                                 <div class="consulting-actions"><button id="consultingReportPdfApprove" type="button" class="consulting-btn consulting-btn-primary" onclick="submitConsultingReportPdfApproval()" disabled>내 역할로 PDF 승인</button><button id="consultingReportPdfPublish" type="button" class="consulting-btn consulting-btn-primary" onclick="publishConsultingReportPdf()" disabled>학생에게 보고서 전송</button></div>
                                 <div id="consultingReportPdfWithdrawFields" hidden><label for="consultingReportPdfWithdrawReason">PDF 승인 철회 사유</label><textarea id="consultingReportPdfWithdrawReason" maxlength="1500" rows="2" oninput="updateConsultingReportPdfButtons()"></textarea><button id="consultingReportPdfWithdraw" type="button" class="consulting-btn consulting-btn-secondary" onclick="submitConsultingReportPdfApproval(true)" disabled>본인 PDF 승인 철회</button></div>
-                                <p class="consulting-caption">PDF가 바뀌면 기존 승인과 2인 발송 동의가 모두 초기화됩니다. 전송 버튼을 누르면 학생 페이지에 공개하고 카카오톡·이메일로 안내합니다.</p>
+                                <p id="consultingReportPdfPublishGuide" class="consulting-caption">PDF가 바뀌면 기존 승인과 2인 발송 동의가 모두 초기화됩니다. 전송 버튼을 누르면 학생 페이지에 공개하고 카카오톡·이메일로 안내합니다.</p>
                                 <ul id="consultingReportPdfDelivery" class="consulting-report-pdf-delivery"></ul>
+                            </section>
+                            <section id="consultingReportCorrectionPanel" class="consulting-report-pdf-approval" hidden aria-labelledby="consultingReportCorrectionTitle">
+                                <h5 id="consultingReportCorrectionTitle">공개 후 보고서 정정</h5>
+                                <p id="consultingReportCorrectionMeta" class="consulting-caption"></p>
+                                <p id="consultingReportCorrectionReason"></p>
+                                <ul id="consultingReportCorrectionChanges"></ul>
+                                <p id="consultingReportCorrectionGuide" class="consulting-caption"></p>
+                                <div id="consultingReportCorrectionFields">
+                                    <div class="consulting-correction-field">
+                                        <label for="consultingReportCorrectionCategory">정정 종류</label>
+                                        <select id="consultingReportCorrectionCategory" class="consulting-correction-control">
+                                            <option value="text">본문 설명·표현</option>
+                                            <option value="source">조사서·상담 반영</option>
+                                            <option value="numbers">성적·지원 플랜</option>
+                                            <option value="layout">서식·문장 길이</option>
+                                        </select>
+                                    </div>
+                                    <div class="consulting-correction-field">
+                                        <label for="consultingReportCorrectionInput">정정 사유 <span>학생에게 공개 · 10자 이상</span></label>
+                                        <textarea id="consultingReportCorrectionInput" class="consulting-correction-control" maxlength="1000" rows="3" oninput="updateConsultingReportPdfButtons()" aria-describedby="consultingReportCorrectionHelp" placeholder="무엇을 왜 바로잡는지 적어주세요."></textarea>
+                                    </div>
+                                    <div class="consulting-correction-footer">
+                                        <span id="consultingReportCorrectionHelp" class="consulting-caption">개인정보는 입력하지 마세요.</span>
+                                        <button id="consultingReportCorrectionStart" type="button" class="consulting-btn consulting-btn-secondary" onclick="startConsultingReportCorrection()" disabled>정정 작업 시작</button>
+                                    </div>
+                                </div>
+                                <p id="consultingReportCorrectionStatus" class="consulting-status" role="status" aria-live="polite"></p>
                             </section>
                             <details class="consulting-report-pdf-ledger"><summary>이전에 생성한 PDF</summary><ul id="consultingReportPdfHistory"></ul><button id="consultingReportPdfMore" type="button" class="consulting-btn consulting-btn-secondary" onclick="refreshConsultingReportPdf(true)" hidden>이전 PDF 더 보기</button></details>
                         </section>
