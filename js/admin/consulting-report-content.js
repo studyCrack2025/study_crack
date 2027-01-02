@@ -7,14 +7,44 @@ let consultingReportContentPollingPaused = false;
 let consultingReportReview = { caseId: null, session: null, owned: false, expiresAt: 0, renewing: false, lastTouch: 0 };
 const reportContentNode = id => document.getElementById(id);
 const reportContentMessage = (text, state = '') => consultingWorkspaceStatus('consultingReportContentStatus', text, state);
-const reportContentErrors = { AI_DISABLED: 'AI 생성이 중지돼 있습니다. 운영 설정을 확인해주세요.', AI_SECRET_UNAVAILABLE: 'AI 연결 설정을 확인하지 못했습니다.', AI_SECRET_INVALID: 'AI 연결 설정을 확인해주세요.', AI_PROVIDER_HTTP_401: 'AI 인증 설정을 확인해주세요.', AI_PROVIDER_HTTP_429: 'AI 사용 한도 또는 요청량을 확인해주세요.', AI_PROVIDER_TIMEOUT: 'AI 응답 시간이 초과됐습니다.', AI_PROVIDER_INCOMPLETE: '본문 생성을 마치지 못했습니다.', AI_PROVIDER_REFUSAL: '제공된 자료로 본문을 생성하지 못했습니다.', AI_CONTENT_SOURCE_CHANGED: '작성 기준이나 담당 권한이 변경되었습니다.', AI_CONTENT_UNSUPPORTED_CLAIM: '수치·표현 검사를 통과하지 못했습니다.', AI_CONTENT_REFERENCE_INVALID: '본문 근거 연결을 확인해야 합니다.', AI_CONTENT_SOURCE_NOT_REFLECTED: '상담에서 확인한 조건이나 답변을 관련 문단에서 찾지 못했습니다.', AI_CONTENT_ANALYSIS_REQUIRED: '과목별 분석이나 플랜 비교 근거를 확인하지 못했습니다.', AI_CONTENT_PII_DETECTED: '상담 정리에 포함된 개인정보를 확인해주세요.' };
+const reportSectionNames = Object.freeze({cover:'전략 요약', scoreAnalysis:'성적 분석', baseline:'성적 기준 지원 범위', planA:'플랜 A', planB:'플랜 B', planC:'플랜 C', conclusion:'최종 권고', unresolvedItems:'미결 사항'});
+function reportSectionProgress(workspace) {
+    const p = workspace?.job?.sectionProgress;
+    if (!p || !['pending','processing','failed'].includes(workspace.status) || !Array.isArray(p.completed) || !Array.isArray(p.remaining)) return null;
+    const keys = [...p.completed, p.current, ...p.remaining];
+    if (keys.length !== p.total || new Set(keys).size !== p.total || !keys.every(key => Object.hasOwn(reportSectionNames,key))) return null;
+    return { ...p, name:reportSectionNames[p.current], keys };
+}
+function showReportSections(workspace, progress) {
+    const list = reportFactElement('span', undefined, 'consulting-report-section-list');
+    list.setAttribute('role','list');
+    list.setAttribute('aria-label','항목별 작성 상태');
+    for (const key of progress.keys) {
+        const stage = progress.completed.includes(key) ? 'saved' : key === progress.current ? workspace.status : 'waiting';
+        const label = { saved:'저장됨', failed:'실패', pending:workspace.job.lastErrorCode ? '재시도 예정' : '작성 예정', processing:'작성 중', waiting:'대기' }[stage];
+        const item = reportFactElement('span');
+        item.dataset.step = stage;
+        item.setAttribute('role','listitem');
+        item.append(reportFactElement('span',reportSectionNames[key]),reportFactElement('strong',label));
+        list.append(item);
+    }
+    reportContentNode('consultingReportContentStatus').append(list);
+}
+const reportContentErrors = {
+    AI_PROVIDER_OUTPUT_LIMIT: 'AI 응답이 길이 한도에 도달해 작성이 중단됐습니다.',
+    AI_CONTENT_SECTION_INVALID: '작성한 항목이 현재 지원 플랜과 일치하지 않습니다.',
+    AI_CONTENT_EDITORIAL_INVALID: '작성한 문단의 길이나 구성이 보고서 형식에 맞지 않습니다.',
+    AI_CONTENT_RETRIES_EXHAUSTED: '자동 재시도가 끝났습니다.',
+    AI_DISABLED: 'AI 생성이 중지돼 있습니다. 운영 설정을 확인해주세요.', AI_SECRET_UNAVAILABLE: 'AI 연결 설정을 확인하지 못했습니다.', AI_SECRET_INVALID: 'AI 연결 설정을 확인해주세요.', AI_PROVIDER_HTTP_401: 'AI 인증 설정을 확인해주세요.', AI_PROVIDER_HTTP_429: 'AI 사용 한도 또는 요청량을 확인해주세요.', AI_PROVIDER_TIMEOUT: 'AI 응답 시간이 초과됐습니다.', AI_PROVIDER_INCOMPLETE: '본문 생성을 마치지 못했습니다.', AI_PROVIDER_REFUSAL: '제공된 자료로 본문을 생성하지 못했습니다.', AI_CONTENT_SOURCE_CHANGED: '작성 기준이나 담당 권한이 변경되었습니다.', AI_CONTENT_UNSUPPORTED_CLAIM: '수치·표현 검사를 통과하지 못했습니다.', AI_CONTENT_REFERENCE_INVALID: '본문 근거 연결을 확인해야 합니다.', AI_CONTENT_SOURCE_NOT_REFLECTED: '상담에서 확인한 조건이나 답변을 관련 문단에서 찾지 못했습니다.', AI_CONTENT_ANALYSIS_REQUIRED: '과목별 분석이나 플랜 비교 근거를 확인하지 못했습니다.', AI_CONTENT_PII_DETECTED: '상담 정리에 포함된 개인정보를 확인해주세요.' };
 function reportFailureText(workspace) {
     const job = workspace.job, issue = job?.validationIssue;
-    const section = ({cover:'전략 요약', scoreAnalysis:'성적 분석', baseline:'성적 기준 지원 범위', planA:'플랜 A', planB:'플랜 B', planC:'플랜 C', conclusion:'최종 권고', unresolvedItems:'미결 사항'})[issue?.section];
+    const section = Object.hasOwn(reportSectionNames,issue?.section) && reportSectionNames[issue.section];
     const reason = ({number_or_percent:'근거에 연결되지 않은 수치가 있습니다.', restricted_expression:'합격 보장 등 단정적인 표현이 있습니다.',
         university_name:'대학명이 지원 자료와 일치하지 않습니다.', markup_or_link:'허용되지 않는 링크나 기호가 있습니다.'})[issue?.reason];
     if (section && reason && Number.isSafeInteger(issue.paragraph)) return section + ' ' + issue.paragraph + '번째 문단에 ' + reason;
-    return reportContentErrors[job?.lastErrorCode] || '생성을 완료하지 못했습니다. 작성 자료와 AI 연결을 확인해주세요.';
+    const name = reportSectionProgress(workspace)?.name;
+    const reasonText = reportContentErrors[job?.lastErrorCode] || '본문 작성을 마치지 못했습니다.';
+    return name ? name + ' · ' + reasonText : reasonText;
 }
 function syncReportProgress(workspace) {
     if (!workspace || !consultingReportSource?.caseId || typeof consultingWorkspaceStudent === 'undefined'
@@ -43,6 +73,30 @@ function resetConsultingReportContent(preserveRevisions = false) {
     if (!preserveRevisions && typeof resetConsultingReportRevisions === 'function') resetConsultingReportRevisions();
     reportContentMessage(''); updateConsultingReportContentButtons();
 }
+// Only a one-use version hint survives a reload. Never store the review session.
+const reviewReloadKey = 'sc.review.reload.v1';
+let reviewReloadRef = null;
+try {
+    if (performance.getEntriesByType('navigation')[0]?.type === 'reload') reviewReloadRef = sessionStorage.getItem(reviewReloadKey);
+    sessionStorage.removeItem(reviewReloadKey);
+} catch {}
+window.addEventListener('pagehide', event => {
+    const state = consultingReportReview;
+    if (!event.persisted && state.lockRef && consultingReportReviewSession()) {
+        try { sessionStorage.setItem(reviewReloadKey, state.lockRef); } catch {}
+    }
+}, true);
+
+function reportReviewHolder(workspace) {
+    const lock = workspace?.reviewLock;
+    if (!lock || !(Date.parse(lock.expiresAt) > Date.now())) return null;
+    const mine = lock.mine === true || (lock.mine == null && lock.owner?.startsWith('[내 계정] '));
+    const role = lock.role || (mine ? workspace.approval?.ownRole : null);
+    const legacyName = !mine && lock.mine == null && !/^관리자-\d+$/.test(lock.owner) ? lock.owner : null;
+    const name = ['CEO','CTO','CMO'].includes(role) ? role : legacyName || '역할 미지정 관리자';
+    const ref = mine && /^[a-f0-9]{64}$/.test(lock.lockRef) ? lock.lockRef : null;
+    return { mine, name, ref, expiresAt:Date.parse(lock.expiresAt) };
+}
 function consultingReportReviewSession() {
     const state = consultingReportReview;
     return state.caseId === consultingReportSource?.caseId && state.owned && state.expiresAt > Date.now() ? state.session : null;
@@ -64,15 +118,38 @@ function renderConsultingReportReviewControls(workspace) {
         clearTimeout(consultingReportReview.timer);
         consultingReportReview = { caseId, session: null, owned: false, expiresAt: 0, renewing: false, lastTouch: 0 };
     }
-    const lock = workspace?.reviewLock;
-    const online = lock && Date.parse(lock.expiresAt) > Date.now();
+    const holder = reportReviewHolder(workspace);
+    const state = consultingReportReview;
+    if (state.owned && (!holder || holder.ref !== state.lockRef || workspace.reviewLock.mine === false)) {
+        state.owned = false;
+        state.session = null;
+        state.lockRef = null;
+    }
     const own = Boolean(consultingReportReviewSession());
-    panel.hidden = !enabled || !(shared || own || online);
+    panel.hidden = !enabled || !(shared || own || holder);
     const start = reportContentNode('consultingReportReviewStart');
-    start.textContent = own ? '검수 종료' : '검수 시작';
     const waiting = reportAdmissionUnavailable(consultingReportSource?.reportFacts);
-    start.disabled = consultingReportReview.renewing || waiting && !own;
-    reportContentNode('consultingReportReviewHolder').textContent = waiting ? '입시자료를 다시 확인한 뒤 검수할 수 있습니다.' : own ? '내가 검수 중' : online ? `${lock.owner}님이 검수 중 · 읽기 전용` : '검수를 시작하면 수정하고 승인할 수 있습니다.';
+    const other = holder && workspace.reviewLock.mine === false;
+    start.textContent = own ? '검수 종료' : holder?.ref ? '이 탭에서 이어받기' : other ? '검수 중' : '검수 시작';
+    start.disabled = state.renewing || other || waiting && !own;
+    const mine = (holder?.name || '관리자') + ' · 나';
+    reportContentNode('consultingReportReviewHolder').textContent = waiting ? '입시자료를 다시 확인한 뒤 검수할 수 있습니다.'
+        : own ? mine + ' · 이 탭에서 검수 중'
+        : holder?.mine ? mine + (holder.ref ? ' · 이전 검수가 남아 있습니다.' : ' · 이전 검수 세션이 남아 있습니다.')
+        : holder ? holder.name + '님이 검수 중 · 읽기 전용' : '검수를 시작하면 수정하고 승인할 수 있습니다.';
+    clearTimeout(state.timer);
+    if (holder) state.timer = setTimeout(() => {
+        if (state !== consultingReportReview) return;
+        state.owned = false;
+        renderConsultingReportReviewControls(consultingReportContent);
+        updateConsultingReportSourceButtons();
+        refreshConsultingReportPageItems();
+    }, Math.max(0,holder.expiresAt - Date.now()) + 20);
+    if (reviewReloadRef && workspace && enabled) {
+        const resume = !own && !waiting && holder?.ref === reviewReloadRef;
+        reviewReloadRef = null;
+        if (resume) void changeConsultingReportReviewLock('resume', true);
+    }
     const options = workspace?.strategyTemplate ? [] : workspace?.planC || [], choices = reportContentNode('consultingReportReviewPlanCChoices');
     reportContentNode('consultingReportReviewPlanC').hidden = !enabled || !options.length;
     const key = JSON.stringify([caseId,workspace?.sourceDigest,workspace?.factsDigest,workspace?.job?.jobId,options.map(x => [x.id,x.included])]);
@@ -89,24 +166,40 @@ async function changeConsultingReportReviewLock(action = consultingReportReviewS
     const state = consultingReportReview, caseId = consultingReportSource?.caseId;
     if (!caseId || state.caseId !== caseId || state.renewing) return false;
     if (action === 'start' && reportAdmissionUnavailable(consultingReportSource.reportFacts)) return false;
-    state.session ||= crypto.randomUUID();
-    state.renewing = true; state.lastTouch = Date.now();
+    const holder = reportReviewHolder(consultingReportContent);
+    if (action === 'start' && holder?.ref && !consultingReportReviewSession()) {
+        if (!confirm('내 계정의 검수를 이 탭에서 이어받을까요? 이전 탭은 읽기 전용으로 바뀌며 저장하지 않은 내용은 옮겨지지 않습니다.')) return false;
+        action = 'resume';
+    }
+    if (action === 'resume' && !holder?.ref) return false;
+    if (action === 'renew' && !state.lockRef) action = 'start';
+    const session = action === 'resume' ? crypto.randomUUID() : state.session || crypto.randomUUID();
+    state.renewing = true;
+    state.lastTouch = Date.now();
+    renderConsultingReportReviewControls(consultingReportContent);
+    updateConsultingReportContentButtons();
     try {
-        const result = await requestConsultingAdmin('admin_change_report_review_lock', { caseId, reviewSession: state.session, action });
+        const result = await requestConsultingAdmin('admin_change_report_review_lock', {
+            caseId, reviewSession:session, action, ...(action === 'resume' ? {expectedLock:holder.ref} : {})
+        });
         if (state !== consultingReportReview || consultingReportSource?.caseId !== caseId || result.caseId !== caseId) return false;
         state.owned = result.owned === true;
+        state.session = state.owned ? session : null;
+        state.lockRef = state.owned ? result.lock?.lockRef || null : null;
         state.expiresAt = Date.parse(result.lock?.expiresAt) || 0;
         if (consultingReportContent) consultingReportContent.reviewLock = result.lock;
-        clearTimeout(state.timer);
-        if (!quiet && action === 'start' && !state.owned) {
-            reportContentMessage('다른 관리자나 다른 탭에서 검수 중입니다. 검수 종료 후 다시 시도해주세요.', 'error');
+        if (action !== 'end' && !state.owned) {
+            const current = reportReviewHolder(consultingReportContent);
+            const message = current?.mine ? '내 계정의 검수 탭이 바뀌었습니다. 이 탭에서 이어받을 수 있습니다.'
+                : result.lock?.mine === false ? current?.name + '님이 검수 중입니다. 검수가 끝난 뒤 시도해주세요.'
+                : current ? '다른 관리자나 다른 탭에서 검수 중입니다. 검수 종료 후 다시 시도해주세요.' : '검수가 종료됐습니다. 다시 시작해주세요.';
+            reportContentMessage(message, 'error');
         }
-        if (state.owned) state.timer = setTimeout(() => {
-            if (state === consultingReportReview) { state.owned = false; renderConsultingReportReviewControls(consultingReportContent); updateConsultingReportSourceButtons(); refreshConsultingReportPageItems(); }
-        }, Math.max(0, state.expiresAt - Date.now()));
         return state.owned;
     } catch (error) {
-        if (!quiet && state === consultingReportReview) reportContentMessage(error.message || '검수 상태를 변경하지 못했습니다.', 'error');
+        if (state === consultingReportReview && action === 'resume') {
+            reportContentMessage('검수를 이어받지 못했습니다. 생성 상태 확인을 누른 뒤 다시 시도해주세요. 새 생성 요청은 보내지 않았습니다.', 'error');
+        } else if (!quiet && state === consultingReportReview) reportContentMessage(error.message || '검수 상태를 변경하지 못했습니다.', 'error');
         return false;
     } finally {
         if (state === consultingReportReview) {
@@ -115,7 +208,7 @@ async function changeConsultingReportReviewLock(action = consultingReportReviewS
     }
 }
 function touchConsultingReportReview() {
-    if (consultingReportReviewSession() && Date.now() - consultingReportReview.lastTouch >= 60000) void changeConsultingReportReviewLock('start', true);
+    if (consultingReportReviewSession() && Date.now() - consultingReportReview.lastTouch >= 60000) void changeConsultingReportReviewLock('renew', true);
 }
 function reportGenerationMode(workspace) {
     if (workspace?.reviewWorkflow !== true) return 'legacy';
@@ -159,7 +252,7 @@ function reportReviewGeneration(workspace) {
     if (mode === 'recovery' && allowed) {
         title = '기존 플랜으로 보고서 복구';
         label = '기존 플랜으로 복구 생성';
-        hint = '일반 재시도 한도를 모두 사용했습니다. 상담 내용과 각 군의 대학·학과를 바꾸지 않고 검수용 보고서를 한 번 더 만듭니다.';
+        hint = '이전 초안의 상담 내용과 각 군의 대학·학과를 유지해 검수판을 만듭니다.';
     } else if (replacing) {
         title = '작성 기준 변경';
         label = '변경한 기준으로 새로 만들기';
@@ -175,7 +268,27 @@ function reportReviewGeneration(workspace) {
         title = '검수용 보고서';
         hint = running ? '작업을 진행하고 있습니다.' : '작성 자료와 생성 상태를 확인해주세요.';
     }
+    const progress = reportSectionProgress(workspace);
+    if (!replacing && progress && ['retry','recovery'].includes(mode)) {
+        title = progress.name + '부터 이어 쓰기';
+        label = progress.name + (mode === 'recovery' ? ' 복구' : ' 재시도');
+        hint = (progress.completed.length ? '저장한 ' + progress.completed.length + '개 항목은 그대로 유지합니다. ' : '')
+            + (progress.remaining.length ? '실패한 항목을 다시 작성한 뒤 남은 ' + progress.remaining.length + '개를 이어서 작성합니다.' : '실패한 항목만 다시 작성합니다.');
+        if (progress.current === 'planA' && workspace.job?.canRestorePlanA) {
+            label = '기존 자료로 플랜 A 복구';
+            hint = '앞서 저장한 ' + progress.completed.length + '개 항목은 유지합니다. 확정한 대학·학과와 점수, 조사서 우선순위로 플랜 A를 작성한 뒤 남은 항목을 이어 씁니다.';
+        }
+    } else if (mode === 'retry' && !replacing && workspace.job?.lastErrorCode === 'AI_PROVIDER_OUTPUT_LIMIT') {
+        hint = '이전 요청이 길이 한도에 도달해 저장된 항목이 없습니다. 기존 지원 플랜으로 첫 항목부터 다시 작성합니다.';
+    }
     const risks = (policy?.riskPlans || []).filter(key => ['A','B'].includes(key));
+    const holder = reportReviewHolder(workspace);
+    if (allowed && holder?.ref && !consultingReportReviewSession()) {
+        label = mode === 'retry' && !replacing && !workspace.job?.canRestorePlanA ? '검수 이어받고 ' + (progress?.name || '본문') + ' 재시도' : '검수 이어받고 ' + label;
+        hint += ' 이전 검수를 이 탭으로 옮긴 뒤 요청합니다.';
+    } else if (allowed && holder && workspace.reviewLock.mine === false) {
+        hint = holder.name + '님이 검수 중입니다. 검수가 끝나면 생성 상태를 확인한 뒤 요청해주세요.';
+    }
     if (allowed && risks.length) hint += ' ' + risks.map(key => key + '안').join('·') + '은 위험 배분 기준을 충족하지 않습니다. 합격선과 확률은 그대로 표시됩니다.';
     return { mode, canPrepare, allowed, replacing, title, label, hint, planC, confirmRisk: risks.length > 0 };
 }
@@ -189,7 +302,8 @@ function updateConsultingReportContentButtons() {
     const unavailable = blocked || consultingReportPortfolioBusy || reportAdmissionUnavailable(consultingReportSource?.reportFacts)
         || Boolean(reportContentNode('consultingReportSummaryVersion')?.value);
     button.hidden = mode === 'draft' || review && !action.allowed;
-    button.disabled = unavailable || (mode !== 'legacy' && (consultingReportReview.renewing || unsaved || consultingReportContentPollingPaused))
+    const heldByOther = review && consultingReportContent.reviewLock?.mine === false && Boolean(reportReviewHolder(consultingReportContent));
+    button.disabled = heldByOther || unavailable || (mode !== 'legacy' && (consultingReportReview.renewing || unsaved || consultingReportContentPollingPaused))
         || (review ? !action.allowed : consultingReportContent?.canGenerate !== true);
     reportContentNode('consultingReportReviewPlanC').disabled = unavailable || !action?.canPrepare || action.mode === 'recovery' || unsaved;
     reportContentNode('consultingReportGenerationHint').classList.toggle('consulting-report-warning', Boolean(action?.allowed && (action.confirmRisk || action.mode === 'recovery')));
@@ -221,19 +335,25 @@ function reportContentParagraph(parent, paragraph, evidence) {
     parent.append(block);
 }
 function renderConsultingReportContent(workspace) {
+    const progress = reportSectionProgress(workspace);
+    if (progress && progress.current !== consultingReportContent?.job?.sectionProgress?.current) consultingReportContentPolls = 0;
     consultingReportContent = workspace || null; clearTimeout(consultingReportContentPoll); consultingReportContentPoll = null;
     const root = reportContentNode('consultingReportContentResult'); if (!root) return; root.replaceChildren();
     renderConsultingReportReviewControls(workspace);
     if (!workspace) { reportContentMessage('최신 본문 생성 기능이 적용됐는지 확인해주세요.'); updateConsultingReportContentButtons(); return; }
     syncReportProgress(workspace);
-    const remaining = workspace.job?.retriesRemaining;
-    const failure = reportFailureText(workspace) + (workspace.status === 'failed' && remaining > 0 ? ' 남은 재시도 ' + remaining + '회.' : '');
+    const failure = (workspace.status === 'failed' ? '이전 생성 실패 · ' : '') + reportFailureText(workspace);
     const labels = { not_generated: workspace.reviewWorkflow && workspace.canGenerateReview ? '' : workspace.canGenerate ? '준비된 자료로 본문을 생성할 수 있습니다.' : '작성 기준 고정과 점수·지원 플랜 계산을 먼저 마쳐주세요.', pending: workspace.job?.lastErrorCode ? failure + ' 잠시 후 다시 확인합니다.' : '생성 대기 중입니다. 잠시 후 자동으로 상태를 확인합니다.', processing: '조사서·상담 내용과 플랜을 반영해 본문을 작성하고 있습니다.', failed: failure, stale: '현재 자료와 다른 기준의 작업입니다. 최신 작성 기준과 계산 결과를 확인해주세요.', completed: `본문 ${workspace.record?.revision || ''} · 내부 검수 필요` };
+    if (progress) {
+        const count = progress.completed.length + '/' + progress.total + '개 저장';
+        labels.pending = count + ' · ' + (workspace.job.lastErrorCode ? failure + ' 이 항목만 자동으로 다시 시도합니다.' : progress.name + ' 작성 대기 중');
+        labels.processing = count + ' · ' + progress.name + ' 작성 중';
+    }
     const unverified = workspace.status === 'stale' && reportAdmissionUnavailable(consultingReportSource?.reportFacts);
     if (workspace.reviewGeneration?.mode === 'recovery' && !workspace.canGenerateReview && workspace.status === 'failed')
         reportContentMessage(failure + ' 복구 전 지원 포트폴리오의 빈 자리, 성적 자료 및 검수 권한을 확인해주세요.', 'error');
     else if (workspace.reviewGeneration?.mode === 'blocked' && workspace.status === 'failed')
-        reportContentMessage(failure + ' 재시도 한도에 도달했습니다. 작성 자료와 실패 원인을 확인해주세요.', 'error');
+        reportContentMessage(failure + ' 현재 작성 기준으로 요청할 수 없습니다. 생성 상태와 지원 플랜을 확인해주세요.', 'error');
     else if (unverified) reportContentMessage('입시자료를 다시 확인한 뒤 본문을 생성할 수 있습니다.');
     else reportContentMessage(labels[workspace.status] ?? '본문 상태를 확인해주세요.', ['failed', 'stale'].includes(workspace.status) ? 'error' : workspace.status === 'completed' ? 'success' : '');
     if (typeof bindConsultingReportRevisions === 'function') bindConsultingReportRevisions(workspace);
@@ -261,6 +381,12 @@ function renderConsultingReportContent(workspace) {
     updateConsultingReportContentButtons();
     scheduleConsultingReportContentPoll();
     if (consultingReportContentPolls >= 30 && ['pending', 'processing'].includes(workspace.status)) reportContentMessage('아직 처리 중입니다. 잠시 후 생성 상태 확인을 눌러주세요.');
+    if (workspace.job?.planAFromFacts && (progress || workspace.status === 'completed')) {
+        const status = reportContentNode('consultingReportContentStatus');
+        if (workspace.status === 'completed') status.removeAttribute('data-state');
+        status.append(reportFactElement('span', ' 플랜 A는 확정된 지원 자료와 조사서 우선순위로 작성했습니다. 검수 시 선택 이유를 확인해주세요.'));
+    }
+    if (progress) showReportSections(workspace,progress);
 }
 function scheduleConsultingReportContentPoll() {
     if (reportAdmissionUnavailable(consultingReportSource?.reportFacts)) return;

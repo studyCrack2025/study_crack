@@ -543,7 +543,7 @@ body:has(.consulting-report-portfolio-editor[open], .consulting-baseline-dialog[
 .consulting-portfolio-mode button { min-height:44px; padding:6px 15px; background:transparent; color:#445875; font-size:0.92rem; font-weight:650; border:0; border-radius:8px; }
 .consulting-portfolio-mode button[aria-pressed="true"] { background:#354e8c; color:#fff; }
 .consulting-report-portfolio-editor[data-entry="manual"] .consulting-report-candidate-search, .consulting-report-portfolio-editor[data-entry="manual"] .consulting-report-switches, .consulting-report-portfolio-editor[data-entry="manual"] [data-pane="schools"], .consulting-report-portfolio-editor[data-entry="manual"] [data-pane="units"] { display:none; }
-.consulting-report-portfolio-editor[data-entry="manual"] .consulting-report-browser { --portfolio-action-position:static; grid-template-columns:var(--portfolio-columns,minmax(300px,1fr) minmax(0,1.6fr)); }
+.consulting-report-portfolio-editor[data-entry="manual"] .consulting-report-browser { grid-template-columns:var(--portfolio-columns,minmax(300px,1fr) minmax(0,1.6fr)); }
 .consulting-manual-form { display:grid; gap:12px; padding:12px 4px; }
 .consulting-manual-form p { margin:0; line-height:1.5; }
 .consulting-manual-form label { display:grid; min-width:0; gap:5px; color:#334155; font-size:0.9rem; font-weight:650; }
@@ -562,7 +562,10 @@ body:has(.consulting-report-portfolio-editor[open], .consulting-baseline-dialog[
 #consultingReportSchoolList button:is([aria-pressed="true"],:hover), .consulting-report-switches [aria-pressed="true"] { background:#e6edfc; color:#23488c; font-weight:700; }
 .consulting-report-switches { display:var(--portfolio-tabs,none); }
 .consulting-report-browser [data-pane="compare"]:has(#consultingReportPortfolioComparison:not([hidden])) > p, [data-entry="manual"] [data-pane="compare"] > p { display:none; }
-#consultingReportPortfolioComparison > .consulting-actions { position:var(--portfolio-action-position,sticky); bottom:-10px; gap:8px; margin:0; padding:8px 0; background:#fff; border-top:1px solid #e3eaf6; }
+.consulting-report-browser [data-pane="compare"]:where(:has(.consulting-comparison-body)) { display:flex; flex-direction:column; }
+#consultingReportPortfolioComparison:not([hidden]):has(.consulting-comparison-body) { display:flex; flex-direction:column; min-height:0; flex:1; }
+.consulting-comparison-body { min-height:100px; overflow:auto; overscroll-behavior:contain; }
+#consultingReportPortfolioComparison > .consulting-actions { flex:none; gap:8px; margin:0; padding:8px 0; background:#fff; border-top:1px solid #e3eaf6; }
 #consultingReportPortfolioComparison > .consulting-actions .consulting-btn { padding:8px 10px; }
 .consulting-report-candidate-results li > span:first-child { flex:1 1 195px; min-width:0; overflow-wrap:anywhere; }
 .consulting-candidate-metrics { display:flex; gap:4px 10px; flex-wrap:wrap; align-items:center; margin-top:6px; font-size:13px; line-height:1.5; color:#475569; font-variant-numeric:tabular-nums; }
@@ -585,7 +588,7 @@ body:has(.consulting-report-portfolio-editor[open], .consulting-baseline-dialog[
 .consulting-report-candidate-search input { width:100%; min-width:0; min-height:44px; padding:8px 10px; border:1px solid #bac8dc; border-radius:8px; background:#fff; color:#1e293b; font:inherit; }
 .consulting-report-candidate-results { display:grid; gap:6px; padding:0; list-style:none; }
 .consulting-report-candidate-results li, .consulting-report-exclusion { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; padding:8px; background:#fff; border:1px solid #dce4ef; border-radius:8px; overflow-wrap:anywhere; }
-.consulting-report-candidate-compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px; }
+.consulting-report-candidate-compare { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:8px; margin-top:8px; }
 .consulting-report-exclude-previous { display:flex; align-items:center; gap:8px; min-height:44px; color:#334155; }
 .consulting-report-range-list { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; color:#334155; }
 .consulting-report-range-list dt { font-weight:700; }
@@ -598,7 +601,7 @@ body:has(.consulting-report-portfolio-editor[open], .consulting-baseline-dialog[
 #consultingReportApprovalCount { padding:4px 9px; border-radius:7px; color:#234b87; background:#edf4ff; font-size:.82rem; font-weight:700; font-variant-numeric:tabular-nums; }
 #consultingReportReviewControls:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; min-width:0; }
 [data-shared-review] #consultingReportReviewControls { flex:1 1 290px; }
-#consultingReportReviewHolder { flex:1 1 145px; min-width:0; font-size:.83rem; color:#475569; }
+#consultingReportReviewHolder { flex:1 1 155px; min-width:0; font-size:.9rem; line-height:1.5; font-weight:600; color:#334155; word-break:keep-all; overflow-wrap:anywhere; }
 [data-shared-review] #consultingReportContentStatus[data-state="success"], [data-shared-review] #consultingReportPdfPanel > .consulting-heading-row { display:none; }
 [data-shared-review] #consultingReportReviewBar .consulting-btn, #consultingReportPageReview .consulting-btn-secondary { font-size:.85rem; padding:8px 12px; }
 @media (max-width:1350px) {
@@ -744,6 +747,25 @@ button.consulting-baseline-result:hover, button.consulting-baseline-result:focus
 @supports (grid-template-rows:subgrid) {
     .consulting-report-facts-grid > .consulting-report-fact-card { display:grid; grid-row:span 3; grid-template-rows:subgrid; }
 }
+.consulting-allocation { display:grid; gap:8px; min-width:0; margin:12px 0; padding:clamp(10px,2%,18px); border:1px solid #cbd9ed; border-radius:12px; background:#f4f8fe; color:#253c61; line-height:1.5; overflow-wrap:anywhere; }
+.consulting-allocation > h4 { margin:0 0 4px; color:#152945; font-size:1.08rem; }
+.consulting-allocation-plans { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); gap:10px; }
+.consulting-allocation-card { display:grid; align-content:start; gap:10px; min-width:0; border:1px solid #cbd9ed; border-radius:10px; padding:10px; background:#fff; font-variant-numeric:tabular-nums; }
+.consulting-allocation-head { display:flex; flex-wrap:wrap; gap:4px 12px; justify-content:space-between; align-items:center; font-size:.94rem; }
+.consulting-allocation-card[data-met="true"] .consulting-allocation-head strong, .consulting-agreement-item[data-match="true"] > strong { color:#20563e; }
+.consulting-allocation-warning, .consulting-allocation-card[data-met="false"] .consulting-allocation-head strong, .consulting-agreement-item[data-match="false"] > strong { color:#8a4012; }
+.consulting-allocation-list > div { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:8px; padding:7px 0; border-top:1px solid #e2e8f0; font-size:.88rem; }
+.consulting-allocation-list > div > div { display:grid; min-width:0; gap:2px; color:#445675; word-break:keep-all; }
+.consulting-allocation-list .consulting-report-fact-risk { margin:0; padding:4px 6px; }
+.consulting-allocation-slots { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; text-align:center; font-size:.86rem; }
+.consulting-allocation-slots > div { display:grid; gap:5px; color:#445675; }
+.consulting-allocation-slots .consulting-report-fact-risk { padding:5px 2px; margin:0; word-break:keep-all; }
+.consulting-allocation-preview { display:grid; min-width:0; gap:6px; padding:10px; margin-top:8px; border-radius:10px; background:#eef4fd; color:#223b60; font-size:.88rem; line-height:1.5; overflow-wrap:anywhere; }
+.consulting-allocation-agreement { min-width:0; margin-top:4px; }
+.consulting-allocation-agreement > summary { padding:10px 0; font-weight:700; cursor:pointer; }
+.consulting-agreement-item { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; margin-top:8px; padding:12px; border-radius:9px; background:#fff; border:1px solid #dbe4f1; font-size:.93rem; }
+.consulting-agreement-item > div { display:grid; flex:1 1 270px; min-width:0; gap:4px; color:#364c6a; }
+.consulting-agreement-item > div strong { color:#152945; }
 .consulting-report-review-summary { margin:12px 0 18px; padding:14px; background:#f8fafc; border:1px solid #d8e1ed; border-radius:10px; }
 .consulting-report-review-summary h4 { margin:0 0 6px; }
 .consulting-report-review-summary h4:not(:first-child) { margin-top:14px; }
@@ -880,6 +902,13 @@ button.consulting-baseline-result:hover, button.consulting-baseline-result:focus
 .consulting-report-page-item details[open] small:first-of-type, .consulting-report-page-item details:not([open]) small:last-of-type { display:none; }
 .consulting-report-page-item button { display:block; position:relative; margin:-44px 0 0 auto; }
 #consultingReportGenerationHint.consulting-report-warning { margin:10px 0; padding:12px 14px; border-left:4px solid #ba670e; border-radius:6px; color:#793c0a; background:#fff5e6; line-height:1.65; word-break:keep-all; overflow-wrap:anywhere; }
+#consultingReportContentStatus { min-width:0; line-height:1.6; word-break:keep-all; overflow-wrap:anywhere; }
+.consulting-report-section-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr)); gap:8px; margin:12px 0 18px; font-size:.875rem; }
+.consulting-report-section-list > span { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 12px; min-width:0; border:1px solid #dce4ef; border-radius:8px; background:#f8fafc; color:#475569; }
+.consulting-report-section-list strong { flex:none; font-size:.82rem; }
+.consulting-report-section-list [data-step="saved"] { background:#f0fdf7; color:#176047; border-color:#b8e5cf; }
+.consulting-report-section-list [data-step="failed"] { background:#fff1f2; color:#a31d2c; border-color:#f6b7ba; }
+.consulting-report-section-list :is([data-step="processing"],[data-step="pending"]) { background:#eff6ff; color:#1e4695; border-color:#98b7f7; }
 #consultingReportGenerationActions { display:flex; flex-wrap:wrap; max-width:520px; margin:12px 0; padding-top:12px; gap:10px; }
 #consultingReportGenerationActions button { flex:1 1 215px; min-width:0; max-width:100%; min-height:44px; white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
 #consultingReportReviewPlanC { min-inline-size:0; margin:12px 0; padding:8px 12px; border:1px solid #dce2eb; border-radius:10px; }
