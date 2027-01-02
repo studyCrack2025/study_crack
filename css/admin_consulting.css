@@ -943,6 +943,16 @@ button.consulting-baseline-result:hover, button.consulting-baseline-result:focus
     .consulting-writing > .consulting-report-section-list > span:not(:last-child)::after { top:12px; left:11px; width:2px; height:calc(100% + 10px); }
     .consulting-writing > .consulting-report-section-list strong { margin-left:auto; flex:none; }
 }
+.consulting-report-method { scroll-margin-top:calc(var(--admin-dock-height,100px) + 16px); min-width:0; grid-column:1/-1; max-width:720px; margin:0 0 18px; overflow-wrap:anywhere; }
+.consulting-report-method h3 { margin:0 0 14px; }
+.consulting-report-method-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:8px; }
+.consulting-report-method-options button { min-height:46px; color:#34435d; background:#edf2fa; border:1px solid #cfdaeb; white-space:normal; }
+.consulting-report-method-options button[aria-pressed="true"] { color:#fff; background:#284e94; border-color:#284e94; }
+#consultingExternalPdfFields { margin-top:14px; padding:clamp(12px,3vw,22px); background:#f8faff; border:1px solid #d5dfef; border-radius:12px; line-height:1.6; }
+#consultingExternalPdfFields label { display:block; margin:14px 0 6px; font-weight:700; }
+#consultingExternalPdfFile { box-sizing:border-box; display:block; width:100%; min-width:0; max-width:100%; padding:8px; color:#243858; background:#fff; border:1px dashed #8299bc; border-radius:8px; font-size:1rem; }
+#consultingExternalPdfFile::file-selector-button { min-height:44px; padding:8px 12px; margin-right:10px; background:#e5edfa; color:#19396f; border:0; border-radius:6px; font-weight:700; }
+#consultingExternalPdfUpload { width:100%; margin-top:12px; min-height:48px; white-space:normal; }
 #consultingReportGenerationActions { display:flex; flex-wrap:wrap; max-width:520px; margin:12px 0; padding-top:12px; gap:10px; }
 #consultingReportGenerationActions button { flex:1 1 215px; min-width:0; max-width:100%; min-height:44px; white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
 #consultingReportReviewPlanC { min-inline-size:0; margin:12px 0; padding:8px 12px; border:1px solid #dce2eb; border-radius:10px; }
