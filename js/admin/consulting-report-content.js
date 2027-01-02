@@ -214,8 +214,10 @@ function renderConsultingReportReviewControls(workspace) {
     const mine = (holder?.name || '관리자') + ' · 나';
     reportContentNode('consultingReportReviewHolder').textContent = waiting ? '입시자료를 다시 확인한 뒤 검수할 수 있습니다.'
         : own ? mine + ' · 이 탭에서 검수 중'
+        : workspace?.pdf?.approval?.target && shared
+            ? (holder ? (holder.mine ? '내 다른 탭에서' : holder.name + '님이') + ' 본문 수정 중' : '본문 수정은 ‘검수 시작’을 눌러주세요.') + ' · PDF 열람과 승인은 검수 시작 없이 가능합니다.'
         : holder?.mine ? mine + (holder.ref ? ' · 이전 검수가 남아 있습니다.' : ' · 이전 검수 세션이 남아 있습니다.')
-        : holder ? holder.name + '님이 검수 중 · 읽기 전용' : '검수를 시작하면 수정하고 승인할 수 있습니다.';
+        : holder ? holder.name + '님이 검수 중 · 읽기 전용' : '본문을 수정하려면 검수를 시작해주세요.';
     clearTimeout(state.timer);
     if (holder) state.timer = setTimeout(() => {
         if (state !== consultingReportReview) return;
@@ -247,7 +249,7 @@ async function changeConsultingReportReviewLock(action = consultingReportReviewS
     if (action === 'start' && reportAdmissionUnavailable(consultingReportSource.reportFacts)) return false;
     const holder = reportReviewHolder(consultingReportContent);
     if (action === 'start' && holder?.ref && !consultingReportReviewSession()) {
-        if (!confirm('내 계정의 검수를 이 탭에서 이어받을까요? 이전 탭은 읽기 전용으로 바뀌며 저장하지 않은 내용은 옮겨지지 않습니다.')) return false;
+        if (!confirm('내 계정의 검수를 이 탭에서 이어받을까요? 이전 탭은 본문을 수정할 수 없으며 저장하지 않은 내용은 옮겨지지 않습니다.')) return false;
         action = 'resume';
     }
     if (action === 'resume' && !holder?.ref) return false;
