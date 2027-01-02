@@ -3318,3 +3318,68 @@ test('한도 소진 후 상담 플랜 유지와 위험 확인을 거쳐 한 번�
         riskConfirmed:true,recoverJobId:'REPORT_CONTENT_FAILED',planC:['TEST_PLAN_C'],retry:true,reviewSession:expect.any(String)
     })]);
 });
+
+test('본문 길이 한도와 저장한 항목을 구분하고 실패한 플랜부터 이어 쓴다', async ({page},testInfo)=>{
+    await page.setViewportSize({width:390,height:844});
+    await prepare(page,{facts:true,withFactsResult:true,withContent:true,contentStatus:'completed',withPdf:true,pdfStatus:'failed',sharedReview:true});
+    await page.evaluate(()=>{
+        const state=window.__reportSource;
+        Object.assign(state.ws.reportContent,{status:'failed',record:null,canGenerateReview:true,
+            reviewGeneration:{mode:'retry',canChangePlanC:false,changes:[]},
+            job:{jobId:'REPORT_CONTENT_SYNTHETIC',status:'failed',attempts:1,retriesRemaining:2,lastErrorCode:'AI_PROVIDER_OUTPUT_LIMIT'}});
+        Object.assign(state.pdf,{current:null,job:null});
+    });
+    const refresh=page.getByRole('button',{name:'PDF 상태 확인',exact:true});
+    await refresh.click();
+    const status=page.locator('#consultingReportContentStatus');
+    const preview=page.locator('[data-report-stage="preview"]');
+    await expect(status).toContainText('길이 한도');
+    await expect(status).not.toContainText('AI 연결');
+    await expect(preview.getByRole('button',{name:'본문 생성 재시도',exact:true})).toBeEnabled();
+    await expect(page.locator('#consultingReportPdfStatus')).not.toContainText('AI_PROVIDER_OUTPUT_LIMIT');
+    await page.evaluate(()=>{
+        window.__reportSource.ws.reportContent.job.sectionProgress={
+            completed:['cover','scoreAnalysis','baseline','planA'],current:'planB',remaining:['conclusion'],total:6};
+    });
+    await refresh.click();
+    const list=status.getByRole('list',{name:'항목별 작성 상태'});
+    await expect(list.getByRole('listitem')).toHaveCount(6);
+    await expect(list.getByText('저장됨',{exact:true})).toHaveCount(4);
+    await expect(status).toContainText('남은 재시도 2회');
+    await expect(page.locator('#consultingReportPdfApproval')).toBeHidden();
+    const retry=preview.getByRole('button',{name:'플랜 B 재시도',exact:true});
+    for(const width of [320,390,427,1280]){
+        await page.setViewportSize({width,height:844});
+        await expect(retry).toBeEnabled();
+        await expect.poll(()=>status.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+        await expect.poll(()=>preview.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+        const button=await retry.boundingBox(), other=await preview.getByRole('button',{name:'생성 상태 확인'}).boundingBox();
+        expect(button.height).toBeGreaterThanOrEqual(44);
+        expect(other.y>=button.y+button.height || other.x>=button.x+button.width).toBe(true);
+        await retry.evaluate(el=>el.scrollIntoView({block:'center'}));
+        await page.screenshot({path:testInfo.outputPath('sections-'+width+'.png'),scale:'css'});
+    }
+    await retry.click();
+    await expect(status).toContainText('생성 대기 중');
+    const requests=await memoCalls(page,'admin_queue_report_content');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({retry:true,reviewSession:expect.any(String)});
+    await page.evaluate(()=>{
+        Object.assign(window.__reportSource.ws.reportContent,{status:'processing',job:{status:'processing',
+            sectionProgress:{completed:['cover','scoreAnalysis','baseline','planA','planB'],current:'conclusion',remaining:[],total:6}}});
+    });
+    await refresh.click();
+    await expect(status).toContainText('5/6개 저장');
+    await expect(status).toContainText('최종 권고 작성 중');
+    await expect(retry).toBeHidden();
+    await page.evaluate(()=>{
+        const ws=window.__reportSource.ws.reportContent;
+        Object.assign(ws,{status:'failed',canGenerate:false,canGenerateReview:false,reviewGeneration:{mode:'blocked',changes:[]}});
+        Object.assign(ws.job,{status:'failed',retriesRemaining:0,lastErrorCode:'AI_PROVIDER_OUTPUT_LIMIT'});
+    });
+    await refresh.click();
+    await expect(status).toContainText('재시도 한도에 도달');
+    await expect(page.locator('#consultingReportNextAction')).toHaveAccessibleName('작성 상태 확인');
+    await expect(preview.getByRole('button',{name:'최종 권고 재시도'})).toBeHidden();
+    expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(1);
+});
