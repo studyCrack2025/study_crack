@@ -956,6 +956,8 @@ button.consulting-baseline-result:hover, button.consulting-baseline-result:focus
 #consultingReportPdfHistory { margin:0; padding:0; list-style:none; }
 
 .consulting-report-pdf-approval { overflow-wrap:anywhere; margin-top:24px; padding-top:22px; border-top:1px solid var(--admin-border,#dce2eb); min-width:0; }
+.consulting-pdf-pair:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin:12px 0; padding:14px; border:1px solid var(--admin-border,#dce2eb); border-radius:12px; background:var(--admin-surface,#f1f5fc); color:var(--admin-text,#1e293b); line-height:1.6; word-break:keep-all; overflow-wrap:anywhere; }
+.consulting-pdf-pair > button { width:100%; max-width:320px; min-height:44px; white-space:normal; }
 .consulting-pdf-vote-hint:not([hidden]) { margin:12px 0; padding:12px 14px; border-radius:10px; background:var(--admin-surface,#f1f5fc); color:var(--admin-text,#334155); line-height:1.65; word-break:keep-all; overflow-wrap:anywhere; }
 #consultingReportPdfOpenForApproval { margin-bottom:12px; }
 .consulting-report-pdf-approval > h5 { margin:0 0 12px; font-size:1rem; color:var(--admin-text,#1e293b); }

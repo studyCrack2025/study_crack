@@ -400,13 +400,16 @@ function consultingDirectoryMatches(item, phase) {
 }
 
 async function readConsultingDirectory(generation, phase, signal) {
+    const includeGrades = consultingDirectorySort === 'grade-asc';
     const items = [], issues = [], seen = new Set();
     let cursor = null, unavailableCount = 0, recoveryPending = false, exportLimit;
     do {
         const data = await requestConsultingAdmin('admin_list_consulting_students', {
-            phase, cursor, productType: 'consulting', pageSize: consultingDirectoryFetchSize
+            phase, cursor, productType: 'consulting', pageSize: consultingDirectoryFetchSize,
+            ...(includeGrades ? { includeGrades: true } : {})
         }, signal);
         if (generation !== consultingWorkspaceGeneration) return;
+        if (includeGrades && data.gradesIncluded !== true) throw new Error('GRADE_SORT_UNAVAILABLE');
         const maximum = data.pageSize === consultingDirectoryFetchSize ? consultingDirectoryFetchSize : 20;
         if (data.phase != null && data.phase !== phase || data.productType != null && data.productType !== 'consulting'
             || !Array.isArray(data.items) || data.items.length > maximum || data.items.some(item => !/^APP_[0-9a-f-]{36}$/i.test(item?.applicationId || '') || !/^[A-Za-z0-9_-]{8,200}$/.test(item?.sourceResponseId || '')) || data.nextCursor && (typeof data.nextCursor !== 'string' || data.nextCursor.length > 1600)) throw new Error('목록 형식을 확인할 수 없습니다.');
@@ -423,7 +426,7 @@ async function readConsultingDirectory(generation, phase, signal) {
         seen.add(cursor);
         consultingWorkspaceStatus('consultingDirectoryStatus', `전체 목록을 확인하고 있습니다. · ${items.length}명`);
     } while (cursor);
-    return { phase, items, issues, unavailableCount, recoveryPending, exportLimit };
+    return { phase, items, issues, unavailableCount, recoveryPending, exportLimit, includeGrades };
 }
 
 function consultingDirectorySlice(source, phase, sort) {
@@ -459,7 +462,8 @@ function showConsultingDirectory(source, phase) {
     const { unavailableCount: unavailable, unidentifiedCount: unidentified, total } = data;
     const count = data.scope === total ? `총 ${total}명` : `결과 ${total}명 / 총 ${data.scope}명`;
     const warning = unavailable ? ` · 확인 필요 ${unavailable}건${unidentified ? ` · 개별 정보 확인 전 ${unidentified}건` : ''}${directoryGrid.filtering(grid) ? ' (필터 초기화 후 확인)' : phase === 'payment' ? ' (전체 목록에서 확인)' : ''}` : '';
-    consultingWorkspaceStatus('consultingDirectoryStatus', `${title} · ${count}${warning}${consultingDirectoryNextCursor ? ' · 다음 페이지가 있습니다.' : ''}`, unavailable ? 'error' : 'success');
+    const criteria = consultingDirectorySort === 'grade-asc' ? ' · 국어·수학·영어·탐구 2과목 평균 · 미산출은 맨 뒤' : '';
+    consultingWorkspaceStatus('consultingDirectoryStatus', `${title} · ${count}${criteria}${warning}${consultingDirectoryNextCursor ? ' · 다음 페이지가 있습니다.' : ''}`, unavailable ? 'error' : 'success');
     if (grid.position) directoryGrid.restore(grid,document.getElementById('consultingDirectoryBody'));
     return data.items;
 }
@@ -475,6 +479,7 @@ async function loadConsultingDirectory(mode = 'refresh') {
     const serverPhase = phase === 'payment' ? 'intake' : phase;
     const owner = consultingDirectoryOwner(), cached = consultingDirectoryResults;
     const reusable = owner && cached && cached.owner === owner
+        && (consultingDirectorySort !== 'grade-asc' || cached.includeGrades)
         && (cached.phase === 'all' || cached.phase === serverPhase)
         && Date.now() >= cached.at && Date.now() - cached.at < consultingDirectoryFreshMs;
     const panel = document.getElementById('consultingDirectoryPanel');
@@ -518,7 +523,9 @@ async function loadConsultingDirectory(mode = 'refresh') {
         grid.options.clear();
         consultingDirectoryPreviousCursors = [];
         consultingDirectoryNextCursor = null; renderConsultingDirectory([], '학생 목록을 불러오지 못했습니다.');
-        consultingWorkspaceStatus('consultingDirectoryStatus', '학생 목록을 불러오지 못했습니다. 최신 서버 적용·권한·접수 설정을 확인한 뒤 목록을 새로고침해주세요.', 'error');
+        consultingWorkspaceStatus('consultingDirectoryStatus', _error?.message === 'GRADE_SORT_UNAVAILABLE'
+            ? '평균등급순은 서버 업데이트 후 사용할 수 있습니다. 다른 정렬 기준을 선택해주세요.'
+            : '학생 목록을 불러오지 못했습니다. 최신 서버 적용·권한·접수 설정을 확인한 뒤 목록을 새로고침해주세요.', 'error');
     } finally {
         if (generation === consultingWorkspaceGeneration) {
             consultingDirectoryRequest = null;

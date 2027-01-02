@@ -700,3 +700,35 @@ test('student detail opens the current task and prioritizes holds, resubmissions
         assert.equal(step('REPORT_REVIEW', patch), 'overview');
     }
 });
+
+test('평균등급 정렬은 캐시와 다른 페이지까지 반영하고 다시 일반 정렬 시 등급 표시를 지운다', async () => {
+    const { context, run, calls, get } = setup();
+    const items = Array.from({length:21}, (_,i) => ({
+        ...student('APP_' + String(i).padStart(8,'0') + '-1111-4111-8111-111111111111'),
+        studentName:'학생' + (i+1), createdAt:new Date(2026,10,i+1).toISOString()
+    }));
+    context.respond = ({data}) => {
+        const grades = data.includeGrades;
+        const rows = items.map((item,i) => !grades || i > 2 && i < 20 ? item : {...item,
+            gradeSummary:{average:i === 20 ? 1.2 : i === 2 ? 0 : 2.6,source:i === 1 ? 'student' : 'verified',exam:'csat'}});
+        return {items:data.cursor ? rows.slice(20) : rows.slice(0,20), nextCursor:data.cursor ? null : 'more', gradesIncluded:grades};
+    };
+    const rows = () => get('consultingDirectoryBody').children.map(row=>row.textContent);
+    await run("loadConsultingDirectory('navigate')");
+    assert.ok(calls.every(call=>!call.data.includeGrades));
+    await run("consultingDirectorySort = 'grade-asc'; loadConsultingDirectory('navigate')");
+    assert.equal(calls.filter(call=>call.data.includeGrades).length,2);
+    assert.match(rows()[0],/학생21.*평균 1.2등급 · 수능 검수/);
+    assert.match(rows()[1],/학생2 .*평균 2.6등급 · 수능 학생 입력/);
+    assert.match(rows()[2],/학생1 .*평균 2.6등급 · 수능 검수/);
+    assert.match(rows()[3],/평균 미산출/);
+    await run('nextConsultingDirectoryPage()');
+    assert.equal(rows().length,1);
+    assert.match(rows()[0],/학생3 .*평균 미산출/);
+    await run("consultingDirectoryCursor = null; consultingDirectorySort = 'created-desc'; loadConsultingDirectory('navigate')");
+    assert.equal(calls.length,4);
+    assert.doesNotMatch(rows().join(''),/등급|미산출/);
+    context.respond = () => ({items:[]});
+    await run("consultingDirectorySort = 'grade-asc'; loadConsultingDirectory()");
+    assert.match(get('consultingDirectoryStatus').textContent,/서버 업데이트/);
+});
