@@ -710,7 +710,7 @@ test('평균등급 정렬은 캐시와 다른 페이지까지 반영하고 다�
     context.respond = ({data}) => {
         const grades = data.includeGrades;
         const rows = items.map((item,i) => !grades || i > 2 && i < 20 ? item : {...item,
-            gradeSummary:{average:i === 20 ? 1.2 : i === 2 ? 0 : 2.6,source:i ? 'verified' : 'student',exam:'csat'}});
+            gradeSummary:{average:i === 20 ? 1.2 : i === 2 ? 0 : 2.6,source:i === 1 ? 'student' : 'verified',exam:'csat'}});
         return {items:data.cursor ? rows.slice(20) : rows.slice(0,20), nextCursor:data.cursor ? null : 'more', gradesIncluded:grades};
     };
     const rows = () => get('consultingDirectoryBody').children.map(row=>row.textContent);
@@ -719,8 +719,8 @@ test('평균등급 정렬은 캐시와 다른 페이지까지 반영하고 다�
     await run("consultingDirectorySort = 'grade-asc'; loadConsultingDirectory('navigate')");
     assert.equal(calls.filter(call=>call.data.includeGrades).length,2);
     assert.match(rows()[0],/학생21.*평균 1.2등급 · 수능 검수/);
-    assert.match(rows()[1],/학생2 .*평균 2.6등급/);
-    assert.match(rows()[2],/학생1 .*수능 학생 입력/);
+    assert.match(rows()[1],/학생2 .*평균 2.6등급 · 수능 학생 입력/);
+    assert.match(rows()[2],/학생1 .*평균 2.6등급 · 수능 검수/);
     assert.match(rows()[3],/평균 미산출/);
     await run('nextConsultingDirectoryPage()');
     assert.equal(rows().length,1);

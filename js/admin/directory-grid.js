@@ -68,6 +68,7 @@ const directoryGrid = (() => {
     }
     function compare(key, a, b, direction = 1) {
         if (!a.code || !b.code) return Number(!a.code) - Number(!b.code);
+        if (key === 'grade') return (a.stamp - b.stamp) * direction;
         const result = rank(key, a.code) - rank(key, b.code)
             || (Number.isFinite(a.stamp) && Number.isFinite(b.stamp) ? a.stamp - b.stamp : 0)
             || collator.compare(a.label, b.label);
