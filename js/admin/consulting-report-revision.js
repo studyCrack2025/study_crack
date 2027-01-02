@@ -191,9 +191,12 @@ function bindConsultingReportRevisions(context) {
         reportRevisionNode('consultingReportRevisionTitle').textContent = context.shared ? '전체 메모' : '본문 수정과 확인';
         reportRevisionNode('consultingReportRevisionComposer').querySelector('summary').textContent = context.shared ? '메모 작성' : '본문 수정 요청 작성';
     }
-    const changed = context.shared && (context.record?.revision !== state.context?.record?.revision || context.openRevisionCount !== state.context?.openRevisionCount);
+    const changed = (context.shared || context.reviewWorkflow) &&
+        (context.record?.revision !== state.context?.record?.revision || context.openRevisionCount !== state.context?.openRevisionCount);
     state.caseId = caseId; state.context = context;
-    reportRevisionNode('consultingReportRevisionPanel').hidden = Boolean(context.reviewWorkflow && !context.shared && !context.record);
+    const awaitingDraft = context.reviewWorkflow && !context.shared && !context.record;
+    reportRevisionNode('consultingReportRevisionPanel').hidden = Boolean(awaitingDraft);
+    if (awaitingDraft) reportRevisionNode('consultingReportRevisionCount').textContent = '';
     if (!state.dirty && !state.location && context.record && state.draft?.baseContentDigest !== context.record.contentDigest) rebaseConsultingReportRevision();
     const form = reportRevisionForm();
     if (!form.dataset.revisionBound) {
@@ -204,7 +207,7 @@ function bindConsultingReportRevisions(context) {
         form.addEventListener('change', event => { if (event.target.matches('input[type="checkbox"]') && form.querySelectorAll('input[type="checkbox"]:checked').length > 8) { event.target.checked = false; syncReportMemoView(); reportRevisionMessage('참고 근거는 최대 8개까지 선택해주세요.', 'error'); } });
     }
     updateConsultingReportRevisionButtons();
-    if (first || changed) refreshConsultingReportRevisions();
+    if (!awaitingDraft && (first || changed)) refreshConsultingReportRevisions();
 }
 function renderReportMemoOriginal(entry, location) {
     const root = reportRevisionNode('consultingReportMemoOriginal');
