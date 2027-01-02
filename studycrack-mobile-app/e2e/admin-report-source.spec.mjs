@@ -3572,3 +3572,80 @@ test('최종 권고 검사 후 PDF 준비 중단은 승인자 설정과 저장 �
     expect(warning).toContain('운영 접수(PROD)');
     expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(0);
 });
+
+test('공동 PDF 승인 시 다른 담당자의 본문 수정과 무관하게 최신 파일을 직접 확인한다', async ({page},testInfo)=>{
+    await prepare(page,{...sharedLayout,generationMode:'existing',pdfOwnRole:'CMO',pdfApprovedRoles:['CEO']});
+    const panel=page.locator('#consultingReportPdfApproval');
+    const hint=panel.locator('#consultingReportPdfViewHint');
+    const confirmed=panel.getByRole('checkbox');
+    const approve=panel.getByRole('button',{name:'내 역할로 PDF 승인',exact:true});
+    const refresh=page.getByRole('button',{name:'PDF 상태 확인',exact:true});
+    await page.evaluate(()=>{
+        const state=window.__reportSource;
+        state.ws.reportContent.reviewLock={owner:'CTO',role:'CTO',mine:false,expiresAt:new Date(Date.now()+600000).toISOString()};
+    });
+    await refresh.click();
+    await expect(page.locator('#consultingReportReviewHolder')).toContainText('CTO님이 본문 수정 중');
+    await expect(page.locator('#consultingReportReviewStart')).toBeDisabled();
+    await expect(confirmed).toBeDisabled();
+    await expect(hint).toContainText('확인하지 않은 페이지');
+    for (const width of [320,390,427,1280]) {
+        await page.setViewportSize({width,height:900});
+        expect(await panel.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+        await panel.screenshot({path:testInfo.outputPath('shared-approval-'+width+'.png')});
+    }
+    await page.setViewportSize({width:390,height:900});
+    await page.locator('#consultingReportPdfCurrent').getByRole('button',{name:'PDF 다운로드',exact:true}).click();
+    await expect(confirmed).toBeDisabled();
+    await panel.getByRole('button',{name:'최신 PDF 열기'}).click();
+    await confirmed.check();
+    await expect(approve).toBeEnabled();
+    await page.evaluate(()=>{
+        const s=window.__reportSource;
+        s.pdfFile.artifactId='ARTIFACT_123e4567-e89b-12d3-a456-426614174002';
+        s.pdfFile.pdfSha256='sha256:'+'e'.repeat(64);
+        s.pdfApprovalTarget='sha256:'+'b'.repeat(64);
+        s.pdfApprovedRoles=[];
+        s.syncPdfApproval();
+    });
+    await refresh.click();
+    await expect(panel).toContainText('0/3 승인');
+    await expect(confirmed).not.toBeChecked();
+    await expect(confirmed).toBeDisabled();
+    await expect(approve).toBeDisabled();
+    await expect(hint).toContainText('확인하지 않은 페이지');
+    const pages=page.getByRole('region',{name:'보고서 페이지 검수'});
+    for (let n=2;n<=6;n++) {
+        await pages.getByRole('combobox',{name:'페이지'}).selectOption(String(n));
+        await expect(page.locator('#consultingReportPageFrame')).toHaveAttribute('title',new RegExp('^'+n+'페이지'));
+        if(n<6) await expect(confirmed).toBeDisabled();
+    }
+    await confirmed.check();
+    await approve.click();
+    await expect(panel).toContainText('1/3 승인');
+    await expect(page.locator('#consultingReportApprovalCount')).toHaveText('승인 1/3');
+    await expect(hint).toContainText('내 승인이 완료');
+    expect(await memoCalls(page,'admin_approve_report_pdf')).toEqual([{caseId:expect.any(String),targetId:'sha256:'+'b'.repeat(64),confirmed:true}]);
+    expect(await memoCalls(page,'admin_change_report_review_lock')).toHaveLength(0);
+    expect(await memoCalls(page,'admin_publish_report_pdf')).toHaveLength(0);
+});
+
+test('공동 PDF 승인 시 편집을 시작하지 않은 담당자에게도 차단 사유와 복구 방법을 알린다',async({page})=>{
+    await prepare(page,{...sharedLayout,generationMode:'existing',pdfOwnRole:'CEO'});
+    const panel=page.locator('#consultingReportPdfApproval');
+    const hint=panel.locator('#consultingReportPdfViewHint');
+    await panel.getByRole('button',{name:'최신 PDF 열기'}).click();
+    await panel.getByRole('checkbox').check();
+    await page.evaluate(()=>{window.__reportSource.failPdfMutation=true;});
+    await panel.getByRole('button',{name:'내 역할로 PDF 승인'}).click();
+    await expect(hint).toContainText('PDF 상태 확인');
+    await expect(panel.getByRole('checkbox')).toBeDisabled();
+    await expect(panel.getByRole('checkbox')).not.toBeChecked();
+    await page.evaluate(()=>{const s=window.__reportSource;s.pdfBlocked=true;s.syncPdfApproval();});
+    await page.getByRole('button',{name:'PDF 상태 확인',exact:true}).click();
+    await expect(hint).toContainText('현재 PDF를 다시 확인해주세요');
+    await page.evaluate(()=>{const s=window.__reportSource;s.pdfBlocked=false;s.pdfOwnRole=null;s.syncPdfApproval();});
+    await page.getByRole('button',{name:'PDF 상태 확인',exact:true}).click();
+    await expect(hint).toContainText('조회 전용');
+    await expect(panel.getByRole('button',{name:'내 역할로 PDF 승인'})).toHaveCount(0);
+});
