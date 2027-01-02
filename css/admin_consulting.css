@@ -986,7 +986,9 @@ button.consulting-baseline-result:hover, button.consulting-baseline-result:focus
     .consulting-correction-footer #consultingReportCorrectionStart { width:auto; }
 }
 .consulting-report-pdf-delivery { display:grid; gap:10px; list-style:none; margin:18px 0 0; padding:0; }
-.consulting-report-pdf-delivery li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px 16px; padding:14px; border:1px solid var(--admin-border,#dce2eb); border-radius:10px; background:var(--admin-card-bg,#fff); font-size:.85rem; line-height:1.7; }
+.consulting-report-pdf-delivery li { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px 16px; padding:14px; border:1px solid var(--admin-border,#dce2eb); border-radius:10px; background:var(--admin-card-bg,#fff); font-size:.85rem; line-height:1.7; }
+.consulting-report-pdf-delivery details { flex-basis:100%; min-width:0; color:var(--admin-muted,#516078); overflow-wrap:anywhere; }
+.consulting-report-pdf-delivery summary { cursor:pointer; font-weight:600; }
 .consulting-report-pdf-delivery span { color:var(--admin-muted,#516078); overflow-wrap:anywhere; }
 .consulting-report-pdf-delivery li[data-state="skipped"] span, .consulting-report-pdf-delivery li[data-state="dead_letter"] span { color:#92400e; font-weight:700; }
 #consultingReportPdfWithdrawReason { display:block; box-sizing:border-box; width:100%; padding:12px; margin:10px 0; border:1px solid var(--admin-border,#cad4e2); border-radius:9px; font:inherit; line-height:1.7; resize:vertical; }

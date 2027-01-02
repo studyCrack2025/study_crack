@@ -368,6 +368,14 @@ async function prepare(page, options = {}) {
             } else if (input.type === 'admin_queue_report_revision_batch' && options.sharedReview) {
                 for (const row of state.revisions) if (input.data.requestKeys.includes(row.requestKey)) row.status = 'pending';
                 data = { jobId: 'REPORT_CONTENT_GROUPED', status: 'pending' };
+            } else if (input.type === 'admin_resend_report_pdf_notifications') {
+                const approval = state.pdf.approval;
+                for (const n of approval.notifications) {
+                    if (!input.data.tokens.includes(n.resendToken)) continue;
+                    n.history = [{ status:n.status, requestedAt:'2027-01-02T03:00:00Z', acceptedAt:n.acceptedAt }];
+                    Object.assign(n, { status:'pending', resendCount:1, requestedAt:'2027-01-03T03:00:00Z', resendToken:null });
+                }
+                data = { caseId, caseRevision:state.ws.caseRevision, approval:structuredClone(approval) };
             } else if (['admin_approve_report_pdf', 'admin_set_report_pdf_pair_consent', 'admin_withdraw_report_pdf_approval', 'admin_publish_report_pdf'].includes(input.type)) {
                 if (state.deferPdfMutation) await new Promise(resolve => { state.resolvePdfMutation = resolve; });
                 if (state.failPdfMutation) throw new Error('승인 상태가 바뀌었습니다.');
@@ -3915,4 +3923,47 @@ test('외부 PDF 대신 AI 생성을 직접 골라야 생성 요청을 보낸다
     await page.locator('#consultingReportGenerateContent').click();
     await expect.poll(async()=> (await memoCalls(page,'admin_queue_report_content')).length).toBe(1);
     expect(await memoCalls(page,'admin_start_external_report_pdf')).toHaveLength(0);
+});
+
+test('공개 PDF 안내 재발송은 미발송만 묶고 접수된 채널은 중복 확인 후 따로 보낸다', async ({page}, testInfo) => {
+    await prepare(page, {...sharedLayout, pdfCorrection:true, pdfOwnRole:'CTO', pdfApprovedRoles:['CEO','CTO'], pairRoles:['CEO','CTO']});
+    await page.evaluate(() => {
+        const state = window.__reportSource;
+        Object.assign(state.pdf.approval, {
+            published:{artifactId:state.pdfFile.artifactId, version:1}, pairConsent:null,
+            notifications:[
+                {channel:'inapp', status:'sent', resendToken:'one', acceptedAt:'2027-01-02T03:00:00Z'},
+                {channel:'kakao', status:'skipped', resendToken:'two'},
+                {channel:'email', status:'dead_letter', code:'NOTIFICATION_DELIVERY_UNCERTAIN'}
+            ]
+        });
+    });
+    await page.getByRole('button',{name:'PDF 상태 확인',exact:true}).click();
+    const panel=page.locator('#consultingReportPdfDelivery');
+    await expect(panel.getByRole('button',{name:'이메일 안내 재발송'})).toHaveCount(0);
+    const all=panel.getByRole('button',{name:'미발송 채널 전체 재발송 (1)'});
+    await expect(all).toBeEnabled();
+    await page.setViewportSize({width:320,height:860});
+    expect(await panel.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1);
+    await panel.screenshot({path:testInfo.outputPath('notice-resend-320.png')});
+    page.once('dialog',dialog=>dialog.dismiss());
+    await all.click();
+    const action='admin_resend_report_pdf_notifications';
+    expect(await memoCalls(page,action)).toHaveLength(0);
+    page.once('dialog',dialog=>dialog.accept());
+    await all.click();
+    await expect(panel).toContainText('발송 대기');
+    await expect(all).toHaveCount(0);
+    await panel.getByText(/재발송 1회/).click();
+    await expect(panel.locator('details')).toContainText('미발송 · 안내 생략');
+    let message='';
+    page.once('dialog',async dialog=>{message=dialog.message();await dialog.accept();});
+    await panel.getByRole('button',{name:'학생 페이지 알림 재발송'}).click();
+    expect(message).toContain('두 번 받을 수 있습니다');
+    await expect(panel.getByText('발송 대기',{exact:true})).toHaveCount(2);
+    expect(await memoCalls(page,action)).toEqual([
+        expect.objectContaining({channel:'unsent',tokens:['two'],allowRepeat:false,confirmed:true}),
+        expect.objectContaining({channel:'inapp',tokens:['one'],allowRepeat:true,confirmed:true})
+    ]);
+    for(const type of ['admin_approve_report_pdf','admin_publish_report_pdf','admin_queue_report_pdf']) expect(await memoCalls(page,type)).toHaveLength(0);
 });
