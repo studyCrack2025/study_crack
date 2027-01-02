@@ -11,11 +11,14 @@ const TRACKS = [
 const SEARCH_RESULTS_LIMIT = 8;
 const searchKey = value => value.normalize('NFKC').toLocaleLowerCase('ko').replace(/[^\p{L}\p{N}]/gu, '');
 
+const universityLabel = name => name === '인하공업전문대학교' ? '인하공업전문대학' : name;
+
 function universityMatches(name, compact, words) {
-  const short = name.replace('대학교', '대');
+  const short = name.replace(/대학교?$/u, '대').replace('대학교(', '대(');
+  const aliases = {인하공업전문대:['인하공전'],서울예술대:['서울예대'],숙명여자대:['숙대'],경기과학기술대:['경기과기대'],동아방송예술대:['동방예대','동아방송예대'],계원예술대:['계원예대']};
   const familiar = short.replace('여자대', '여대').replace('교육대', '교대')
     .replace('한국외국어대', '한국외대').replace('서울과학기술대', '서울과기대');
-  return [name, short, familiar].map(searchKey).some(key => key.includes(compact) || words.every(word => key.includes(word)));
+  return [name, short, familiar, short.replace('ERICA','에리카').replace('WISE','와이즈'), ...(aliases[short] || [])].map(searchKey).some(key => key.includes(compact) || words.every(word => key.includes(word)));
 }
 
 function ChoiceSelect({ label, field, value, options, onChange }) {
@@ -55,7 +58,7 @@ function UniversityPicker({ field, university, catalog, query, editing, onSearch
   }
   return <div className="consulting-university-picker" data-survey-field={field} tabIndex={-1}>
     {university && <div className="consulting-university-selected">
-      <p role="status"><span>선택한 대학</span><strong>{university}</strong></p>
+      <p role="status"><span>선택한 대학</span><strong>{universityLabel(university)}</strong></p>
       <div className="consulting-university-actions">
         <button ref={editButton} className="consulting-v2-secondary" type="button" disabled={!ready && !editing} onClick={() => {
           moveFocus.current = true;
@@ -71,7 +74,7 @@ function UniversityPicker({ field, university, catalog, query, editing, onSearch
     {searchMessage && <p className="consulting-score-note" role="status">{searchMessage}</p>}
     {matches.length > 0 && <ul className="consulting-university-results" aria-label="대학 검색 결과">
       {matches.slice(0, SEARCH_RESULTS_LIMIT).map(({ univName, regions }) => <li key={univName}>
-        <button type="button" onClick={() => choose(univName)}><strong>{univName}</strong>{regions?.length > 0 && <span>{regions.join(' · ')}</span>}</button>
+        <button type="button" onClick={() => choose(univName)}><strong>{universityLabel(univName)}</strong>{regions?.length > 0 && <span>{regions.join(' · ')}</span>}</button>
       </li>)}
     </ul>}
   </div>;

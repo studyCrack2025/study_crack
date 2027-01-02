@@ -188,13 +188,15 @@ function renderConsultingReportContent(workspace) {
     if (typeof bindConsultingReportPdf === 'function') bindConsultingReportPdf(workspace);
     const content = workspace.record?.content;
     if (content && !workspace.shared) {
-        if (!content.numericalReady && workspace.reportType !== 'vocational') root.append(reportFactElement('p', '일부 수치·플랜 검수가 남아 있습니다. 이 초안은 승인할 수 없습니다.', 'consulting-report-source-notice'));
+        if (!content.numericalReady && !workspace.strategyTemplate && workspace.reportType !== 'vocational') root.append(reportFactElement('p', '일부 수치·플랜 검수가 남아 있습니다. 이 초안은 승인할 수 없습니다.', 'consulting-report-source-notice'));
         reportFactsWarnings(root, content.warnings);
         for (const page of content.pages) {
             const card = reportFactElement('article', undefined, 'consulting-report-content-page'); card.append(reportFactElement('p', `${String(page.page).padStart(2, '0')} / 06 · 검수용 초안`, 'consulting-eyebrow'), reportFactElement('h3', page.title));
             for (const p of page.paragraphs) reportContentParagraph(card, p, content.evidence);
             if (page.scores) { const list = reportFactElement('dl', undefined, 'consulting-report-fact-metrics'); for (const score of page.scores) { const row = document.createElement('div'); row.append(reportFactElement('dt', score.subject + (score.selection ? ' · ' + score.selection : '')), reportFactElement('dd', ['english', 'korean_history', 'second_foreign'].includes(score.area) ? `등급 ${reportFactNumber(score.grade)}` : `표점 ${reportFactNumber(score.standardScore)} · 백분위 ${reportFactNumber(score.percentile)} · 등급 ${reportFactNumber(score.grade)}`)); list.append(row); } card.append(list); }
-            if (page.candidates?.length) { const grid = reportFactElement('div', undefined, 'consulting-report-facts-grid'); for (const f of page.candidates) grid.append(reportFactCard(f)); card.append(grid); }
+            if (page.candidates?.length) { const grid = reportFactElement('div', undefined, 'consulting-report-facts-grid'); for (const f of page.candidates) grid.append(f.kind === 'selection'
+                ? reportPortfolioReviewCard({...f, university:f.universityName, major:f.admissionUnitName, campus:f.campusName, track:f.trackName}, reportFactGroups[f.admissionGroup])
+                : reportFactCard(f)); card.append(grid); }
             if (page.planC) { card.append(reportFactElement('h4', '플랜 C · 추가 논의할 다른 경로')); if (!page.planC.candidates.length) card.append(reportFactElement('p', '현재 기준에서 제안할 검수된 대안이 없습니다.')); for (const p of page.planC.paragraphs) reportContentParagraph(card, p, content.evidence); for (const f of page.planC.candidates) card.append(reportFactCard(f, '학생 의향·지원 제도 확인 후 검토')); }
             if (!workspace.strategyTemplate && typeof beginConsultingReportRevision === 'function' && page.key) { const edit = reportFactElement('button', '이 항목 수정 요청', 'consulting-btn consulting-btn-secondary'); edit.type = 'button'; edit.disabled = workspace.canRequestRevision !== true; edit.addEventListener('click', () => beginConsultingReportRevision(page.key)); card.append(edit); }
             root.append(card);

@@ -3,7 +3,7 @@ const vocationalFields = [
     ['reason','추천 이유와 장점',240], ['eligibility','지원 자격 · 수시 합격 여부 · 복수지원',240],
     ['method','반영 방법 · 관련 성적 · 면접이나 실기',240], ['schedule','서류 · 면접 · 접수와 등록 일정',200],
     ['source','2027학년도 공식 모집요강 출처와 쪽',180], ['checkedAt','확인일',10],
-    ['notes','통학 · 주의사항 · 다음 행동 (전문대 전용 1개면 대안 사유 필수)',240]
+    ['notes','통학 · 주의사항 · 다음 행동 (선택)',240]
 ];
 function vocationalMode() {
     return document.querySelector('#consultingReportStrategyBoard [name="reportType"]')?.value || 'regular';
@@ -49,6 +49,90 @@ function renderVocationalChoices(strategy) {
     const help = create('p');
     help.dataset.help = '';
     area.replaceChildren(create('h4','전문대 지원 후보'), help);
+    const directory = consultingReportSource?.collegeDirectory;
+    function searchPanel(index) {
+        const panel = create('div',null,'consulting-college-search');
+        if (!directory?.schools?.length) {
+            if (index == null) panel.append(create('p','전문대 목록을 불러오지 못했습니다. 직접 입력할 수 있습니다.','consulting-caption'));
+            return panel;
+        }
+        const key = value => String(value || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+        const input = create('input');
+        input.type = 'search';
+        input.maxLength = 100;
+        input.placeholder = '예) 인하공전 컴퓨터';
+        input.setAttribute('aria-label',index == null ? '전문대·학과 검색' : (index+1)+'순위 전문대·학과 검색');
+        const status = create('p',null,'consulting-caption');
+        status.setAttribute('role','status');
+        const results = create('div',null,'consulting-college-options');
+        results.setAttribute('role','group');
+        results.setAttribute('aria-label','전문대 학과 검색 결과');
+        const canonical = name => directory.schools.find(row=>row.aliases.some(alias=>key(alias)===key(name)))?.school || name;
+        function choose(school,major) {
+            if (!major) {
+                input.value = school;
+                search();
+                input.focus();
+                return;
+            }
+            const next = readVocationalChoices();
+            const blank = next.findIndex(row=>vocationalFields.every(([id])=>!row[id]));
+            const target = index ?? (blank < 0 ? next.length : blank);
+            if (next.some((row,i)=>i !== target && canonical(row.school) === school && key(row.major) === key(major))) {
+                status.textContent = '이미 추가한 학과입니다. 지원 순위에서 확인하세요.';
+                return;
+            }
+            if (target >= (vocationalMode() === 'mixed' ? 2 : 4)) {
+                status.textContent = '추가할 수 있는 대학 수를 채웠습니다. 바꿀 순위에서 다시 검색하세요.';
+                return;
+            }
+            const old = next[target];
+            const change = old && (old.school && canonical(old.school) !== school || old.major && key(old.major) !== key(major));
+            if (change && !window.confirm('선택한 대학·학과로 바꾸고 이전 전형의 입력 내용을 지울까요?')) return;
+            next[target] = {...(change ? {} : old),school,major,confirmed:false};
+            redraw(next,target);
+        }
+        function search(limit = 12) {
+            const words = input.value.trim().split(/\s+/u).map(key).filter(Boolean);
+            results.replaceChildren();
+            status.textContent = '';
+            if (!words.length) return;
+            const matches = [];
+            for (const {school,aliases,region,majors} of directory.schools) {
+                const names = aliases.map(key);
+                for (const major of majors) {
+                    const text = key(region)+' '+key(major);
+                    if (words.every(word=>text.includes(word) || names.some(name=>(name+key(major)).includes(word)))) matches.push({school,major,region});
+                }
+            }
+            status.textContent = matches.length ? matches.length+'개 학과 · 선택하면 대학과 학과가 입력됩니다.' : '일치하는 학과가 없습니다. 직접 입력하거나 검색어를 줄여보세요.';
+            const list = matches.slice(0,limit).map(({school,major,region})=>button([school,major,region].join(' · '),()=>choose(school,major)));
+            results.append(...list);
+            if (matches.length>limit) results.append(button('학과 더 보기',()=>{search(limit+12);results.children[limit]?.focus();}));
+        }
+        input.addEventListener('input',event=>{event.stopPropagation();search();});
+        input.addEventListener('change',event=>event.stopPropagation());
+        input.addEventListener('keydown',event=>{
+            if (event.key !== 'Enter' || event.isComposing) return;
+            event.preventDefault();
+            search();
+            results.firstElementChild?.focus();
+        });
+        panel.append(input,button('검색',()=>search()),status,results);
+        if (index == null) {
+            panel.prepend(create('strong','전문대·학과 검색'),create('span','2025년 학과 목록입니다. 지원 연도의 모집 여부와 전형은 모집요강에서 확인하세요.','consulting-caption'));
+            if (directory.suggestions?.length) {
+                const hints = create('div',null,'consulting-college-options');
+                for (const suggestion of directory.suggestions) {
+                    const {school,major,sources}=suggestion;
+                    hints.append(button([sources.join(' · '),school,major || '학과 찾기'].join(' · '),()=>choose(school,major)));
+                }
+                panel.prepend(create('strong','조사서·상담에서 나온 전문대'),hints);
+            }
+        }
+        return panel;
+    }
+    area.append(searchPanel(null));
     rows.forEach((entry,index) => {
         const card = create('fieldset',null,'consulting-vocational-card');
         card.dataset.vocational = '';
@@ -86,6 +170,11 @@ function renderVocationalChoices(strategy) {
             next.splice(index,1);
             redraw(next,Math.max(0,index-1));
         }));
+        if (directory?.schools?.length) {
+            const replace = create('details');
+            replace.append(create('summary','대학·학과 다시 검색'),searchPanel(index));
+            card.append(replace);
+        }
         card.append(grid,status,actions);
         area.append(card);
     });
