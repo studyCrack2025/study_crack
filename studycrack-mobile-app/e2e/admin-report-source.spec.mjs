@@ -24,7 +24,8 @@ async function fillReportConclusion(page, value) {
 async function prepare(page, options = {}) {
     const source = async path => { const response = await page.request.get('/' + path); expect(response.ok(), path).toBe(true); return response.text(); };
     await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '<html><body></body></html>' }));
-    await page.goto('http://localhost');
+    if (options.reloadReview) await page.reload();
+    else await page.goto('http://localhost');
     const html = (await source('admin_index.html')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '');
     await page.setContent(html);
     for (const path of ['css/admin_theme.css', 'css/admin_consulting.css']) await page.addStyleTag({ content: await source(path) });
@@ -275,6 +276,12 @@ async function prepare(page, options = {}) {
                 Object.assign(content.pdf, {status:'not_queued',current:null,approval:null});
             }
         }
+        if (options.roleLock) {
+            Object.assign(ws.reportContent,{status:'failed',record:null,canGenerateReview:true,
+                reviewGeneration:{mode:'retry',changes:[],canChangePlanC:false},reviewLock:options.initialLock || null,
+                job:{jobId:'REPORT_CONTENT_SYNTHETIC',status:'failed',attempts:1,retriesRemaining:2,lastErrorCode:'AI_PROVIDER_OUTPUT_LIMIT'}});
+            Object.assign(window.__reportSource.pdf,{current:null,job:null});
+        }
         if (options.exhaustedDraft) {
             Object.assign(ws.reportContent, {shared:false, status:'failed', canGenerate:false, canGenerateReview:true,
                 job:{jobId:'REPORT_CONTENT_FAILED', status:'failed', attempts:1, retriesRemaining:0, lastErrorCode:'AI_CONTENT_UNSUPPORTED_CLAIM',
@@ -322,9 +329,18 @@ async function prepare(page, options = {}) {
                 if (state.admissionOffline) throw Object.assign(new Error('서버 내부 오류가 발생했습니다.'), { status: 500, code: 'INTERNAL_SERVER_ERROR' });
                 data = { caseId, artifactId: state.pdfFile.artifactId, pdfSha256: state.pdfFile.pdfSha256, page: input.data.page, pdf: btoa('%PDF-1.4\n% synthetic transport only\n%%EOF') };
             } else if (input.type === 'admin_change_report_review_lock' && options.sharedReview) {
-                const owned = input.data.action === 'start' && !state.reviewLockedElsewhere;
-                if (!state.reviewLockedElsewhere) state.ws.reportContent.reviewLock = owned ? { owner: '합성 관리자', expiresAt: new Date(Date.now() + 600000).toISOString() } : null;
-                data = { caseId, owned, lock: state.ws.reportContent.reviewLock };
+                const previous=state.ws.reportContent.reviewLock;
+                if (options.roleLock) {
+                    const owned = input.data.action === 'resume' ? previous?.mine && input.data.expectedLock === previous.lockRef
+                        : input.data.action === 'start' && !previous;
+                    if (owned) state.ws.reportContent.reviewLock = {owner:'[내 계정] CTO',role:'CTO',mine:true,
+                        lockRef:(previous?'b':'a').repeat(64),expiresAt:new Date(Date.now()+600000).toISOString()};
+                    data={caseId,owned,lock:state.ws.reportContent.reviewLock};
+                } else {
+                    const owned = input.data.action === 'start' && !state.reviewLockedElsewhere;
+                    if (!state.reviewLockedElsewhere) state.ws.reportContent.reviewLock = owned ? { owner: '합성 관리자', expiresAt: new Date(Date.now() + 600000).toISOString() } : null;
+                    data = { caseId, owned, lock: state.ws.reportContent.reviewLock };
+                }
             } else if (input.type === 'admin_queue_report_revision_batch' && options.sharedReview) {
                 for (const row of state.revisions) if (input.data.requestKeys.includes(row.requestKey)) row.status = 'pending';
                 data = { jobId: 'REPORT_CONTENT_GROUPED', status: 'pending' };
@@ -3327,7 +3343,7 @@ test('본문 길이 한도와 저장한 항목을 구분하고 실패한 플랜�
         Object.assign(state.ws.reportContent,{status:'failed',record:null,canGenerateReview:true,
             reviewGeneration:{mode:'retry',canChangePlanC:false,changes:[]},
             job:{jobId:'REPORT_CONTENT_SYNTHETIC',status:'failed',attempts:1,retriesRemaining:2,lastErrorCode:'AI_PROVIDER_OUTPUT_LIMIT'}});
-        Object.assign(state.pdf,{current:null,job:null});
+        Object.assign(window.__reportSource.pdf,{current:null,job:null});
     });
     const refresh=page.getByRole('button',{name:'PDF 상태 확인',exact:true});
     await refresh.click();
@@ -3382,4 +3398,70 @@ test('본문 길이 한도와 저장한 항목을 구분하고 실패한 플랜�
     await expect(page.locator('#consultingReportNextAction')).toHaveAccessibleName('작성 상태 확인');
     await expect(preview.getByRole('button',{name:'최종 권고 재시도'})).toBeHidden();
     expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(1);
+});
+
+const lockFixture = {facts:true,withFactsResult:true,withContent:true,contentStatus:'completed',withPdf:true,pdfStatus:'failed',sharedReview:true,roleLock:true};
+test('본인 검수는 새로고침 후 자동으로 이어지고 생성 요청은 재시도 클릭 때 한 번만 전송한다',async({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await prepare(page,lockFixture);
+    const holder=page.locator('#consultingReportReviewHolder');
+    await page.getByRole('button',{name:'검수 시작',exact:true}).click();
+    await expect(holder).toContainText('CTO · 나 · 이 탭에서 검수 중');
+    const first=(await memoCalls(page,'admin_change_report_review_lock'))[0];
+    const initialLock=await page.evaluate(()=>window.__reportSource.ws.reportContent.reviewLock);
+    await prepare(page,{...lockFixture,initialLock,reloadReview:true});
+    await expect(holder).toContainText('CTO · 나 · 이 탭에서 검수 중');
+    const moved=await memoCalls(page,'admin_change_report_review_lock');
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatchObject({action:'resume',expectedLock:initialLock.lockRef});
+    expect(moved[0].reviewSession).not.toBe(first.reviewSession);
+    expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(0);
+    await page.getByRole('button',{name:'본문 생성 재시도',exact:true}).click();
+    await expect(page.locator('#consultingReportContentStatus')).toContainText('생성 대기 중');
+    expect(await memoCalls(page,'admin_queue_report_content')).toEqual([expect.objectContaining({retry:true,reviewSession:moved[0].reviewSession})]);
+});
+
+test('검수자 역할과 이전 탭 복구를 구분하고 본인이 확인한 뒤에만 재시도한다',async({page},testInfo)=>{
+    const expiresAt=new Date(Date.now()+600000).toISOString();
+    await prepare(page,{...lockFixture,initialLock:{owner:'관리자-1',role:'CTO',mine:true,lockRef:'a'.repeat(64),expiresAt}});
+    const holder=page.locator('#consultingReportReviewHolder');
+    const resume=page.getByRole('button',{name:'이 탭에서 이어받기',exact:true});
+    const retry=page.getByRole('button',{name:'검수 이어받고 본문 재시도',exact:true});
+    await expect(holder).toContainText('CTO · 나');
+    await expect(holder).not.toContainText('관리자-1');
+    for (const width of [320,390,427,1280]) {
+        await page.setViewportSize({width,height:844});
+        await expect(resume).toBeVisible();
+        await expect(retry).toBeEnabled();
+        const area=page.locator('#consultingReportReviewControls');
+        await expect.poll(()=>area.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+        const button=await resume.boundingBox(), text=await holder.boundingBox();
+        expect(button.height).toBeGreaterThanOrEqual(44);
+        expect(text.y>=button.y+button.height || text.x>=button.x+button.width).toBe(true);
+        await resume.evaluate(el=>el.scrollIntoView({block:'center'}));
+        await page.screenshot({path:testInfo.outputPath('resume-'+width+'.png'),scale:'css'});
+    }
+    page.once('dialog',d=>d.dismiss());
+    await retry.click();
+    expect(await memoCalls(page,'admin_change_report_review_lock')).toHaveLength(0);
+    expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(0);
+    page.once('dialog',d=>d.accept());
+    await retry.click();
+    await expect(page.locator('#consultingReportContentStatus')).toContainText('생성 대기 중');
+    const [moved]=await memoCalls(page,'admin_change_report_review_lock');
+    expect(moved.action).toBe('resume');
+    expect(await memoCalls(page,'admin_queue_report_content')).toEqual([expect.objectContaining({retry:true,reviewSession:moved.reviewSession})]);
+    await page.evaluate(expiresAt=>{
+        Object.assign(window.__reportSource.pdf,{status:'not_queued',current:null,job:null});
+        Object.assign(window.__reportSource.ws.reportContent, {
+            reviewLock:{mine:false,role:'CMO',owner:'관리자-1',expiresAt},
+            job:{status:'failed',lastErrorCode:'AI_PROVIDER_OUTPUT_LIMIT',retriesRemaining:1},
+            status:'failed',canGenerateReview:true,reviewGeneration:{mode:'retry',changes:[],canChangePlanC:false}
+        });
+    },expiresAt);
+    await page.getByRole('button',{name:'PDF 상태 확인',exact:true}).click();
+    await expect(holder).toHaveText('CMO님이 검수 중 · 읽기 전용');
+    await expect(page.locator('#consultingReportGenerationHint')).toContainText('CMO님이 검수 중입니다.');
+    await expect(page.getByRole('button',{name:'본문 생성 재시도',exact:true})).toBeDisabled();
+    await expect(page.locator('#consultingReportReviewStart')).toBeDisabled();
 });
