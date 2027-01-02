@@ -264,7 +264,7 @@ function renderConsultingReportPdf(view, append = false) {
     let message = (shared && sharedLabels[view.status]) || labels[view.status] || 'PDF 제작 상태를 확인해주세요.';
     reportPdfNode('consultingReportPdfTitle').textContent = shared ? '공통 검수 PDF' : '승인 본문 · 6페이지 PDF';
     reportPdfNode('consultingReportPdfSummary').hidden = shared;
-    if (contentFailed) message = `본문 생성에 실패했습니다. ${reportContentErrors[errorCode] || '생성 상태를 확인해주세요.'}`;
+    if (contentFailed) message = `본문 생성에 실패했습니다. ${reportFailureText(consultingReportContent)}`;
     if (errorCode === 'PDF_LAYOUT_OVERFLOW' && !contentFailed) message += ` ${view.job.errorPages.join(', ')}페이지의 내용이 서식 범위를 넘었습니다. ${shared ? '해당 페이지의 본문을 다듬은 뒤 새 PDF를 생성해주세요.' : '본문 길이를 정리하고 세 명의 승인을 다시 받아주세요.'}`;
     else if (errorCode) message += ` 확인 코드 ${errorCode}`;
     if (view.status === 'stale' && reportAdmissionUnavailable(consultingReportSource?.reportFacts)) reportPdfMessage('입시자료 확인 전까지 PDF 검수를 보류합니다.');

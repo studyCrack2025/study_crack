@@ -879,8 +879,9 @@ button.consulting-baseline-result:hover, button.consulting-baseline-result:focus
 .consulting-report-page-item small { display:inline-block; min-height:44px; box-sizing:border-box; padding:12px 4px 10px 0; font-weight:600; font-size:.85rem; color:#34578c; }
 .consulting-report-page-item details[open] small:first-of-type, .consulting-report-page-item details:not([open]) small:last-of-type { display:none; }
 .consulting-report-page-item button { display:block; position:relative; margin:-44px 0 0 auto; }
-#consultingReportGenerationActions { margin:12px 0; padding-top:12px; gap:8px; }
-#consultingReportGenerationActions button { min-width:0; white-space:normal; word-break:keep-all; }
+#consultingReportGenerationHint.consulting-report-warning { margin:10px 0; padding:12px 14px; border-left:4px solid #ba670e; border-radius:6px; color:#793c0a; background:#fff5e6; line-height:1.65; word-break:keep-all; overflow-wrap:anywhere; }
+#consultingReportGenerationActions { display:flex; flex-wrap:wrap; max-width:520px; margin:12px 0; padding-top:12px; gap:10px; }
+#consultingReportGenerationActions button { flex:1 1 215px; min-width:0; max-width:100%; min-height:44px; white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
 #consultingReportReviewPlanC { min-inline-size:0; margin:12px 0; padding:8px 12px; border:1px solid #dce2eb; border-radius:10px; }
 #consultingReportReviewPlanCChoices { display:grid; gap:4px; min-width:0; }
 #consultingReportReviewPlanCChoices label { display:flex; gap:8px; min-height:44px; align-items:center; overflow-wrap:anywhere; cursor:pointer; }
