@@ -297,7 +297,7 @@ async function prepare(page, options = {}) {
             const input = JSON.parse(request.body), state = window.__reportSource; state.calls.push(input);
             let data = {};
             if (input.type === 'counselor_list_written_agenda') data = agenda;
-            else if (input.type === 'admin_list_consulting_students') data = { items: [{ referenceStatus: options.referenceStatus, applicationId, sourceResponseId: responseId, phase: 'report', studentNameMask: '합*생', phoneMask: '010-****-0000', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }], nextCursor: null };
+            else if (input.type === 'admin_list_consulting_students') data = { items: [{ recordStage:options.productionFromDev?'PROD':'DEV', referenceStatus: options.referenceStatus, applicationId, sourceResponseId: responseId, phase: 'report', studentNameMask: '합*생', phoneMask: '010-****-0000', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }], nextCursor: null };
             else if (input.type === 'admin_get_consulting_student') data = { application: { applicationId, applicationState: 'CLAIMED', revision: 0, expectedAmount: 300000 }, contact: { studentName: '합성 학생' },
                 profile: options.scoreReview ? { status:'ready', review:'approved', rankedChoices:[],
                     scoreSource: state.ws.officialScore?.scores ? 'verified' : 'student',
@@ -943,15 +943,23 @@ test('저장하지 않은 상담 변경은 새 생성을 잠그며 본문 상태
     await openReportStage(page, 'strategy');
     await expect(page.getByLabel('상담 결론', { exact: true })).toHaveValue('아직 저장하지 않은 상담 결론');
 });
-test('생성 대기 자동 조회는 본문 상태만 확인하며 실패 뒤 반복 요청하지 않는다', async ({ page }) => {
+test('생성 대기 자동 조회는 상태만 확인하고 일시적 오류 후 간격을 늘려 복구한다', async ({ page }) => {
     await page.clock.install(); await prepare(page, { facts: true, withContent: true, contentStatus: 'pending' });
+    await expect(page.locator('#consultingReportEnvironment')).toContainText('개발 접수 · DEV');
     const before = await page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_get_report_source_workspace').length);
     await page.clock.fastForward(11000);
     await expect.poll(() => page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_get_report_content').length)).toBe(1);
     expect(await page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_get_report_source_workspace').length)).toBe(before);
     await page.evaluate(() => { window.__reportSource.failContentGet = true; });
     await page.clock.fastForward(11000); await expect(page.locator('#consultingReportContentStatus')).toContainText('확인할 수 없습니다');
-    const count = await page.evaluate(() => window.__reportSource.calls.length); await page.clock.fastForward(60000); expect(await page.evaluate(() => window.__reportSource.calls.length)).toBe(count);
+    const count = await page.evaluate(() => window.__reportSource.calls.length);
+    await page.clock.fastForward(4000);
+    expect(await page.evaluate(() => window.__reportSource.calls.length)).toBe(count);
+    await page.evaluate(()=>{window.__reportSource.failContentGet=false;window.__reportSource.ws.reportContent.status='processing';});
+    await page.clock.fastForward(5000);
+    await expect(page.locator('#consultingReportContentStatus')).toContainText('작성하고 있습니다');
+    expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(0);
+    expect(await memoCalls(page,'admin_get_report_source_workspace')).toHaveLength(before);
 });
 test('실패 원인을 보여주고 재시도 요청을 구분한다', async ({ page }) => {
     await prepare(page, { facts: true, withContent: true, contentStatus: 'failed' });
@@ -3516,4 +3524,51 @@ test('플랜 A 길이 초과로 멈춘 검수판은 앞 세 항목을 유지하�
         expect(job).toMatchObject({retry:true,reviewSession:jobs[0].reviewSession,planC:jobs[0].planC});
         expect(job).not.toHaveProperty('recoverJobId');
     }
+});
+
+test('최종 권고 검사 후 PDF 준비 중단은 승인자 설정과 저장 상태를 나누고 자동으로 갱신한다', async ({page},testInfo)=>{
+    await page.clock.install();
+    await prepare(page,{...lockFixture,productionFromDev:'portfolio'});
+    await expect(page.locator('#consultingReportEnvironment')).toContainText('운영 접수 · PROD');
+    await page.evaluate(()=>{
+        const {ws,pdf}=window.__reportSource;
+        Object.assign(pdf,{current:null,job:null,status:'not_queued'});
+        Object.assign(ws.reportContent,{stage:'PROD',status:'processing',record:null,canGenerateReview:false,
+            reviewGeneration:{mode:'running',changes:[]},job:{status:'processing',attempts:1,sectionProgress:{
+                total:6,completed:['cover','scoreAnalysis','baseline','planA','planB'],current:'conclusion',remaining:[]}}});
+    });
+    const status=page.locator('#consultingReportContentStatus');
+    await page.clock.fastForward(21000);
+    await expect(status).toContainText('최종 권고 작성 중');
+    await expect(status.getByRole('progressbar')).toHaveAttribute('value','5');
+    await page.evaluate(()=>{
+        const content=window.__reportSource.ws.reportContent;
+        Object.assign(content,{status:'failed',canGenerateReview:true,reviewGeneration:{mode:'retry',changes:[]},
+            approval:{...content.approval,renderBlocker:{code:'REPORT_APPROVAL_ASSIGNMENT_MISSING',message:'승인자 배정 버전이 등록되지 않았습니다.'}}});
+        Object.assign(content.job,{status:'failed',lastErrorCode:'AI_CONTENT_RENDER_PRECONDITION'});
+    });
+    await page.clock.fastForward(5000);
+    await expect(status).toContainText('승인자 배정 버전');
+    await expect(status).toContainText('검사 통과 · 미저장');
+    await expect(status).toContainText('운영 환경');
+    await expect(page.locator('#consultingReportGenerateContent')).toBeHidden();
+    for (const width of [320,390,1280]) {
+        await page.setViewportSize({width,height:844});
+        expect(await status.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+        await status.screenshot({path:testInfo.outputPath('progress-'+width+'.png'),scale:'css'});
+    }
+    await page.evaluate(()=>{delete window.__reportSource.ws.reportContent.approval.renderBlocker;});
+    await page.clock.fastForward(13000);
+    await expect(status).toContainText('최종 권고만 다시 작성');
+    await expect(page.locator('#consultingReportGenerateContent')).toHaveText('최종 권고 재시도');
+    await page.evaluate(()=>{window.__reportSource.ws.reportContent.job.finalSaved=true;});
+    await page.clock.fastForward(21000);
+    await expect(status).toContainText('6/6개 저장');
+    const generate = page.locator('#consultingReportGenerateContent');
+    await expect(generate).toHaveText('저장한 본문으로 PDF 제작');
+    let warning = '';
+    page.once('dialog', async dialog => { warning = dialog.message(); await dialog.dismiss(); });
+    await generate.click();
+    expect(warning).toContain('운영 접수(PROD)');
+    expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(0);
 });
