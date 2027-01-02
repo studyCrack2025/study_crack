@@ -249,6 +249,13 @@ async function prepare(page, options = {}) {
                 Object.assign(content.pdf, {status:'not_queued',current:null,approval:null});
             }
         }
+        if (options.exhaustedDraft) {
+            Object.assign(ws.reportContent, {shared:false, status:'failed', canGenerate:false, canGenerateReview:true,
+                job:{jobId:'REPORT_CONTENT_FAILED', status:'failed', attempts:1, retriesRemaining:0, lastErrorCode:'AI_CONTENT_UNSUPPORTED_CLAIM',
+                    validationIssue:{section:'planA',paragraph:1,reason:'university_name'}},
+                reviewGeneration:{mode:'recovery',riskPlans:['A'],changes:[],canChangePlanC:false}});
+            ws.reportContent.planC[0].included = true;
+        }
         window.__reportSource.admissionOffline = options.admissionOffline;
         if (options.admissionOffline || options.sharedReview && options.scoreReview) {
             for (const key of ['score','consultation','summary']) ws.readiness.items.push({ key, label:key, ready:true, blocking:true, detail:'확인 완료' });
@@ -262,7 +269,7 @@ async function prepare(page, options = {}) {
                 profile: options.scoreReview ? { status:'ready', review:'approved', rankedChoices:[],
                     scoreSource: state.ws.officialScore?.scores ? 'verified' : 'student',
                     scores: state.ws.officialScore?.scores || { examYear:2026, examType:'csat', records:[] } } : null,
-                student: { referenceStatus: options.referenceStatus, applicationId, sourceResponseId: responseId, phase: 'report', stateLabel: '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }, case: { caseId, workflowState: state.ws.workflowState }, permissions: { report: true, materials: Boolean(options.scoreReview) } };
+                student: { referenceStatus: options.referenceStatus, applicationId, sourceResponseId: responseId, phase: 'report', stateLabel: options.exhaustedDraft ? '본문 생성 중' : '상담 완료', nextAction: '상담 정리', updatedAt: summary.savedAt }, case: { caseId, workflowState: state.ws.workflowState }, permissions: { report: true, materials: Boolean(options.scoreReview) } };
             else if (input.type === 'admin_get_v2_material_detail') {
                 const scores = { examYear: 2026, examType: 'csat', records: [
                     ['korean', '국어', '언어와매체', 126, 91], ['math', '수학', '미적분', 130, 94], ['english', '영어', ''],
@@ -3171,4 +3178,47 @@ test('본문 초안 권한이 없거나 검수판이 잠긴 접수는 일반 초
         await expect(page.locator('#consultingReportGenerateFromPortfolio')).toBeHidden();
     }
     expect(await memoCalls(page, 'admin_queue_report_content')).toHaveLength(0);
+});
+
+test('한도 소진 후 상담 플랜 유지와 위험 확인을 거쳐 한 번만 복구한다', async ({page},testInfo)=>{
+    await page.setViewportSize({width:390,height:844});
+    await prepare(page,{...sharedLayout,generationMode:'initial',exhaustedDraft:true});
+    await page.locator('#consultingReportGenerateFromPortfolio').click();
+    const panel=page.locator('[data-report-stage="preview"]');
+    const create=panel.getByRole('button',{name:'기존 플랜으로 복구 생성',exact:true});
+    await expect(page.locator('#consultingStudentStage')).toHaveText('본문 생성 실패');
+    await expect(panel.locator('#consultingReportContentStatus')).toContainText('플랜 A 1번째 문단');
+    await expect(panel.locator('#consultingReportGenerationHint')).toContainText('A안은 위험 배분');
+    const choice=panel.getByRole('checkbox',{name:/합성 대학교/});
+    await expect(choice).toBeChecked();
+    await expect(choice).toBeDisabled();
+    for (const width of [320,390,427,1280]) {
+        await page.setViewportSize({width,height:844});
+        await expect(create).toBeEnabled();
+        await expect.poll(()=>panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+        const bounds=await create.boundingBox();
+        expect(bounds.height).toBeGreaterThanOrEqual(44);
+        const refresh=await panel.getByRole('button',{name:'생성 상태 확인',exact:true}).boundingBox();
+        expect(refresh.y>=bounds.y+bounds.height || refresh.x>=bounds.x+bounds.width).toBe(true);
+        await panel.evaluate(el=>el.scrollIntoView({block:'center'}));
+        await page.screenshot({path:testInfo.outputPath('recovery-'+width+'.png'),scale:'css'});
+    }
+    await page.setViewportSize({width:390,height:844});
+    let message;
+    page.once('dialog',async dialog=>{message=dialog.message();await dialog.dismiss();});
+    await create.click();
+    expect(message).toContain('위험을 확인');
+    expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(0);
+    await page.evaluate(()=>{window.__reportSource.deferContent=true;});
+    page.once('dialog',dialog=>dialog.accept());
+    await create.click();
+    await expect.poll(async()=> (await memoCalls(page,'admin_queue_report_content')).length).toBe(1);
+    await expect(create).toBeDisabled();
+    await page.evaluate(()=>window.__reportSource.resolveContent());
+    await expect(page.locator('#consultingReportContentStatus')).toContainText('생성 대기 중');
+    await expect(page.locator('#consultingStudentStage')).toHaveText('본문 생성 중');
+    await expect(page.locator('#consultingReportGenerateContent')).toBeHidden();
+    expect(await memoCalls(page,'admin_queue_report_content')).toEqual([expect.objectContaining({
+        riskConfirmed:true,recoverJobId:'REPORT_CONTENT_FAILED',planC:['TEST_PLAN_C'],retry:true,reviewSession:expect.any(String)
+    })]);
 });

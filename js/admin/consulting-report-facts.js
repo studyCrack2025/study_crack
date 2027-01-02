@@ -770,7 +770,7 @@ function updateConsultingReportPortfolioButtons() {
     const action = sharedReview ? reportReviewGeneration(consultingReportContent) : null;
     generate.hidden = !(sharedReview ? action.canPrepare : consultingReportContent?.canGenerate);
     generate.textContent = mode === 'draft' ? '이 포트폴리오로 본문 초안 생성' : !sharedReview ? '이 포트폴리오로 보고서 생성' : action.mode === 'existing' ? '플랜 C 변경'
-        : action.mode === 'initial' ? '첫 검수용 PDF 준비' : action.mode === 'retry' ? '본문 재시도 준비' : '변경한 기준 확인';
+        : action.mode === 'initial' ? '첫 검수용 PDF 준비' : action.mode === 'recovery' ? '기존 플랜 복구 확인' : action.mode === 'retry' ? '본문 재시도 준비' : '변경한 기준 확인';
     generate.disabled = sharedReview ? consultingReportPortfolioBusy || consultingReportContentBusy || consultingReportSourceBusy
         || consultingReportSourceDirty || consultingReportFactsBusy || reportAdmissionUnavailable(consultingReportSource?.reportFacts)
         || Boolean(reportFactsNode('consultingReportSummaryVersion')?.value) : consultingReportPortfolioBusy || reportFactsNode('consultingReportGenerateContent').disabled;

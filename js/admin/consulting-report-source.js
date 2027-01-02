@@ -133,6 +133,10 @@ function currentReportStep(source) {
             title: '생성 상태를 확인하지 못했어요', text: '다시 요청하기 전에 최근 작업이 접수됐는지 확인해주세요.',
             action: 'refreshContent', label: '생성 상태 다시 확인'
         };
+        if (content?.reviewWorkflow && content.status === 'failed' && content.canGenerateReview) return {
+            title: '보고서 본문 생성에 실패했습니다', text: reportFailureText(content),
+            action:'content', label: content.reviewGeneration?.mode === 'recovery' ? '기존 플랜 복구 확인' : '재시도 확인'
+        };
         if (content?.reviewWorkflow && !content.shared && content.canGenerateReview) return {
             title: '첫 검수판을 만들 수 있어요', text: '지원 플랜과 추가할 후보를 확인하세요.',
             action: 'generate', label: '첫 검수판 준비'
@@ -140,6 +144,9 @@ function currentReportStep(source) {
         if (content?.shared && content.canGenerateReview && (content.status === 'stale' || content.reviewGeneration?.mode === 'replacement')) return {
             title: '보고서 작성 기준이 변경됐어요', text: '변경 사항을 확인한 뒤 새 검수판을 만들어주세요.',
             action: 'content', label: '변경한 기준 확인'
+        };
+        if (content?.status === 'failed' && !content.canGenerate && !content.canGenerateReview) return {
+            title:'보고서 본문 생성에 실패했습니다', text:reportFailureText(content), action:'plans', label:'지원 포트폴리오 확인'
         };
         if (content?.shared) return { title: '검수용 보고서 상태', text: 'PDF를 열어 페이지별로 확인하고 수정 요청과 역할별 승인을 남깁니다.', action: 'review', label: 'PDF 검수 보기' };
         if (reportGenerationMode(content) === 'draft') return {
@@ -262,7 +269,7 @@ function renderConsultingReportStages(source, content) {
         strategy: strategyReady ? '확인 완료' : '확인 필요',
         scores: scoresReady ? '검수 완료' : '검수 필요',
         portfolio: vocational ? (currentFacts ? '지원 순서 확인' : '후보 확인 필요') : unavailable ? '자료 확인 필요' : facts?.status === 'running' || consultingReportFactsBusy ? '계산 중' : currentFacts ? '조합 확인' : '계산 대기',
-        preview: unavailable ? '자료 확인 대기' : reportReady ? '생성 완료' : ['pending', 'processing'].includes(content?.status) ? '생성 중' : content?.status === 'stale' ? '다시 생성' : '생성 대기',
+        preview: unavailable ? '자료 확인 대기' : content?.status === 'failed' ? '생성 실패' : reportReady ? '생성 완료' : ['pending', 'processing'].includes(content?.status) ? '생성 중' : content?.status === 'stale' ? '다시 생성' : '생성 대기',
         review: pdf?.approval?.status === 'published' ? '전송 완료' : pdf?.approval?.count === 3 ? '검수 완료' : reportReady ? '검수 진행' : '검수 대기'
     };
     const nav = consultingReportNode('consultingReportSteps');
@@ -284,7 +291,7 @@ function renderConsultingReportStages(source, content) {
     }
     const reviewing = consultingReportStage === 'review';
     const sharedReview = reviewing && content?.shared === true;
-    const recovery = sharedReview && content.canGenerateReview && (content.status === 'failed' || content.status === 'stale' || content.reviewGeneration?.mode === 'replacement') && !pdf?.current;
+    const recovery = sharedReview && (content.status === 'failed' || content.canGenerateReview && (content.status === 'stale' || content.reviewGeneration?.mode === 'replacement')) && !pdf?.current;
     consultingReportNode('consultingReportWorkspace').toggleAttribute('data-edit-portfolio', consultingReportStage === 'portfolio');
     setConsultingReportReviewLayout(sharedReview);
     consultingReportNode('consultingReportContentPanel').dataset.review = String(reviewing && !sharedReview);

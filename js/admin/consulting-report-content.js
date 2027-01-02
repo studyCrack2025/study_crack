@@ -8,6 +8,25 @@ let consultingReportReview = { caseId: null, session: null, owned: false, expire
 const reportContentNode = id => document.getElementById(id);
 const reportContentMessage = (text, state = '') => consultingWorkspaceStatus('consultingReportContentStatus', text, state);
 const reportContentErrors = { AI_DISABLED: 'AI 생성이 중지돼 있습니다. 운영 설정을 확인해주세요.', AI_SECRET_UNAVAILABLE: 'AI 연결 설정을 확인하지 못했습니다.', AI_SECRET_INVALID: 'AI 연결 설정을 확인해주세요.', AI_PROVIDER_HTTP_401: 'AI 인증 설정을 확인해주세요.', AI_PROVIDER_HTTP_429: 'AI 사용 한도 또는 요청량을 확인해주세요.', AI_PROVIDER_TIMEOUT: 'AI 응답 시간이 초과됐습니다.', AI_PROVIDER_INCOMPLETE: '본문 생성을 마치지 못했습니다.', AI_PROVIDER_REFUSAL: '제공된 자료로 본문을 생성하지 못했습니다.', AI_CONTENT_SOURCE_CHANGED: '작성 기준이나 담당 권한이 변경되었습니다.', AI_CONTENT_UNSUPPORTED_CLAIM: '수치·표현 검사를 통과하지 못했습니다.', AI_CONTENT_REFERENCE_INVALID: '본문 근거 연결을 확인해야 합니다.', AI_CONTENT_SOURCE_NOT_REFLECTED: '상담에서 확인한 조건이나 답변을 관련 문단에서 찾지 못했습니다.', AI_CONTENT_ANALYSIS_REQUIRED: '과목별 분석이나 플랜 비교 근거를 확인하지 못했습니다.', AI_CONTENT_PII_DETECTED: '상담 정리에 포함된 개인정보를 확인해주세요.' };
+function reportFailureText(workspace) {
+    const job = workspace.job, issue = job?.validationIssue;
+    const section = ({cover:'전략 요약', scoreAnalysis:'성적 분석', baseline:'성적 기준 지원 범위', planA:'플랜 A', planB:'플랜 B', planC:'플랜 C', conclusion:'최종 권고', unresolvedItems:'미결 사항'})[issue?.section];
+    const reason = ({number_or_percent:'근거에 연결되지 않은 수치가 있습니다.', restricted_expression:'합격 보장 등 단정적인 표현이 있습니다.',
+        university_name:'대학명이 지원 자료와 일치하지 않습니다.', markup_or_link:'허용되지 않는 링크나 기호가 있습니다.'})[issue?.reason];
+    if (section && reason && Number.isSafeInteger(issue.paragraph)) return section + ' ' + issue.paragraph + '번째 문단에 ' + reason;
+    return reportContentErrors[job?.lastErrorCode] || '생성을 완료하지 못했습니다. 작성 자료와 AI 연결을 확인해주세요.';
+}
+function syncReportProgress(workspace) {
+    if (!workspace || !consultingReportSource?.caseId || typeof consultingWorkspaceStudent === 'undefined'
+        || consultingWorkspaceStudent?.case?.caseId !== consultingReportSource.caseId) return;
+    const stage = reportContentNode('consultingStudentStage'), next = reportContentNode('consultingStudentNextAction');
+    if (!stage || !next || !['본문 생성 중','본문 생성 실패','보고서 작성 중','본문 검토 대기'].includes(stage.textContent)) return;
+    const progress = { failed:['본문 생성 실패','운영팀 · 실패 사유와 복구 방법 확인'], pending:['본문 생성 중','시스템 · 본문 생성'],
+        processing:['본문 생성 중','시스템 · 본문 생성'], completed:['본문 검토 대기','운영팀 · 보고서 검수'] }[workspace.status];
+    if (!progress || (workspace.status === 'completed' && !['본문 생성 중','본문 생성 실패'].includes(stage.textContent))) return;
+    stage.textContent = progress[0];
+    next.textContent = '다음 할 일 · ' + progress[1];
+}
 function resetConsultingReportContent(preserveRevisions = false) {
     consultingReportContentGeneration++; clearTimeout(consultingReportContentPoll); consultingReportContentPoll = null; consultingReportContentPolls = 0;
     consultingReportContentPollingPaused = false;
@@ -128,7 +147,7 @@ function reportReviewGeneration(workspace) {
     const running = ['pending','processing'].includes(workspace.status) || workspace.shared && ['pending','processing'].includes(workspace.pdf?.status);
     const options = workspace.strategyTemplate ? [] : workspace.planC || [];
     const canChange = !running && options.length > 0 && (policy ? policy.canChangePlanC === true : workspace.canGenerateReview);
-    const planC = workspace.strategyTemplate ? [] : [...reportContentNode('consultingReportReviewPlanCChoices').querySelectorAll('input:checked')].map(input => input.value);
+    const planC = mode === 'recovery' ? options.filter(x => x.included).map(x => x.id) : workspace.strategyTemplate ? [] : [...reportContentNode('consultingReportReviewPlanCChoices').querySelectorAll('input:checked')].map(input => input.value);
     const changed = canChange && options.some(option => Boolean(option.included) !== planC.includes(option.id));
     const replacing = mode === 'replacement' || changed && ['existing','retry'].includes(mode);
     const changes = (policy?.changes || []).map(k => ({source:'작성 자료',facts:'성적·지원 플랜',correction:'공개본 정정'})[k]).filter(Boolean);
@@ -137,7 +156,11 @@ function reportReviewGeneration(workspace) {
     const allowed = canPrepare && (mode !== 'existing' || changed);
     let title = '첫 검수용 보고서', label = '첫 검수용 PDF 만들기';
     let hint = workspace.strategyTemplate ? '상담사가 확인한 상담 결론과 지원 후보로 6쪽 검수판을 만듭니다. 수정은 상담과 전략 또는 후보 단계에서 해주세요.' : '저장한 조사서와 상담 정리, 지원 플랜 A·B로 첫 검수판을 만듭니다.';
-    if (replacing) {
+    if (mode === 'recovery' && allowed) {
+        title = '기존 플랜으로 보고서 복구';
+        label = '기존 플랜으로 복구 생성';
+        hint = '일반 재시도 한도를 모두 사용했습니다. 상담 내용과 각 군의 대학·학과를 바꾸지 않고 검수용 보고서를 한 번 더 만듭니다.';
+    } else if (replacing) {
         title = '작성 기준 변경';
         label = '변경한 기준으로 새로 만들기';
         hint = (changes.join(' · ') || '작성 기준') + ' 변경 후 새 검수판을 만듭니다. 이전 파일은 보관되며 다시 승인해야 합니다.';
@@ -152,7 +175,9 @@ function reportReviewGeneration(workspace) {
         title = '검수용 보고서';
         hint = running ? '작업을 진행하고 있습니다.' : '작성 자료와 생성 상태를 확인해주세요.';
     }
-    return { mode, canPrepare, allowed, replacing, title, label, hint, planC };
+    const risks = (policy?.riskPlans || []).filter(key => ['A','B'].includes(key));
+    if (allowed && risks.length) hint += ' ' + risks.map(key => key + '안').join('·') + '은 위험 배분 기준을 충족하지 않습니다. 합격선과 확률은 그대로 표시됩니다.';
+    return { mode, canPrepare, allowed, replacing, title, label, hint, planC, confirmRisk: risks.length > 0 };
 }
 function updateConsultingReportContentButtons() {
     if (!reportContentNode('consultingReportGenerateContent')) return;
@@ -166,7 +191,8 @@ function updateConsultingReportContentButtons() {
     button.hidden = mode === 'draft' || review && !action.allowed;
     button.disabled = unavailable || (mode !== 'legacy' && (consultingReportReview.renewing || unsaved || consultingReportContentPollingPaused))
         || (review ? !action.allowed : consultingReportContent?.canGenerate !== true);
-    reportContentNode('consultingReportReviewPlanC').disabled = unavailable || !action?.canPrepare || unsaved;
+    reportContentNode('consultingReportReviewPlanC').disabled = unavailable || !action?.canPrepare || action.mode === 'recovery' || unsaved;
+    reportContentNode('consultingReportGenerationHint').classList.toggle('consulting-report-warning', Boolean(action?.allowed && (action.confirmRisk || action.mode === 'recovery')));
     reportContentNode('consultingReportGenerationHint').textContent = mode === 'draft' ? reportDraftReviewHint(consultingReportSource?.reportFacts?.record?.result)
         : review ? unsaved ? '작성 중인 메모를 먼저 저장하거나 취소해주세요.' : action.hint
         : '저장한 조사서·상담 정리와 계산된 플랜으로 검수용 본문을 작성합니다.';
@@ -199,10 +225,14 @@ function renderConsultingReportContent(workspace) {
     const root = reportContentNode('consultingReportContentResult'); if (!root) return; root.replaceChildren();
     renderConsultingReportReviewControls(workspace);
     if (!workspace) { reportContentMessage('최신 본문 생성 기능이 적용됐는지 확인해주세요.'); updateConsultingReportContentButtons(); return; }
-    const failure = reportContentErrors[workspace.job?.lastErrorCode] || '생성을 완료하지 못했습니다. 작성 자료와 AI 연결을 확인해주세요.';
+    syncReportProgress(workspace);
+    const remaining = workspace.job?.retriesRemaining;
+    const failure = reportFailureText(workspace) + (workspace.status === 'failed' && remaining > 0 ? ' 남은 재시도 ' + remaining + '회.' : '');
     const labels = { not_generated: workspace.reviewWorkflow && workspace.canGenerateReview ? '' : workspace.canGenerate ? '준비된 자료로 본문을 생성할 수 있습니다.' : '작성 기준 고정과 점수·지원 플랜 계산을 먼저 마쳐주세요.', pending: workspace.job?.lastErrorCode ? failure + ' 잠시 후 다시 확인합니다.' : '생성 대기 중입니다. 잠시 후 자동으로 상태를 확인합니다.', processing: '조사서·상담 내용과 플랜을 반영해 본문을 작성하고 있습니다.', failed: failure, stale: '현재 자료와 다른 기준의 작업입니다. 최신 작성 기준과 계산 결과를 확인해주세요.', completed: `본문 ${workspace.record?.revision || ''} · 내부 검수 필요` };
     const unverified = workspace.status === 'stale' && reportAdmissionUnavailable(consultingReportSource?.reportFacts);
-    if (workspace.reviewGeneration?.mode === 'blocked' && workspace.status === 'failed')
+    if (workspace.reviewGeneration?.mode === 'recovery' && !workspace.canGenerateReview && workspace.status === 'failed')
+        reportContentMessage(failure + ' 복구 전 지원 포트폴리오의 빈 자리, 성적 자료 및 검수 권한을 확인해주세요.', 'error');
+    else if (workspace.reviewGeneration?.mode === 'blocked' && workspace.status === 'failed')
         reportContentMessage(failure + ' 재시도 한도에 도달했습니다. 작성 자료와 실패 원인을 확인해주세요.', 'error');
     else if (unverified) reportContentMessage('입시자료를 다시 확인한 뒤 본문을 생성할 수 있습니다.');
     else reportContentMessage(labels[workspace.status] ?? '본문 상태를 확인해주세요.', ['failed', 'stale'].includes(workspace.status) ? 'error' : workspace.status === 'completed' ? 'success' : '');
@@ -291,7 +321,8 @@ async function queueConsultingReportContent() {
     updateConsultingReportContentButtons();
     const action = review ? reportReviewGeneration(current) : null;
     if (reportContentNode('consultingReportGenerateContent').disabled) return;
-    if (action?.replacing && !confirm(action.hint + ' 새 검수판을 만들까요?')) return;
+    if ((action?.replacing || action?.confirmRisk || action?.mode === 'recovery') &&
+        !confirm(action.hint + (action.confirmRisk ? '\n위험을 확인하고 이 조합으로 생성할까요?' : '\n검수판을 만들까요?'))) return;
     if ((typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || consultingReportPortfolioBusy || consultingReportContentBusy || consultingReportSourceBusy || consultingReportSourceDirty || consultingReportFactsBusy || !(review ? action.allowed : current?.canGenerate) || !source) return;
     const generation = consultingReportContentGeneration; consultingReportContentBusy = true; updateConsultingReportSourceButtons(); reportContentNode('consultingReportContentPanel').setAttribute('aria-busy', 'true');
     try {
@@ -299,10 +330,12 @@ async function queueConsultingReportContent() {
         if (review && !consultingReportReviewSession() && !await changeConsultingReportReviewLock('start')) return;
         if (generation !== consultingReportContentGeneration || consultingReportSource?.caseId !== source.caseId) return;
         reportContentMessage('본문 생성을 요청하고 있습니다.');
-        const retry = review ? action.mode === 'retry' && !action.replacing : ['failed', 'stale'].includes(current.status);
+        const retry = review ? ['retry','recovery'].includes(action.mode) && !action.replacing : ['failed', 'stale'].includes(current.status);
         const result = await requestConsultingAdmin('admin_queue_report_content', {
             caseId:source.caseId, expectedCaseRevision:source.caseRevision, sourceDigest:current.sourceDigest, factsDigest:current.factsDigest,
-            retry, ...(review ? { planC, reviewSession:consultingReportReviewSession() } : {})
+            retry, ...(review ? { planC, reviewSession:consultingReportReviewSession() } : {}),
+            ...(action?.confirmRisk ? { riskConfirmed:true } : {}),
+            ...(action?.mode === 'recovery' ? { recoverJobId:current.job.jobId } : {})
         });
         if (generation !== consultingReportContentGeneration) return;
         consultingReportContentBusy = false; await refreshConsultingReportContent();
