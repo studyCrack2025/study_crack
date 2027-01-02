@@ -129,6 +129,12 @@ function currentReportStep(source) {
     }
     if (source.sourceStatus.status === 'current' && facts?.status === 'current') {
         if (facts.record?.result?.strategyReview?.pending) return {title:'합의한 지원 조합과 차이가 있어요',text:'어느 군이 다른지 확인하고 후보를 바꾸거나 상담과 전략에서 합의 내용을 수정하세요.', action:'agreement',label:'합의 대조 보기'};
+        if (content?.externalPdf && content.pdf?.current) return {
+            title:'외부 PDF가 준비됐습니다', text:'담당자별 다운로드와 승인 상태를 확인하세요.',action:'review',label:'PDF 검수하기'
+        };
+        if (content?.canAttachPdf && !content.pdf?.current) return {
+            title:'지원 포트폴리오를 확인했습니다',text:'외부 PDF를 첨부하거나 AI 보고서 자동 생성을 선택하세요.',action:'generate',label:'보고서 준비'
+        };
         if (content?.reviewWorkflow && !content.shared && consultingReportContentPollingPaused) return {
             title: '생성 상태를 확인하지 못했어요', text: '다시 요청하기 전에 최근 작업이 접수됐는지 확인해주세요.',
             action: 'refreshContent', label: '생성 상태 다시 확인'
@@ -305,7 +311,11 @@ function renderConsultingReportStages(source, content) {
     }
     for (const button of nav.children) {
         const stage = button.dataset.stage;
-        button.hidden = content?.shared && stage === 'preview' && consultingReportStage !== 'preview';
+        if (stage === 'preview') {
+            button.firstElementChild.textContent = content?.canAttachPdf ? '보고서 준비' : consultingReportStages.preview;
+            if (content?.canAttachPdf) stages.preview = content.pdf?.current ? 'PDF 교체' : '첨부 또는 AI 생성';
+        }
+        button.hidden = !content?.canAttachPdf && content?.shared && stage === 'preview' && consultingReportStage !== 'preview';
         button.lastElementChild.textContent = stages[stage];
         button.setAttribute('aria-current', stage === consultingReportStage ? 'step' : 'false');
         button.disabled = stage === 'preview' ? !facts?.record && !content?.record && !content?.job && !content?.canGenerate
@@ -320,6 +330,7 @@ function renderConsultingReportStages(source, content) {
     for (const pane of consultingReportNode('consultingReportSourceBody').querySelectorAll('[data-report-stage]')) {
         pane.hidden = pane.dataset.reportStage !== consultingReportStage && !(reviewing && (!sharedReview || recovery) && pane.dataset.reportStage === 'preview');
     }
+    renderConsultingReportMethod(content);
     if (reviewing && content?.shared && consultingReportPages.artifact && !consultingReportPages.urls.has(consultingReportPages.page)
         && !consultingReportPages.attempted) {
         consultingReportPages.attempted = true;
@@ -360,6 +371,11 @@ function selectConsultingReportStage(stage, focus = false) {
     if (!consultingReportSource || !Object.hasOwn(consultingReportStages, stage)) return;
     consultingReportStage = stage;
     renderConsultingReportNextStep(consultingReportSourceBusy || consultingReportFactsBusy || consultingReportContentBusy);
+    if (focus && stage === 'preview' && !consultingReportNode('consultingReportMethod').hidden) {
+        consultingReportNode('consultingReportMethodTitle').focus({preventScroll:true});
+        consultingReportNode('consultingReportMethod').scrollIntoView({block:'start'});
+        return;
+    }
     if (focus) consultingReportNode('consultingReportSourceBody').querySelector(`[data-report-stage="${stage}"] h3`)?.focus();
 }
 

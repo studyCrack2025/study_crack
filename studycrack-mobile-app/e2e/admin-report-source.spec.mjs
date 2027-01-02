@@ -271,6 +271,7 @@ async function prepare(page, options = {}) {
                 plan.paragraphs = plan.candidates.map(fact => ({ text:'해당 전형의 기준선과 상담 조건을 연결한 카드입니다.', role:'rationale', sourceRefs:['S001'], factRefs:[fact.reference] }));
             }
         }
+        if (options.externalUpload) ws.reportContent.canAttachPdf = true;
         if (options.generationMode) {
             const initial = options.generationMode === 'initial';
             const existing = options.generationMode === 'existing';
@@ -330,6 +331,21 @@ async function prepare(page, options = {}) {
                 data = { caseId, caseRevision: state.ws.caseRevision, ...structuredClone(state.pdf) };
             } else if (input.type === 'admin_queue_report_pdf') {
                 state.pdf.status = 'pending'; state.pdf.canQueue = false; data = { caseId, ...structuredClone(state.pdf) };
+            } else if (input.type === 'admin_start_external_report_pdf' && options.externalUpload) {
+                Object.assign(state.pdfFile,{bytes:input.data.bytes,pdfSha256:input.data.pdfSha256,pageCount:2,templateVersion:'external-pdf-1.0.0'});
+                data = { requestId:'upload1',url:'https://synthetic.s3.ap-northeast-2.amazonaws.com/generated_reports/synthetic-student/DEV-'+state.pdfFile.artifactId+'.pdf?signed=put',headers:{'content-type':'application/pdf'} };
+            } else if (input.type === 'admin_finish_external_report_pdf' && options.externalUpload) {
+                const file=state.pdfFile;
+                Object.assign(state.ws.reportContent,{externalPdf:true,shared:true,status:'completed',record:{revision:1,content:{externalPdf:true,pages:[]}},reviewGeneration:{mode:'replacement',changes:['externalPdf']}});
+                state.syncPdfApproval();
+                Object.assign(state.pdf.approval,{externalPdf:true,canApprove:false});
+                Object.assign(state.pdf,{status:'ready',current:file,lastArtifact:file,history:[]});
+                data={caseId,artifactId:file.artifactId,pageCount:file.pageCount};
+            } else if (input.type === 'admin_record_report_pdf_download' && options.externalUpload) {
+                const a=state.pdf.approval;
+                a.roles.find(r=>r.own).downloadedAt='2026-12-08T03:00:00.000Z';
+                a.canApprove=true;
+                data={caseId,targetId:a.target.id};
             } else if (input.type === 'admin_preview_report_pdf') {
                 data = { caseId, artifactId: input.data.artifactId, pdfSha256: state.pdfFile.pdfSha256, current: state.pdf.status === 'ready', expiresIn: 60, url: state.badPdfUrl || `https://synthetic.s3.ap-northeast-2.amazonaws.com/generated_reports/synthetic-student/DEV-${input.data.artifactId}.pdf?signed=1` };
             } else if (input.type === 'admin_preview_report_pdf_page' && options.sharedReview) {
@@ -415,6 +431,7 @@ async function prepare(page, options = {}) {
                 if (state.deferContent) await new Promise(resolve => { state.resolveContent = resolve; });
                 state.ws.caseRevision++; Object.assign(state.ws.reportContent, { canGenerate: false, status: 'pending', job: { jobId: 'REPORT_CONTENT_SYNTHETIC', status: 'pending', attempts: 0 } });
                 if (options.sharedReview) {
+                    if (options.externalUpload) state.ws.reportContent.canAttachPdf=false;
                     Object.assign(state.ws.reportContent,{shared:true,canGenerateReview:false,reviewGeneration:{mode:'running',canChangePlanC:false},record:null});
                     Object.assign(state.pdf,{status:'pending',lastArtifact:state.pdf.current,current:null});
                 }
@@ -3718,4 +3735,70 @@ test('PDF 2인 발송 동의는 실제 승인자에게만 보이고 PDF 교체 �
     await page.locator('#consultingReportPdfRefresh').click();
     await expect(page.locator('#consultingReportPdfPair')).toBeHidden();
     await expect(page.locator('#consultingReportPdfPublish')).toBeDisabled();
+});
+
+function twoPageReport() {
+    let data='%PDF-1.4\n';
+    const offsets=[];
+    for(const value of ['/Type /Catalog /Pages 2 0 R','/Type /Pages /Count 2 /Kids [3 0 R 4 0 R]',
+        '/Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources <<>>','/Type /Page /Parent 2 0 R /MediaBox [0 0 400 600] /Resources <<>>']){
+        offsets.push(data.length);
+        data+=offsets.length+' 0 obj\n<< '+value+' >>\nendobj\n';
+    }
+    const xref=data.length;
+    data+='xref\n0 5\n0000000000 65535 f \n'+offsets.map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('');
+    return Buffer.from(data+'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
+}
+
+test('외부 PDF 기본 첨부와 다운로드 확인 후 담당자 승인',async({page},testInfo)=>{
+    await page.setViewportSize({width:390,height:844});
+    await prepare(page,{...sharedLayout,generationMode:'initial',externalUpload:true});
+    const bytes=twoPageReport();
+    let stored;
+    await page.route('https://synthetic.s3.ap-northeast-2.amazonaws.com/**',async route=>{
+        const req=route.request();
+        if(req.method()==='PUT')stored=req.postDataBuffer();
+        await route.fulfill({headers:{'access-control-allow-origin':'*','access-control-allow-methods':'PUT, GET, OPTIONS','access-control-allow-headers':'*'},contentType:'application/pdf',body:req.method()==='GET'?stored:Buffer.alloc(0)});
+    });
+    await page.locator('#consultingReportGenerateFromPortfolio').click();
+    const panel=page.locator('#consultingReportMethod');
+    await expect(panel.getByRole('button',{name:'외부 PDF 첨부'})).toHaveAttribute('aria-pressed','true');
+    await expect(page.locator('#consultingReportGenerateContent')).toBeHidden();
+    await panel.getByLabel('보고서 PDF').setInputFiles({name:'external-review.pdf',mimeType:'application/pdf',buffer:bytes});
+    for(const width of [320,390,1280]){
+        await page.setViewportSize({width,height:844});
+        expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+        await panel.evaluate(el=>el.scrollIntoView({block:'start'}));
+        await panel.screenshot({path:testInfo.outputPath('external-'+width+'.png'),scale:'css'});
+    }
+    await page.setViewportSize({width:390,height:844});
+    await panel.getByRole('button',{name:'PDF 첨부 후 검수하기'}).click();
+    const current=page.locator('#consultingReportPdfCurrent');
+    await expect(current).toContainText('2페이지');
+    expect(stored.equals(bytes)).toBe(true);
+    await expect(page.locator('#consultingReportPageReview')).toBeHidden();
+    const check=page.locator('#consultingReportPdfConfirmed');
+    await expect(check).toBeDisabled();
+    const download=page.waitForEvent('download');
+    await current.getByRole('button',{name:'PDF 다운로드'}).click();
+    const stream=await (await download).createReadStream(),chunks=[];
+    for await(const chunk of stream)chunks.push(chunk);
+    expect(Buffer.concat(chunks).equals(bytes)).toBe(true);
+    await expect(check).toBeEnabled();
+    await check.check();
+    await page.locator('#consultingReportPdfApprove').click();
+    await expect.poll(async()=> (await memoCalls(page,'admin_approve_report_pdf')).length).toBe(1);
+    expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(0);
+    expect(await memoCalls(page,'admin_preview_report_pdf_page')).toHaveLength(0);
+});
+
+test('외부 PDF 대신 AI 생성을 직접 골라야 생성 요청을 보낸다',async({page})=>{
+    await prepare(page,{...sharedLayout,generationMode:'initial',externalUpload:true});
+    await page.locator('#consultingReportGenerateFromPortfolio').click();
+    await page.locator('#consultingReportAiOption').click();
+    await expect(page.locator('#consultingExternalPdfFields')).toBeHidden();
+    expect(await memoCalls(page,'admin_queue_report_content')).toHaveLength(0);
+    await page.locator('#consultingReportGenerateContent').click();
+    await expect.poll(async()=> (await memoCalls(page,'admin_queue_report_content')).length).toBe(1);
+    expect(await memoCalls(page,'admin_start_external_report_pdf')).toHaveLength(0);
 });
