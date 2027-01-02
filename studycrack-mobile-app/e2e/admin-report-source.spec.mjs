@@ -151,11 +151,14 @@ async function prepare(page, options = {}) {
         if (options.withContent) {
             const ws = window.__reportSource.ws, result = window.__reportSource.factResult;
             ws.reportContent = { canGenerate: !options.readOnly, status: 'not_generated', sourceDigest: ws.sourceDigest, factsDigest: 'sha256:' + 'b'.repeat(64), job: null, record: null };
-            if (options.draftOnly) Object.assign(ws.reportContent, {
-                reviewWorkflow: true, shared: false, canGenerateReview: false, blockedCode: null,
-                reportType: 'regular', strategyTemplate: false, reviewLock: null, planC: [],
-                reviewGeneration: { mode: 'initial', changes: [], canChangePlanC: false }
-            });
+            if (options.draftOnly) {
+                Object.assign(window.__reportSource, { revisions: [], openCount: 0 });
+                Object.assign(ws.reportContent, {
+                    reviewWorkflow: true, shared: false, canGenerateReview: false, blockedCode: null,
+                    reportType: 'regular', strategyTemplate: false, reviewLock: null, planC: [], canRequestRevision: false, openRevisionCount: 0,
+                    reviewGeneration: { mode: 'initial', changes: [], canChangePlanC: false }
+                });
+            }
             if (options.contentStatus) Object.assign(ws.reportContent, { status: options.contentStatus, canGenerate: ['failed', 'stale'].includes(options.contentStatus), job: { jobId: 'REPORT_CONTENT_SYNTHETIC', status: options.contentStatus, attempts: 1, lastErrorCode: options.contentStatus === 'failed' ? 'AI_PROVIDER_HTTP_401' : null } });
             if (options.contentStatus === 'completed') ws.reportContent.record = { revision: 1, model: 'gpt-5-mini', content: { numericalReady: true, warnings: [], evidence: [{ id: 'S001', kind: 'consultation', path: 'conclusion', value: '<img src=x onerror=alert(1)> 상담에서 확인한 전공 우선' }],
                 pages: ['전략 요약', '점수 분석', '성적 기준 지원 범위', '플랜 A', '플랜 B', '최종 판단 기준'].map((title, i) => ({ page: i + 1, key: ['cover', 'scoreAnalysis', 'baseline', 'planA', 'planB', 'conclusion'][i], title, paragraphs: [{ text: '<b>안정 지원과 전공 조건을 확인합니다.</b>', sourceRefs: ['S001'], factRefs: [] }], candidates: [2, 3, 4].includes(i) ? result.facts : [], ...(i === 1 ? { scores: result.scoreAnalysis.records } : {}), ...(i === 5 ? { planC: { paragraphs: [], candidates: [] } } : {}) })), unresolvedItems: [], disclaimer: '실제 합격을 보장하지 않습니다.' } };
@@ -3144,12 +3147,14 @@ test('본문 초안 생성 실패는 재시도할 수 있고 검수용 PDF 조�
     await next.click();
     await expect(page.locator('#consultingReportContentStatus')).toContainText('생성 대기 중');
     expect(await memoCalls(page, 'admin_queue_report_content')).toEqual([expect.objectContaining({ retry: true })]);
+    expect(await memoCalls(page, 'admin_get_report_revision_workspace')).toHaveLength(0);
     await page.evaluate(() => {
-        Object.assign(window.__reportSource.ws.reportContent, { status: 'completed',
-            record: { revision: 1, content: { numericalReady: false, warnings: [], pages: [], disclaimer: '내부 확인용' } } });
+        Object.assign(window.__reportSource.ws.reportContent, { status: 'completed', canRequestRevision: true,
+            record: { revision: 1, contentDigest: 'sha256:' + 'c'.repeat(64), content: { numericalReady: false, warnings: [], pages: [], evidence: [], disclaimer: '내부 확인용' } } });
     });
     await page.locator('#consultingReportRefreshContent').click();
     await expect(next).toHaveAccessibleName('지원 포트폴리오 확인');
+    await expect(page.locator('#consultingReportRevisionCount')).toHaveText('미처리 0건 · 현재 본문 1');
     await next.click();
     await expect(page.locator('#consultingReportFactsTitle')).toBeFocused();
     expect(await memoCalls(page, 'admin_queue_report_content')).toHaveLength(1);
