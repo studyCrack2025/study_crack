@@ -98,6 +98,28 @@ async function changeConsultingReportReviewLock(action = consultingReportReviewS
 function touchConsultingReportReview() {
     if (consultingReportReviewSession() && Date.now() - consultingReportReview.lastTouch >= 60000) void changeConsultingReportReviewLock('start', true);
 }
+function reportGenerationMode(workspace) {
+    if (workspace?.reviewWorkflow !== true) return 'legacy';
+    if (workspace.shared === false && workspace.canGenerate === true && workspace.canGenerateReview === false
+        && workspace.reviewGeneration?.mode === 'initial' && !workspace.strategyTemplate && !workspace.blockedCode
+        && !workspace.record && !workspace.openRevisionCount && ['not_generated','failed','stale'].includes(workspace.status)
+        && !(Date.parse(workspace.reviewLock?.expiresAt) > Date.now())) return 'draft';
+    return 'review';
+}
+function reportDraftReviewHint(result) {
+    const reasons = [];
+    if (result?.planA && result.planB && result.numericalReady === false) {
+        const selected = reportPortfolioSelections(result, new Map(result.facts.map(f => [f.admissionUnitId, f])));
+        const missing = selected.filter(row => !row.fact).map(row => row.label);
+        const unknown = selected.filter(row => row.fact?.reportRisk?.band === 'unknown').map(row => row.label);
+        const risk = ['A','B'].filter(plan => result['plan'+plan].complete && result['plan'+plan].riskSatisfied === false);
+        if (missing.length) reasons.push(missing.join(', ') + '의 빈 자리');
+        if (unknown.length) reasons.push(unknown.join(', ') + '의 입결 자료');
+        if (risk.length) reasons.push(risk.join('·') + '안의 위험 배분');
+    }
+    return reasons.length ? '검수용 PDF를 만들려면 지원 포트폴리오에서 다음 항목을 확인해주세요. ' + reasons.join(' / ')
+        : '검수용 PDF는 아직 만들 수 없습니다. 지원 포트폴리오와 검수 권한을 확인해주세요.';
+}
 function reportReviewGeneration(workspace) {
     const policy = workspace.reviewGeneration;
     const existing = workspace.shared && workspace.status === 'completed';
@@ -135,18 +157,20 @@ function reportReviewGeneration(workspace) {
 function updateConsultingReportContentButtons() {
     if (!reportContentNode('consultingReportGenerateContent')) return;
     const blocked = (typeof consultingReportPdfBusy !== 'undefined' && consultingReportPdfBusy) || (typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || (typeof consultingReportRevisionBusy !== 'undefined' && consultingReportRevisionBusy) || consultingReportContentBusy || consultingReportSourceBusy || consultingReportSourceDirty || consultingReportFactsBusy;
-    const review = consultingReportContent?.reviewWorkflow === true;
+    const mode = reportGenerationMode(consultingReportContent), review = mode === 'review';
     const button = reportContentNode('consultingReportGenerateContent');
     const action = review ? reportReviewGeneration(consultingReportContent) : null;
     const unsaved = typeof consultingReportRevisionState !== 'undefined' && consultingReportRevisionState.dirty;
     const unavailable = blocked || consultingReportPortfolioBusy || reportAdmissionUnavailable(consultingReportSource?.reportFacts)
         || Boolean(reportContentNode('consultingReportSummaryVersion')?.value);
-    button.hidden = review && !action.allowed;
-    button.disabled = unavailable || (review ? !action.allowed || consultingReportReview.renewing || unsaved || consultingReportContentPollingPaused : consultingReportContent?.canGenerate !== true);
+    button.hidden = mode === 'draft' || review && !action.allowed;
+    button.disabled = unavailable || (mode !== 'legacy' && (consultingReportReview.renewing || unsaved || consultingReportContentPollingPaused))
+        || (review ? !action.allowed : consultingReportContent?.canGenerate !== true);
     reportContentNode('consultingReportReviewPlanC').disabled = unavailable || !action?.canPrepare || unsaved;
-    reportContentNode('consultingReportGenerationHint').textContent = review ? unsaved ? '작성 중인 메모를 먼저 저장하거나 취소해주세요.' : action.hint
+    reportContentNode('consultingReportGenerationHint').textContent = mode === 'draft' ? reportDraftReviewHint(consultingReportSource?.reportFacts?.record?.result)
+        : review ? unsaved ? '작성 중인 메모를 먼저 저장하거나 취소해주세요.' : action.hint
         : '저장한 조사서·상담 정리와 계산된 플랜으로 검수용 본문을 작성합니다.';
-    if (review) reportContentNode('consultingReportContentTitle').textContent = action.title;
+    if (mode !== 'legacy') reportContentNode('consultingReportContentTitle').textContent = review ? action.title : '검수용 PDF 준비 사항';
     reportContentNode('consultingReportRefreshContent').disabled = (typeof consultingReportApprovalBusy !== 'undefined' && consultingReportApprovalBusy) || consultingReportContentBusy || (typeof consultingReportRevisionBusy !== 'undefined' && consultingReportRevisionBusy) || !consultingReportSource?.caseId;
     const currentPlan = consultingReportSource?.reportFacts?.status === 'current' && typeof consultingReportSource.reportFacts.canRegenerate === 'boolean';
     button.textContent = review ? action.label : currentPlan ? '이 플랜으로 보고서 생성'
@@ -263,7 +287,7 @@ async function refreshConsultingReportContent(automatic = false) {
 async function queueConsultingReportContent() {
     const current = consultingReportContent, source = consultingReportSource;
     if (reportAdmissionUnavailable(source?.reportFacts)) return;
-    const review = current?.reviewWorkflow === true;
+    const review = reportGenerationMode(current) === 'review';
     updateConsultingReportContentButtons();
     const action = review ? reportReviewGeneration(current) : null;
     if (reportContentNode('consultingReportGenerateContent').disabled) return;
