@@ -368,9 +368,10 @@ function renderConsultingReportStages(source, content) {
         consultingReportNode('consultingReportApprovalCount').textContent = summary;
         return;
     }
+    const pdfCount = `${pdf?.approval?.count || 0}/${pdf?.approval?.autoPublish ? 2 : 3}`;
     const pairComplete = pdf?.approval?.count === 2 && pdf.approval.pairConsent?.agreedRoles.length === 2;
-    consultingReportNode('consultingReportReviewProgress').textContent = pairComplete ? 'PDF 승인 2명 · 2인 발송 동의 완료' : content?.shared ? `PDF ${pdf?.approval?.count || 0}/3 승인` : `본문 ${approval?.count || 0}/3 · PDF ${pdf?.approval?.count || 0}/3`;
-    consultingReportNode('consultingReportApprovalCount').textContent = pairComplete ? '2인 발송 동의 완료' : `승인 ${pdf?.approval?.count || 0}/3`;
+    consultingReportNode('consultingReportReviewProgress').textContent = pairComplete ? 'PDF 승인 2명 · 2인 발송 동의 완료' : content?.shared ? `PDF ${pdfCount} 승인` : `본문 ${approval?.count || 0}/3 · PDF ${pdfCount}`;
+    consultingReportNode('consultingReportApprovalCount').textContent = pairComplete ? '2인 발송 동의 완료' : `승인 ${pdfCount}`;
 }
 
 function selectConsultingReportStage(stage, focus = false) {

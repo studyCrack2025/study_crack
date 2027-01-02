@@ -7,6 +7,11 @@ function installApi() {
     const body = JSON.parse(options.body), { type, data } = body, s = window.__amend; s.calls.push(body);
     const reply = (data, status = 200) => new Response(JSON.stringify(status === 200 ? { success: true, data } : { success: false, error: '합성 검사 응답', code: 'AMENDMENT_CONFLICT' }), { status, headers: { 'Content-Type': 'application/json' } });
     if (s.ended) return reply(null, 403);
+    if (type === 'student_get_v2_consulting_home') return reply({
+      available:true,workflowState:s.homeState,nextAction:s.homeState==='FINAL_CALL_BOOKED'?'ATTEND_FINAL_CALL':'SUBMIT_FINAL_CALL_AVAILABILITY',
+      nextDueAt:null,session:null,report:null,alerts:[],serviceHold:s.held,
+      progress:['onboarding','survey','materials','written_consultation','report','final_call'].map(step=>({step,status:step==='final_call'?'current':'completed'}))
+    });
     if (body.reportId) return new Response(JSON.stringify({ success: false, error: '합성 PDF 요청 확인' }), { status: 500 });
     if (type === 'admin_get_final_call_workspace') return reply({ caseId: s.caseId, caseRevision: s.caseRevision, workflowState: 'SERVICE_COMPLETED', candidates: [], counselorId: 'tutor', session: s.session });
     if (type === 'counselor_list_final_calls') return reply({ sessions: [s.session] });
@@ -43,7 +48,7 @@ async function prepare(page, role = 'tutor', extra = {}) {
     window.__amend = { caseId, content, reportId: 'REPORT_123e4567-e89b-12d3-a456-426614174001', role, row: role === 'tutor' ? null : row, caseRevision: 10, calls: [], keys: [], session: { caseId, sessionId: 'FCS_fixture', status: 'completed', revision: 1, startAt: '2026-10-28T01:00:00.000Z', endAt: '2026-10-28T01:30:00.000Z' }, ...extra };
   }, { role, caseId, extra });
   await page.route('**/js/shared/api.js*', route => route.fulfill({ contentType: 'application/javascript', body: `(${installApi.toString()})();` }));
-  await page.goto(`/2027-jungsi-consulting/${role === 'student' ? 'report' : 'final-call'}?caseId=${caseId}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`/2027-jungsi-consulting/${extra.homeState ? 'home' : role === 'student' ? 'report' : 'final-call'}?caseId=${caseId}`, { waitUntil: 'domcontentloaded' });
 }
 async function fillDraft(page) {
   await page.getByLabel('정정 사유 (10자 이상)').fill('공식 모집요강의 객관적인 문구 오류를 정정합니다.');
@@ -144,4 +149,27 @@ test('외부 PDF 학생 공개본은 실제 쪽수를 표시하고 원본을 연
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
     await page.screenshot({path:testInfo.outputPath('student-external-'+width+'.png')});
   }
+});
+
+for (const homeState of ['FINAL_CALL_SCHEDULING','FINAL_CALL_BOOKED']) test('파이널 콜 단계 학생 홈에서 공개 PDF 열기 '+homeState,async({page},testInfo)=>{
+  await prepare(page,'student',{homeState,publishedPdf:true,externalPdf:homeState==='FINAL_CALL_BOOKED'});
+  const report=page.getByRole('button',{name:'공개 보고서 보기',exact:true});
+  for (const width of [1280,320,390]) {
+    await page.setViewportSize({width,height:844});
+    await expect(report).toBeInViewport();
+    await expect(page.getByRole('button',{name:homeState==='FINAL_CALL_BOOKED'?'통화 일정 확인하기':'파이널 콜 시간 선택하기'})).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.screenshot({path:testInfo.outputPath('student-home-'+width+'.png'),scale:'css'});
+  }
+  await report.click();
+  await expect(page).toHaveURL(/2027-jungsi-consulting\/report$/);
+  await page.getByRole('button',{name:'PDF 보고서 열기',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.__openedPdf.length)).toBe(1);
+  expect(await page.evaluate(()=>window.__amend.calls.some(c=>c.type==='student_submit_v2_final_call_availability'))).toBe(false);
+});
+test('파이널 콜 보류 중에는 학생 홈에서 공개 PDF나 일정을 요청하지 않는다',async({page})=>{
+  await prepare(page,'student',{homeState:'FINAL_CALL_SCHEDULING',held:true});
+  await expect(page.locator('#nextTitle')).toContainText('일시 보류');
+  await expect(page.locator('.consulting-v2-next button')).toHaveCount(0);
+  expect(await page.evaluate(()=>window.__amend.calls.some(c=>c.type==='student_get_v2_report'))).toBe(false);
 });

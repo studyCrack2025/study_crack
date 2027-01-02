@@ -11,7 +11,7 @@ export function normalizeNotifications(payload) {
       notiId: String(item.notiId || item.id || ''),
       title,
       body,
-      type: item.type || item.actionType || '',
+      type: ['consulting_report', 'consulting_final_call'].includes(item.actionType) ? item.actionType : item.type || item.actionType || '',
       isRead: item.isRead === true,
       createdAt: item.createdAt || ''
     };

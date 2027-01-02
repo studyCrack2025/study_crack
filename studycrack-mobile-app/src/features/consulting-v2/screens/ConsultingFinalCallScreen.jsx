@@ -4,30 +4,104 @@ import { useFinalCallResource } from '../use-final-call-resource.js';
 import { groupWrittenSlots } from '../schedule-model.js';
 import { FinalCallFrame } from './FinalCallFrame.jsx';
 import { AdminFinalCall, CounselorFinalCall } from './ConsultingFinalCallWorkspaces.jsx';
-import { CONSULTING_ROUTES, navigateConsulting } from '../route-model.js';
 
+const dayLabel = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', timeZone: 'Asia/Seoul' });
+const periods = [['오전', '00:00', '12:00'], ['오후', '12:00', '18:00'], ['저녁', '18:00', '24:00']];
 
-function StudentFinalCall({ binding }) {
-  const [selected, setSelected] = React.useState({}), key = React.useRef(null);
-  const loader = React.useCallback(async signal => {
-    const status = await finalCallRequest(binding, 'student_get_v2_final_call_status', {}, signal);
-    if (!status.ok || !status.data.editable) return status;
-    const slots = await finalCallRequest(binding, 'student_list_v2_final_call_slots', {}, signal);
-    return slots.ok ? { ok: true, data: { ...status.data, slots: slots.data.slots } } : slots;
-  }, [binding]);
-  const resource = useFinalCallResource(loader), data = resource.data;
-  React.useEffect(() => { if (data) { const allowed = new Set((data.slots || []).map(slot => slot.slotId)); setSelected(Object.fromEntries((data.selectedSlots || []).filter(slot => allowed.has(slot.slotId)).map(slot => [slot.slotId, slot.priority]))); } }, [data]);
-  const toggle = slotId => setSelected(current => { const next = { ...current }; if (next[slotId]) delete next[slotId]; else if (Object.keys(next).length < 20) next[slotId] = 2; return next; });
+function FinalTimePicker({ resource, binding }) {
+  const { data, busy, setMessage } = resource;
+  const { slots, minSlots, maxSlots, minDays } = data;
+  const key = React.useRef(null);
+  const groups = React.useMemo(() => groupWrittenSlots(slots), [slots]);
+  const [date, setDate] = React.useState(groups[0]?.date);
+  const [selected, setSelected] = React.useState(() => {
+    const allowed = new Set(slots.map(slot => slot.slotId));
+    return Object.fromEntries((data.selectedSlots || []).filter(slot => allowed.has(slot.slotId)).map(slot => [slot.slotId, slot.priority]));
+  });
+  const chosen = slots.filter(slot => selected[slot.slotId]);
+  const dayCount = new Set(chosen.map(slot => slot.localDate)).size;
+  const active = groups.find(group => group.date === date) || groups[0];
+  const toggle = slotId => {
+    if (!selected[slotId] && chosen.length >= maxSlots) return setMessage(`최대 ${maxSlots}개까지 선택할 수 있어요.`);
+    setMessage('');
+    const next = { ...selected };
+    if (next[slotId]) delete next[slotId];
+    else next[slotId] = 2;
+    setSelected(next);
+  };
   const submit = () => {
-    const validation = validateFinalSelection(selected); if (validation.error) return resource.setMessage(validation.error);
+    const validation = validateFinalSelection(selected, data);
+    if (validation.error) return setMessage(validation.error);
     const payload = finalRequestKey(key, { selectedSlots: validation.selectedSlots, expectedCaseRevision: data.caseRevision, expectedAvailabilityRevision: data.availabilityRevision });
     resource.run(signal => finalCallRequest(binding, 'student_submit_v2_final_call_availability', payload, signal));
   };
+  if (!active) return <p className="consulting-call-note">선택할 수 있는 시간이 없습니다. 일정 조율이 필요하면 운영팀에 문의해주세요.</p>;
+  return <div className="consulting-call-layout">
+    <section className="consulting-call-picker" aria-label="통화 가능한 시간">
+      <div className="consulting-call-section"><h2>통화 가능한 시간</h2><span>한국 시간 · 30분</span></div>
+      <p className="consulting-call-help">{minDays > 1 ? `최소 ${minDays}일에 나눠 ` : '남은 시간 중 '}{minSlots}개 이상 선택해주세요. 1순위부터 배정합니다.</p>
+      <div className="consulting-call-dates" role="group" aria-label="통화 날짜">
+        {groups.map(group => {
+          const count = group.slots.filter(slot => selected[slot.slotId]).length;
+          const label = dayLabel.format(new Date(group.date + 'T00:00:00+09:00'));
+          return <button key={group.date} type="button" aria-pressed={active.date === group.date} disabled={busy} onClick={() => setDate(group.date)}>
+            <strong>{label}</strong><small>{count ? `${count}개 선택` : '선택 없음'}</small>
+          </button>;
+        })}
+      </div>
+      {periods.map(([name, start, end]) => {
+        const times = active.slots.filter(slot => slot.localTime >= start && slot.localTime < end);
+        return times.length ? <section className="consulting-call-period" key={name}>
+          <h3>{name}</h3>
+          <div>{times.map(slot => <button type="button" key={slot.slotId} disabled={busy}
+            aria-label={`${active.date} ${slot.localTime}`} aria-pressed={Boolean(selected[slot.slotId])}
+            onClick={() => toggle(slot.slotId)}>{slot.localTime}</button>)}</div>
+        </section> : null;
+      })}
+    </section>
+    <section className="consulting-call-summary" aria-label="선택한 시간과 우선순위">
+      <div className="consulting-call-section"><h2>선택한 시간</h2><span aria-live="polite">{dayCount}일 · {chosen.length}/{maxSlots}개</span></div>
+      <p className="consulting-call-help">{chosen.length ? '가장 편한 시간을 1순위로 바꿔주세요.' : '시간을 선택하면 여기서 우선순위를 정할 수 있어요.'}</p>
+      {chosen.length > 0 && <ul>{chosen.map(({ slotId, localDate, localTime }) => <li key={slotId}>
+        <time dateTime={localDate + 'T' + localTime + ':00+09:00'}>{Number(localDate.slice(5, 7))}월 {Number(localDate.slice(8))}일 <strong>{localTime}</strong></time>
+        <select disabled={busy} aria-label={`${localDate} ${localTime} 우선순위`} value={selected[slotId]}
+          onChange={event => setSelected({ ...selected, [slotId]: Number(event.target.value) })}>
+          {[1, 2, 3].map(priority => <option value={priority} key={priority}>{priority}순위</option>)}
+        </select>
+        <button type="button" disabled={busy} aria-label={`${localDate} ${localTime} 선택 취소`} onClick={() => toggle(slotId)}>×</button>
+      </li>)}</ul>}
+      <button className="consulting-v2-primary consulting-v2-wide" type="button" disabled={busy} onClick={submit}>{busy ? '저장 중…' : '가능 시간 제출·자동 배정'}</button>
+      <p className="consulting-call-footnote">상담사 일정과 맞으면 자동으로 확정됩니다. 확정 전에는 다시 제출할 수 있어요.</p>
+    </section>
+  </div>;
+}
+
+function StudentFinalCall({ binding }) {
+  const loader = React.useCallback(async signal => {
+    const status = await finalCallRequest(binding, 'student_get_v2_final_call_status', {}, signal);
+    if (!status.ok || !status.data.editable) return status;
+    const response = await finalCallRequest(binding, 'student_list_v2_final_call_slots', {}, signal);
+    if (!response.ok || !Array.isArray(response.data.slots)) return { ok: true, data: { ...status.data, slotsUnavailable: true } };
+    const { slots, minSlots = 3, maxSlots = 20, minDays = 2 } = response.data;
+    return { ok: true, data: { ...status.data, slots, minSlots, maxSlots, minDays } };
+  }, [binding]);
+  const resource = useFinalCallResource(loader), data = resource.data;
   const completed = data?.workflowState === 'SERVICE_COMPLETED';
-  return <FinalCallFrame resource={resource} binding={binding}>{data ? <><p className="consulting-v2-status">{completed ? '통화를 마치고 모든 컨설팅 과정이 완료됐습니다. 공개된 보고서는 계속 확인할 수 있습니다.' : data.session && ['booked', 'review'].includes(data.session.status) ? '확정된 시간에 등록된 전화번호로 상담사가 연락드립니다. 보고서를 준비해주세요. 일정 변경은 운영자에게 문의해주세요.' : data.availabilityRevision ? '가능 시간을 저장했습니다. 담당 상담사와 일정이 맞으면 자동 확정됩니다. 확정 전에는 시간을 다시 제출할 수 있습니다.' : '보고서를 확인한 뒤 마지막 통화 시간을 선택해주세요.'}</p>
-    {data.session && ['booked', 'review', 'completed'].includes(data.session.status) ? <div className="consulting-schedule-confirmed"><strong>{completed ? '파이널 콜 완료' : data.session.status === 'review' ? '통화 결과 확인 중' : '확정 일정'}</strong><span>{finalSessionTime(data.session)}</span><small>한국 시간 · 30분</small></div> : null}
-    {data.editable ? <><h2>통화 가능한 시간</h2><p>다음 7일 중 30분 단위로 3~20개, 최소 2일에 나누어 선택해주세요. 1순위 시간을 먼저 배정합니다.</p><p aria-live="polite">{Object.keys(selected).length}/20개 선택</p><fieldset className="consulting-final-slots" disabled={resource.busy}><legend>한국 시간 기준</legend><div className="consulting-schedule-days">{groupWrittenSlots(data.slots).map(group => <section key={group.date}><h2>{group.date}</h2><div>{group.slots.map(slot => <article key={slot.slotId} className={selected[slot.slotId] ? 'is-selected' : ''}><button type="button" aria-label={`${group.date} ${slot.localTime}`} aria-pressed={Boolean(selected[slot.slotId])} onClick={() => toggle(slot.slotId)}>{slot.localTime}</button>{selected[slot.slotId] ? <select aria-label={`${group.date} ${slot.localTime} 우선순위`} value={selected[slot.slotId]} onChange={event => setSelected(value => ({ ...value, [slot.slotId]: Number(event.target.value) }))}>{[1, 2, 3].map(priority => <option value={priority} key={priority}>{priority}순위</option>)}</select> : null}</article>)}</div></section>)}</div></fieldset><button className="consulting-v2-primary consulting-v2-wide" type="button" disabled={resource.busy} onClick={submit}>{resource.busy ? '저장 중…' : '가능 시간 제출·자동 배정'}</button></> : null}
-    <div className="consulting-report-actions"><button type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.report)}>공개 보고서 보기</button></div></> : null}</FinalCallFrame>;
+  const booked = ['booked', 'review', 'completed'].includes(data?.session?.status);
+  return <FinalCallFrame resource={resource} binding={binding} student>
+    {data && <>
+      <p className="consulting-call-intro">{completed ? '상담이 끝났어요. 공개된 보고서는 계속 확인할 수 있습니다.'
+        : booked ? '예약 시간에 상담사가 등록된 전화번호로 연락드립니다. 일정 변경은 운영팀에 문의해주세요.'
+          : data.availabilityRevision ? '가능 시간을 제출했어요. 확정 전까지 선택을 변경할 수 있습니다.'
+            : '보고서를 읽고 지원 전략에 대해 궁금한 점을 상담사와 나눠보세요.'}</p>
+      {booked && <div className="consulting-schedule-confirmed">
+        <strong>{completed ? '파이널 콜 완료' : data.session.status === 'review' ? '통화 결과 확인 중' : '확정 일정'}</strong>
+        <span>{finalSessionTime(data.session)}</span><small>한국 시간 · 30분</small>
+      </div>}
+      {data.slotsUnavailable ? <p role="alert">시간표를 불러오지 못했습니다. 새로 불러오기를 눌러주세요.</p>
+        : data.editable && <FinalTimePicker resource={resource} binding={binding} />}
+    </>}
+  </FinalCallFrame>;
 }
 
 export function ConsultingFinalCallScreen({ binding }) {
