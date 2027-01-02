@@ -7,14 +7,44 @@ let consultingReportContentPollingPaused = false;
 let consultingReportReview = { caseId: null, session: null, owned: false, expiresAt: 0, renewing: false, lastTouch: 0 };
 const reportContentNode = id => document.getElementById(id);
 const reportContentMessage = (text, state = '') => consultingWorkspaceStatus('consultingReportContentStatus', text, state);
-const reportContentErrors = { AI_DISABLED: 'AI 생성이 중지돼 있습니다. 운영 설정을 확인해주세요.', AI_SECRET_UNAVAILABLE: 'AI 연결 설정을 확인하지 못했습니다.', AI_SECRET_INVALID: 'AI 연결 설정을 확인해주세요.', AI_PROVIDER_HTTP_401: 'AI 인증 설정을 확인해주세요.', AI_PROVIDER_HTTP_429: 'AI 사용 한도 또는 요청량을 확인해주세요.', AI_PROVIDER_TIMEOUT: 'AI 응답 시간이 초과됐습니다.', AI_PROVIDER_INCOMPLETE: '본문 생성을 마치지 못했습니다.', AI_PROVIDER_REFUSAL: '제공된 자료로 본문을 생성하지 못했습니다.', AI_CONTENT_SOURCE_CHANGED: '작성 기준이나 담당 권한이 변경되었습니다.', AI_CONTENT_UNSUPPORTED_CLAIM: '수치·표현 검사를 통과하지 못했습니다.', AI_CONTENT_REFERENCE_INVALID: '본문 근거 연결을 확인해야 합니다.', AI_CONTENT_SOURCE_NOT_REFLECTED: '상담에서 확인한 조건이나 답변을 관련 문단에서 찾지 못했습니다.', AI_CONTENT_ANALYSIS_REQUIRED: '과목별 분석이나 플랜 비교 근거를 확인하지 못했습니다.', AI_CONTENT_PII_DETECTED: '상담 정리에 포함된 개인정보를 확인해주세요.' };
+const reportSectionNames = Object.freeze({cover:'전략 요약', scoreAnalysis:'성적 분석', baseline:'성적 기준 지원 범위', planA:'플랜 A', planB:'플랜 B', planC:'플랜 C', conclusion:'최종 권고', unresolvedItems:'미결 사항'});
+function reportSectionProgress(workspace) {
+    const p = workspace?.job?.sectionProgress;
+    if (!p || !['pending','processing','failed'].includes(workspace.status) || !Array.isArray(p.completed) || !Array.isArray(p.remaining)) return null;
+    const keys = [...p.completed, p.current, ...p.remaining];
+    if (keys.length !== p.total || new Set(keys).size !== p.total || !keys.every(key => Object.hasOwn(reportSectionNames,key))) return null;
+    return { ...p, name:reportSectionNames[p.current], keys };
+}
+function showReportSections(workspace, progress) {
+    const list = reportFactElement('span', undefined, 'consulting-report-section-list');
+    list.setAttribute('role','list');
+    list.setAttribute('aria-label','항목별 작성 상태');
+    for (const key of progress.keys) {
+        const stage = progress.completed.includes(key) ? 'saved' : key === progress.current ? workspace.status : 'waiting';
+        const label = { saved:'저장됨', failed:'실패', pending:workspace.job.lastErrorCode ? '재시도 예정' : '작성 예정', processing:'작성 중', waiting:'대기' }[stage];
+        const item = reportFactElement('span');
+        item.dataset.step = stage;
+        item.setAttribute('role','listitem');
+        item.append(reportFactElement('span',reportSectionNames[key]),reportFactElement('strong',label));
+        list.append(item);
+    }
+    reportContentNode('consultingReportContentStatus').append(list);
+}
+const reportContentErrors = {
+    AI_PROVIDER_OUTPUT_LIMIT: 'AI 응답이 길이 한도에 도달해 작성이 중단됐습니다.',
+    AI_CONTENT_SECTION_INVALID: '작성한 항목이 현재 지원 플랜과 일치하지 않습니다.',
+    AI_CONTENT_EDITORIAL_INVALID: '작성한 문단의 길이나 구성이 보고서 형식에 맞지 않습니다.',
+    AI_CONTENT_RETRIES_EXHAUSTED: '자동 재시도가 끝났습니다.',
+    AI_DISABLED: 'AI 생성이 중지돼 있습니다. 운영 설정을 확인해주세요.', AI_SECRET_UNAVAILABLE: 'AI 연결 설정을 확인하지 못했습니다.', AI_SECRET_INVALID: 'AI 연결 설정을 확인해주세요.', AI_PROVIDER_HTTP_401: 'AI 인증 설정을 확인해주세요.', AI_PROVIDER_HTTP_429: 'AI 사용 한도 또는 요청량을 확인해주세요.', AI_PROVIDER_TIMEOUT: 'AI 응답 시간이 초과됐습니다.', AI_PROVIDER_INCOMPLETE: '본문 생성을 마치지 못했습니다.', AI_PROVIDER_REFUSAL: '제공된 자료로 본문을 생성하지 못했습니다.', AI_CONTENT_SOURCE_CHANGED: '작성 기준이나 담당 권한이 변경되었습니다.', AI_CONTENT_UNSUPPORTED_CLAIM: '수치·표현 검사를 통과하지 못했습니다.', AI_CONTENT_REFERENCE_INVALID: '본문 근거 연결을 확인해야 합니다.', AI_CONTENT_SOURCE_NOT_REFLECTED: '상담에서 확인한 조건이나 답변을 관련 문단에서 찾지 못했습니다.', AI_CONTENT_ANALYSIS_REQUIRED: '과목별 분석이나 플랜 비교 근거를 확인하지 못했습니다.', AI_CONTENT_PII_DETECTED: '상담 정리에 포함된 개인정보를 확인해주세요.' };
 function reportFailureText(workspace) {
     const job = workspace.job, issue = job?.validationIssue;
-    const section = ({cover:'전략 요약', scoreAnalysis:'성적 분석', baseline:'성적 기준 지원 범위', planA:'플랜 A', planB:'플랜 B', planC:'플랜 C', conclusion:'최종 권고', unresolvedItems:'미결 사항'})[issue?.section];
+    const section = Object.hasOwn(reportSectionNames,issue?.section) && reportSectionNames[issue.section];
     const reason = ({number_or_percent:'근거에 연결되지 않은 수치가 있습니다.', restricted_expression:'합격 보장 등 단정적인 표현이 있습니다.',
         university_name:'대학명이 지원 자료와 일치하지 않습니다.', markup_or_link:'허용되지 않는 링크나 기호가 있습니다.'})[issue?.reason];
     if (section && reason && Number.isSafeInteger(issue.paragraph)) return section + ' ' + issue.paragraph + '번째 문단에 ' + reason;
-    return reportContentErrors[job?.lastErrorCode] || '생성을 완료하지 못했습니다. 작성 자료와 AI 연결을 확인해주세요.';
+    const name = reportSectionProgress(workspace)?.name;
+    const reasonText = reportContentErrors[job?.lastErrorCode] || '본문 작성을 마치지 못했습니다.';
+    return name ? name + ' · ' + reasonText : reasonText;
 }
 function syncReportProgress(workspace) {
     if (!workspace || !consultingReportSource?.caseId || typeof consultingWorkspaceStudent === 'undefined'
@@ -175,6 +205,16 @@ function reportReviewGeneration(workspace) {
         title = '검수용 보고서';
         hint = running ? '작업을 진행하고 있습니다.' : '작성 자료와 생성 상태를 확인해주세요.';
     }
+    const progress = reportSectionProgress(workspace);
+    if (!replacing && progress && ['retry','recovery'].includes(mode)) {
+        title = progress.name + '부터 이어 쓰기';
+        label = progress.name + (mode === 'recovery' ? ' 복구' : ' 재시도');
+        hint = (progress.completed.length ? '저장한 ' + progress.completed.length + '개 항목은 그대로 유지합니다. ' : '')
+            + (progress.remaining.length ? '실패한 항목을 다시 작성한 뒤 남은 ' + progress.remaining.length + '개를 이어서 작성합니다.' : '실패한 항목만 다시 작성합니다.')
+            + (mode === 'recovery' ? ' 마지막 복구 기회입니다.' : '');
+    } else if (mode === 'retry' && !replacing && workspace.job?.lastErrorCode === 'AI_PROVIDER_OUTPUT_LIMIT') {
+        hint = '이전 시도에서 저장된 본문이 없습니다. 기존 지원 플랜으로 첫 항목부터 다시 작성합니다.';
+    }
     const risks = (policy?.riskPlans || []).filter(key => ['A','B'].includes(key));
     if (allowed && risks.length) hint += ' ' + risks.map(key => key + '안').join('·') + '은 위험 배분 기준을 충족하지 않습니다. 합격선과 확률은 그대로 표시됩니다.';
     return { mode, canPrepare, allowed, replacing, title, label, hint, planC, confirmRisk: risks.length > 0 };
@@ -221,6 +261,8 @@ function reportContentParagraph(parent, paragraph, evidence) {
     parent.append(block);
 }
 function renderConsultingReportContent(workspace) {
+    const progress = reportSectionProgress(workspace);
+    if (progress && progress.current !== consultingReportContent?.job?.sectionProgress?.current) consultingReportContentPolls = 0;
     consultingReportContent = workspace || null; clearTimeout(consultingReportContentPoll); consultingReportContentPoll = null;
     const root = reportContentNode('consultingReportContentResult'); if (!root) return; root.replaceChildren();
     renderConsultingReportReviewControls(workspace);
@@ -229,6 +271,11 @@ function renderConsultingReportContent(workspace) {
     const remaining = workspace.job?.retriesRemaining;
     const failure = reportFailureText(workspace) + (workspace.status === 'failed' && remaining > 0 ? ' 남은 재시도 ' + remaining + '회.' : '');
     const labels = { not_generated: workspace.reviewWorkflow && workspace.canGenerateReview ? '' : workspace.canGenerate ? '준비된 자료로 본문을 생성할 수 있습니다.' : '작성 기준 고정과 점수·지원 플랜 계산을 먼저 마쳐주세요.', pending: workspace.job?.lastErrorCode ? failure + ' 잠시 후 다시 확인합니다.' : '생성 대기 중입니다. 잠시 후 자동으로 상태를 확인합니다.', processing: '조사서·상담 내용과 플랜을 반영해 본문을 작성하고 있습니다.', failed: failure, stale: '현재 자료와 다른 기준의 작업입니다. 최신 작성 기준과 계산 결과를 확인해주세요.', completed: `본문 ${workspace.record?.revision || ''} · 내부 검수 필요` };
+    if (progress) {
+        const count = progress.completed.length + '/' + progress.total + '개 저장';
+        labels.pending = count + ' · ' + (workspace.job.lastErrorCode ? failure + ' 이 항목만 자동으로 다시 시도합니다.' : progress.name + ' 작성 대기 중');
+        labels.processing = count + ' · ' + progress.name + ' 작성 중';
+    }
     const unverified = workspace.status === 'stale' && reportAdmissionUnavailable(consultingReportSource?.reportFacts);
     if (workspace.reviewGeneration?.mode === 'recovery' && !workspace.canGenerateReview && workspace.status === 'failed')
         reportContentMessage(failure + ' 복구 전 지원 포트폴리오의 빈 자리, 성적 자료 및 검수 권한을 확인해주세요.', 'error');
@@ -236,6 +283,7 @@ function renderConsultingReportContent(workspace) {
         reportContentMessage(failure + ' 재시도 한도에 도달했습니다. 작성 자료와 실패 원인을 확인해주세요.', 'error');
     else if (unverified) reportContentMessage('입시자료를 다시 확인한 뒤 본문을 생성할 수 있습니다.');
     else reportContentMessage(labels[workspace.status] ?? '본문 상태를 확인해주세요.', ['failed', 'stale'].includes(workspace.status) ? 'error' : workspace.status === 'completed' ? 'success' : '');
+    if (progress) showReportSections(workspace,progress);
     if (typeof bindConsultingReportRevisions === 'function') bindConsultingReportRevisions(workspace);
     if (typeof bindConsultingReportApprovals === 'function') bindConsultingReportApprovals(workspace);
     if (workspace.shared) reportContentNode('consultingReportApprovalPanel').hidden = true;

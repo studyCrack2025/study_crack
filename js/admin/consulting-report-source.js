@@ -134,7 +134,8 @@ function currentReportStep(source) {
             action: 'refreshContent', label: '생성 상태 다시 확인'
         };
         if (content?.reviewWorkflow && content.status === 'failed' && content.canGenerateReview) return {
-            title: '보고서 본문 생성에 실패했습니다', text: reportFailureText(content),
+            title: content.job?.sectionProgress ? '보고서 작성을 이어갈 수 있어요' : '보고서 본문 생성에 실패했습니다',
+            text: content.job?.sectionProgress?.completed?.length ? '저장한 항목을 유지하고 중단된 부분부터 다시 작성합니다.' : reportFailureText(content),
             action:'content', label: content.reviewGeneration?.mode === 'recovery' ? '기존 플랜 복구 확인' : '재시도 확인'
         };
         if (content?.reviewWorkflow && !content.shared && content.canGenerateReview) return {
@@ -145,8 +146,15 @@ function currentReportStep(source) {
             title: '보고서 작성 기준이 변경됐어요', text: '변경 사항을 확인한 뒤 새 검수판을 만들어주세요.',
             action: 'content', label: '변경한 기준 확인'
         };
+        if (content?.status === 'failed' && !content.canGenerate && !content.canGenerateReview
+            && (content.job?.sectionProgress || content.job?.lastErrorCode === 'AI_PROVIDER_OUTPUT_LIMIT')) return {
+            title:'보고서 본문 작성이 중단됐습니다', text:reportFailureText(content), action:'content', label:'작성 상태 확인'
+        };
         if (content?.status === 'failed' && !content.canGenerate && !content.canGenerateReview) return {
             title:'보고서 본문 생성에 실패했습니다', text:reportFailureText(content), action:'plans', label:'지원 포트폴리오 확인'
+        };
+        if (content?.shared && content.job?.sectionProgress && ['pending','processing'].includes(content.status)) return {
+            title:'보고서 본문을 작성하고 있어요', text:'완료한 항목은 저장됩니다. 이 화면을 닫아도 작성은 계속됩니다.', action:'review', label:'진행 상황 보기'
         };
         if (content?.shared) return { title: '검수용 보고서 상태', text: 'PDF를 열어 페이지별로 확인하고 수정 요청과 역할별 승인을 남깁니다.', action: 'review', label: 'PDF 검수 보기' };
         if (reportGenerationMode(content) === 'draft') return {

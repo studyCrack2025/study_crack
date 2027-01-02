@@ -260,6 +260,9 @@ function renderConsultingReportPdf(view, append = false) {
     const shared = consultingReportContent?.shared === true;
     const sharedLabels = { pending:'검수용 PDF 제작을 기다리고 있습니다.', processing:'검수용 PDF를 만들고 있습니다.', ready:'검수용 PDF가 준비됐습니다.', failed:'검수용 PDF 생성에 실패했습니다.', stale:'작성 기준이 바뀌어 작업을 중지했습니다.' };
     const contentFailed = shared && !consultingReportContent.record && consultingReportContent.status === 'failed' && view.status === 'failed';
+    const waitingForBody = shared && !consultingReportContent.record && !view.current
+        && ['failed','pending','processing'].includes(consultingReportContent.status)
+        && (consultingReportContent.job?.sectionProgress || consultingReportContent.job?.lastErrorCode === 'AI_PROVIDER_OUTPUT_LIMIT');
     const errorCode = contentFailed ? consultingReportContent.job?.lastErrorCode : view.job?.lastErrorCode;
     let message = (shared && sharedLabels[view.status]) || labels[view.status] || 'PDF 제작 상태를 확인해주세요.';
     reportPdfNode('consultingReportPdfTitle').textContent = shared ? '공통 검수 PDF' : '승인 본문 · 6페이지 PDF';
@@ -268,6 +271,7 @@ function renderConsultingReportPdf(view, append = false) {
     if (errorCode === 'PDF_LAYOUT_OVERFLOW' && !contentFailed) message += ` ${view.job.errorPages.join(', ')}페이지의 내용이 서식 범위를 넘었습니다. ${shared ? '해당 페이지의 본문을 다듬은 뒤 새 PDF를 생성해주세요.' : '본문 길이를 정리하고 세 명의 승인을 다시 받아주세요.'}`;
     else if (errorCode) message += ` 확인 코드 ${errorCode}`;
     if (view.status === 'stale' && reportAdmissionUnavailable(consultingReportSource?.reportFacts)) reportPdfMessage('입시자료 확인 전까지 PDF 검수를 보류합니다.');
+    else if (waitingForBody) reportPdfMessage('본문을 모두 작성하고 검사를 통과하면 검수용 PDF를 만듭니다.');
     else reportPdfMessage(message, ['failed', 'stale'].includes(view.status) ? 'error' : view.status === 'ready' ? 'success' : '');
     const root = reportPdfNode('consultingReportPdfCurrent'); root.replaceChildren();
     if (view.current) root.append(reportPdfArtifactCard(view.current));
@@ -278,7 +282,7 @@ function renderConsultingReportPdf(view, append = false) {
     reportPdfNode('consultingReportPdfMore').hidden = !s.cursor;
     reportPdfNode('consultingReportPdfQueue').hidden = !view.canQueue;
     reportPdfNode('consultingReportPdfQueue').textContent = shared ? '기존 본문으로 PDF 출력 재시도' : view.status === 'awaiting_renderer' ? '승인 본문으로 PDF 제작 요청' : 'PDF 제작 다시 요청';
-    renderConsultingReportPdfApproval(view.approval); renderConsultingReportCorrection(view.correction); renderConsultingReportPages(view);
+    renderConsultingReportPdfApproval(waitingForBody ? null : view.approval); renderConsultingReportCorrection(view.correction); renderConsultingReportPages(view);
     if (shared && typeof renderRevisionList === 'function') {
         renderRevisionList();
         updateConsultingReportRevisionButtons();
