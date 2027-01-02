@@ -174,7 +174,9 @@ async function prepare(page, hash = '', configure = () => {}) {
             const end = state.emptyFirst && !request.data.cursor ? 0 : offset + (state.directoryPageSize || 20);
             data = {
                 ...(state.directoryPageSize === 80 ? {pageSize:80} : {}),
-                items: items.slice(offset, end),
+                ...(request.data.includeGrades && !state.legacyGrades ? {gradesIncluded:true} : {}),
+                items: items.slice(offset, end).map(item => request.data.includeGrades && !state.legacyGrades
+                    ? {...item,gradeSummary:state.grades?.[item.applicationId]} : item),
                 nextCursor: end < items.length ? `synthetic_${end}` : null,
                 ...(state.directoryIssues ? { issueRows: state.directoryIssues, unavailableCount: state.unavailableCount ?? state.directoryIssues.length } : {}),
                 exportLimit: state.exportLimit || null
@@ -1584,6 +1586,56 @@ test('날짜 조회 중 확정이 잠기고 닫은 뒤 늦은 응답은 다른 �
     await page.getByRole('button', { name: '← 학생 목록', exact: true }).click(); await openStudent(page, 0);
     await expect(dialog).not.toBeVisible();
     expect(state.calls.filter(call => call.type === 'admin_confirm_written_assignment')).toHaveLength(0);
+});
+
+test('평균등급순은 전체 학생을 1등급부터 정렬하고 상세 복귀와 검색에서 유지한다', async ({page}) => {
+    const state = await prepare(page);
+    fillTwoDirectoryPages(state);
+    state.directoryPageSize = 5;
+    state.grades = {
+        [applicationId(1)]:{average:2.4,source:'student',exam:'csat'},
+        [applicationId(2)]:{average:2.4,source:'verified',exam:'csat'},
+        [applicationId(3)]:{average:0,source:'verified',exam:'csat'},
+        [applicationId(21)]:{average:1.6,source:'verified',exam:'csat'}
+    };
+    await enterConsulting(page);
+    const sort = page.locator('#consultingDirectorySort');
+    const students = page.locator('#consultingDirectoryBody tr');
+    const calls = () => state.calls.filter(c=>c.type === 'admin_list_consulting_students');
+    expect(calls().some(c=>c.data.includeGrades)).toBe(false);
+    await sort.selectOption({label:'평균등급순 (1등급부터)'});
+    await expect(students.first()).toContainText('합성 학생 21');
+    await expect(students.first().getByText('평균 1.6등급 · 수능 검수')).toBeVisible();
+    await expect(students.nth(1)).toContainText('평균 2.4등급 · 수능 학생 입력');
+    await expect(students.nth(2)).toContainText('평균 2.4등급 · 수능 검수');
+    await expect(students.nth(3)).toContainText('평균 미산출');
+    expect(calls().filter(c=>c.data.includeGrades)).toHaveLength(5);
+    expect(state.calls.some(c=>c.type === 'admin_get_consulting_student')).toBe(false);
+    await page.locator('#consultingDirectoryNext').click();
+    await expect(students).toHaveCount(1);
+    await expect(students.first()).toContainText('평균 미산출');
+    await page.locator('#consultingDirectoryPrevious').click();
+    await openStudent(page,1);
+    await page.getByRole('button', { name:'← 학생 목록',exact:true }).click();
+    await expect(sort).toHaveValue('grade-asc');
+    await expect(page.locator('#consultingDirectoryPanel')).toHaveAttribute('aria-busy','false');
+    await page.locator('#consultingGridSearch').fill('합성 학생 2');
+    await expect(students.first()).toContainText('합성 학생 21');
+    await sort.selectOption('created-desc');
+    await expect(page.locator('#consultingDirectoryBody')).not.toContainText('평균');
+    await expect(page.locator('#consultingDirectoryStatus')).not.toContainText('탐구');
+});
+
+test('평균등급순을 지원하지 않는 서버는 정렬 실패를 알리고 다른 기준을 사용할 수 있다', async ({page}) => {
+    const state = await prepare(page);
+    state.legacyGrades = true;
+    await enterConsulting(page);
+    const sort = page.locator('#consultingDirectorySort');
+    await sort.selectOption('grade-asc');
+    await expect(page.locator('#consultingDirectoryStatus')).toContainText('서버 업데이트');
+    await sort.selectOption('created-desc');
+    await expect(page.locator('#consultingDirectoryStatus')).toHaveAttribute('data-state','success');
+    await expect(page.locator('#consultingDirectoryBody tr')).toHaveCount(2);
 });
 
 test('정시 신청자 전체 정렬과 입금 미확인 필터는 상세 복귀 후에도 유지된다', async ({ page }) => {

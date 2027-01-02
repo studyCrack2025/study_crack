@@ -1247,13 +1247,18 @@
                                 <h5 id="consultingReportPdfApprovalTitle">완성 PDF 최종 검수</h5><p id="consultingReportPdfApprovalMeta" class="consulting-caption"></p>
                                 <div id="consultingReportPdfApprovalRoles" class="consulting-report-approval-roles"></div>
                                 <p id="consultingReportPdfApprovalStatus" class="consulting-status" role="status" aria-live="polite"></p>
+                                <div id="consultingReportPdfPair" class="consulting-pdf-pair" hidden>
+                                    <strong id="consultingReportPdfPairCount"></strong>
+                                    <span id="consultingReportPdfPairInfo"></span>
+                                    <button id="consultingReportPdfPairToggle" type="button" class="consulting-btn consulting-btn-secondary" onclick="changeReportPdfPairConsent()" aria-describedby="consultingReportPdfPairInfo" hidden disabled></button>
+                                </div>
                                 <p id="consultingReportPdfViewHint" class="consulting-pdf-vote-hint" role="status" hidden></p>
                                 <button id="consultingReportPdfOpenForApproval" type="button" class="consulting-btn consulting-btn-secondary" hidden disabled>최신 PDF 열기</button>
                                 <label id="consultingReportPdfConfirmedRow" class="consulting-report-approval-check"><input id="consultingReportPdfConfirmed" type="checkbox" aria-describedby="consultingReportPdfViewHint" onchange="updateConsultingReportPdfButtons()" disabled>최신 PDF 6쪽의 성적, 지원 플랜과 표현을 확인했습니다.</label>
                                 <p id="consultingReportPdfProtectedHint" class="consulting-caption" hidden>승인 철회와 학생 전송은 검수를 시작한 담당자만 할 수 있습니다.</p>
                                 <div class="consulting-actions"><button id="consultingReportPdfApprove" type="button" class="consulting-btn consulting-btn-primary" onclick="submitConsultingReportPdfApproval()" disabled>내 역할로 PDF 승인</button><button id="consultingReportPdfPublish" type="button" class="consulting-btn consulting-btn-primary" onclick="publishConsultingReportPdf()" disabled>학생에게 보고서 전송</button></div>
                                 <div id="consultingReportPdfWithdrawFields" hidden><label for="consultingReportPdfWithdrawReason">PDF 승인 철회 사유</label><textarea id="consultingReportPdfWithdrawReason" maxlength="1500" rows="2" oninput="updateConsultingReportPdfButtons()"></textarea><button id="consultingReportPdfWithdraw" type="button" class="consulting-btn consulting-btn-secondary" onclick="submitConsultingReportPdfApproval(true)" disabled>본인 PDF 승인 철회</button></div>
-                                <p class="consulting-caption">세 명 모두 같은 PDF를 승인하면 전송할 수 있습니다. 전송 시 학생 페이지에 공개하고 카카오톡·이메일로 안내합니다.</p>
+                                <p class="consulting-caption">PDF가 바뀌면 기존 승인과 2인 발송 동의가 모두 초기화됩니다. 전송 버튼을 누르면 학생 페이지에 공개하고 카카오톡·이메일로 안내합니다.</p>
                                 <ul id="consultingReportPdfDelivery" class="consulting-report-pdf-delivery"></ul>
                             </section>
                             <details class="consulting-report-pdf-ledger"><summary>이전에 생성한 PDF</summary><ul id="consultingReportPdfHistory"></ul><button id="consultingReportPdfMore" type="button" class="consulting-btn consulting-btn-secondary" onclick="refreshConsultingReportPdf(true)" hidden>이전 PDF 더 보기</button></details>
