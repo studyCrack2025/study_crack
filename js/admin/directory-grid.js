@@ -88,11 +88,22 @@ const directoryGrid = (() => {
         }
         return true;
     }
+    function gradeField(item) {
+        const grade = item.gradeSummary;
+        const average = grade?.average;
+        if (item.readOnly || !Number.isFinite(average) || average < 1 || average > 9) {
+            return { code:'', label:item.readOnly ? '등급 조회 제한' : '평균 미산출' };
+        }
+        const exam = { csat:'수능', june_mock:'6월 모평', september_mock:'9월 모평' }[grade.exam] || '기타 시험';
+        const source = grade.source === 'verified' ? '검수' : grade.source === 'converted' ? '환산' : '학생 입력';
+        return { code:String(average), stamp:average, label:`평균 ${average.toFixed(1)}등급 · ${exam} ${source}` };
+    }
     function select(v, items, sort) {
         v.sort = sort;
         const [key, direction] = sort.split('-');
         const rows = items.map(item => {
             const row = { item };
+            if (!v.calc && key === 'grade') row.grade = gradeField(item);
             for (const column of v.columns) row[column] = field({ item, calc:v.calc }, column);
             return row;
         });
@@ -145,6 +156,11 @@ const directoryGrid = (() => {
         byId(v,'Columns').onclick = () => editor(v,'columns');
         v.sortBox.replaceChildren();
         for (const key of v.columns) {
+            if (!calc && key === 'created') {
+                const option = text('option', '평균등급순 (1등급부터)');
+                option.value = 'grade-asc';
+                v.sortBox.append(option);
+            }
             for (const dir of dateKey(key) ? ['desc','asc'] : ['asc','desc']) {
                 const asc = dir === 'asc';
                 const suffix = dateKey(key) ? (asc ? '오래된순' : '최신순') : key === 'name' ? (asc ? '가나다순' : '역순') : (asc ? '오름차순' : '내림차순');
@@ -359,6 +375,12 @@ const directoryGrid = (() => {
         displayName.id = description;
         link.setAttribute('aria-describedby', description);
         link.append(displayName,text('span',item.phoneMask || '연락처 확인 필요','directory-phone'));
+        if (!v.calc && v.sort === 'grade-asc') {
+            const grade = gradeField(item);
+            const badge = text('span', grade.label, 'directory-value');
+            badge.dataset.tone = grade.code ? 'active' : 'empty';
+            link.append(badge);
+        }
         if (!v.calc && ['DEV','PROD'].includes(item.recordStage)) {
             const env = text('span', item.recordStage === 'DEV' ? '개발 접수 · DEV' : '운영 접수 · PROD', 'directory-environment');
             env.dataset.stage = item.recordStage;
