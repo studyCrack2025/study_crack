@@ -285,7 +285,7 @@ function renderConsultingReportStages(source, content) {
         scores: scoresReady ? '검수 완료' : '검수 필요',
         portfolio: vocational ? (currentFacts ? '지원 순서 확인' : '후보 확인 필요') : unavailable ? '자료 확인 필요' : facts?.status === 'running' || consultingReportFactsBusy ? '계산 중' : currentFacts ? '조합 확인' : '계산 대기',
         preview: unavailable ? '자료 확인 대기' : content?.status === 'failed' ? '생성 실패' : reportReady ? '생성 완료' : ['pending', 'processing'].includes(content?.status) ? '생성 중' : content?.status === 'stale' ? '다시 생성' : '생성 대기',
-        review: pdf?.approval?.status === 'published' ? '전송 완료' : pdf?.approval?.count === 3 ? '검수 완료' : reportReady ? '검수 진행' : '검수 대기'
+        review: pdf?.approval?.status === 'published' ? '전송 완료' : pdf?.approval?.status === 'approved' ? '검수 완료' : reportReady ? '검수 진행' : '검수 대기'
     };
     const writing = content?.job?.sectionProgress;
     if (writing && ['pending','processing','failed'].includes(content.status)) {
@@ -351,8 +351,9 @@ function renderConsultingReportStages(source, content) {
         }));
         if (!currentFacts) summary.prepend(reportSourceElement('p', '이전 계산 결과', 'consulting-caption'));
     } else summary.replaceChildren(reportSourceElement('p', stages.portfolio, 'consulting-caption'));
-    consultingReportNode('consultingReportReviewProgress').textContent = content?.shared ? `PDF ${pdf?.approval?.count || 0}/3 승인` : `본문 ${approval?.count || 0}/3 · PDF ${pdf?.approval?.count || 0}/3`;
-    consultingReportNode('consultingReportApprovalCount').textContent = `승인 ${pdf?.approval?.count || 0}/3`;
+    const pairComplete = pdf?.approval?.count === 2 && pdf.approval.pairConsent?.agreedRoles.length === 2;
+    consultingReportNode('consultingReportReviewProgress').textContent = pairComplete ? 'PDF 승인 2명 · 2인 발송 동의 완료' : content?.shared ? `PDF ${pdf?.approval?.count || 0}/3 승인` : `본문 ${approval?.count || 0}/3 · PDF ${pdf?.approval?.count || 0}/3`;
+    consultingReportNode('consultingReportApprovalCount').textContent = pairComplete ? '2인 발송 동의 완료' : `승인 ${pdf?.approval?.count || 0}/3`;
 }
 
 function selectConsultingReportStage(stage, focus = false) {
