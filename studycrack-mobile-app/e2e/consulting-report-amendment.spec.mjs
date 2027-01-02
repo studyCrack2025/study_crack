@@ -88,6 +88,10 @@ test('권한 오류·늦은 조회·로그아웃은 편집과 승인으로 이�
 
 test('공개된 6페이지 PDF의 버전만 요청하고 별도 생성 없이 열며 파이널 콜로 이동한다', async ({ page }, testInfo) => {
   await prepare(page, 'student', { publishedPdf: true });
+  const heading = page.locator('.consulting-survey-card .consulting-survey-intro h1');
+  await expect(heading).toBeVisible();
+  expect(await heading.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeLessThanOrEqual(32);
+  await expect(page.getByLabel('확인할 보고서')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '나의 정시 지원 보고서' })).toBeVisible(); await expect(page.getByText('6페이지 · 보고서 버전 1 · 본문 2')).toBeVisible();
   await page.getByRole('button', { name: 'PDF 보고서 열기', exact: true }).click(); await expect.poll(() => page.evaluate(() => window.__openedPdf.length)).toBe(1);
   const requests = await page.evaluate(() => window.__amend.calls.filter(x => x.type === 'student_preview_report_pdf'));

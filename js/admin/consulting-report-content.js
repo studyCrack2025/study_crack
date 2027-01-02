@@ -208,7 +208,7 @@ function renderConsultingReportReviewControls(workspace) {
     const own = Boolean(consultingReportReviewSession());
     panel.hidden = !enabled || !(shared || own || holder) || (!own && isStudentReportPdf(workspace?.pdf));
     const start = reportContentNode('consultingReportReviewStart');
-    const waiting = reportAdmissionUnavailable(consultingReportSource?.reportFacts);
+    const waiting = !workspace?.directPdf && reportAdmissionUnavailable(consultingReportSource?.reportFacts);
     const other = holder && workspace.reviewLock.mine === false;
     start.textContent = own ? '검수 종료' : holder?.ref ? '이 탭에서 이어받기' : other ? '검수 중' : '검수 시작';
     start.disabled = state.renewing || other || waiting && !own;
@@ -247,7 +247,7 @@ function renderConsultingReportReviewControls(workspace) {
 async function changeConsultingReportReviewLock(action = consultingReportReviewSession() ? 'end' : 'start', quiet = false) {
     const state = consultingReportReview, caseId = consultingReportSource?.caseId;
     if (!caseId || state.caseId !== caseId || state.renewing) return false;
-    if (action === 'start' && reportAdmissionUnavailable(consultingReportSource.reportFacts)) return false;
+    if (action === 'start' && !consultingReportContent?.directPdf && reportAdmissionUnavailable(consultingReportSource.reportFacts)) return false;
     const holder = reportReviewHolder(consultingReportContent);
     if (action === 'start' && holder?.ref && !consultingReportReviewSession()) {
         if (!confirm('내 계정의 검수를 이 탭에서 이어받을까요? 이전 탭은 본문을 수정할 수 없으며 저장하지 않은 내용은 옮겨지지 않습니다.')) return false;
@@ -402,7 +402,9 @@ function updateConsultingReportContentButtons() {
         || Boolean(reportContentNode('consultingReportSummaryVersion')?.value);
     button.hidden = mode === 'draft' || review && !action.allowed;
     const heldByOther = review && consultingReportContent.reviewLock?.mine === false && Boolean(reportReviewHolder(consultingReportContent));
-    updateExternalPdfControls(unavailable || unsaved || consultingReportReview.renewing,heldByOther);
+    const uploadBlocked = blocked || consultingReportPortfolioBusy || Boolean(reportContentNode('consultingReportSummaryVersion')?.value)
+        || (!consultingReportContent?.directPdf && reportAdmissionUnavailable(consultingReportSource?.reportFacts));
+    updateExternalPdfControls(uploadBlocked || unsaved || consultingReportReview.renewing,heldByOther);
     button.disabled = heldByOther || unavailable || (mode !== 'legacy' && (consultingReportReview.renewing || unsaved || consultingReportContentPollingPaused))
         || (review ? !action.allowed : consultingReportContent?.canGenerate !== true);
     reportContentNode('consultingReportReviewPlanC').disabled = unavailable || !action?.canPrepare || action.mode === 'recovery' || unsaved;
@@ -498,7 +500,7 @@ function reportScreenVisible() {
     return !document.hidden && Boolean(reportContentNode('consultingWorkspaceReport')?.getClientRects().length);
 }
 function scheduleConsultingReportContentPoll() {
-    if (reportAdmissionUnavailable(consultingReportSource?.reportFacts)) return;
+    if (!consultingReportContent?.directPdf && reportAdmissionUnavailable(consultingReportSource?.reportFacts)) return;
     const running = reportWritingActive(consultingReportContent);
     const reviewing = consultingReportContent?.shared && consultingReportStage === 'review';
     if (consultingReportContentPoll !== null || !reportScreenVisible()
@@ -524,7 +526,7 @@ function resumeReportContentPolling() {
 document.addEventListener('visibilitychange',resumeReportContentPolling);
 window.addEventListener('pageshow',event=>{ if(event.persisted) resumeReportContentPolling(); });
 async function refreshConsultingReportContent(automatic = false) {
-    if (reportAdmissionUnavailable(consultingReportSource?.reportFacts)) {
+    if (!consultingReportContent?.directPdf && reportAdmissionUnavailable(consultingReportSource?.reportFacts)) {
         if (!automatic) return reloadConsultingReportSource();
         return;
     }
@@ -622,7 +624,8 @@ function chooseConsultingReportMethod(ai) {
 function renderConsultingReportMethod(content) {
     const panel = reportContentNode('consultingReportMethod');
     if (!panel) return;
-    const context = [consultingReportSource?.caseId,content?.sourceDigest,content?.factsDigest,content?.pdf?.current?.artifactId].join('|');
+    const basis = content?.attachmentBasis || content;
+    const context = [consultingReportSource?.caseId,basis?.sourceDigest,basis?.factsDigest,content?.pdf?.current?.artifactId].join('|');
     if (consultingReportFileContext !== context) {
         resetExternalPdfForm();
         consultingReportFileContext = context;
@@ -631,6 +634,9 @@ function renderConsultingReportMethod(content) {
     panel.hidden = !available || consultingReportStage !== 'preview';
     if (panel.hidden) return;
     panel.parentElement.setAttribute('aria-labelledby','consultingReportMethodTitle');
+    const uploadOnly = Boolean(content.directPdf && !content.canGenerateReview && !content.canGenerate);
+    if (uploadOnly) consultingReportUseAI = false;
+    reportContentNode('consultingReportAiOption').hidden = uploadOnly;
     const ai = consultingReportUseAI;
     reportContentNode('consultingReportExternalOption').setAttribute('aria-pressed',String(!ai));
     reportContentNode('consultingReportAiOption').setAttribute('aria-pressed',String(ai));
@@ -678,8 +684,9 @@ async function attachConsultingExternalPdf() {
         if (!consultingReportReviewSession() && !await changeConsultingReportReviewLock('start')) throw new Error('검수 권한을 확인하고 다시 시도해주세요.');
         if (!active()) return;
         const reviewSession = consultingReportReviewSession();
+        const basis = content.attachmentBasis || content;
         const link = await requestConsultingAdmin('admin_start_external_report_pdf',{caseId,reviewSession,expectedCaseRevision:source.caseRevision,
-            sourceDigest:content.sourceDigest,factsDigest:content.factsDigest,pdfSha256,bytes:file.size});
+            sourceDigest:basis.sourceDigest,factsDigest:basis.factsDigest,pdfSha256,bytes:file.size});
         if (!active()) return;
         const url = checkedReportPdfUrl(link.url);
         show('PDF를 업로드하고 있습니다.');

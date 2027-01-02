@@ -1,10 +1,15 @@
 import React from 'react';
+import { StudentStepFrame } from '../components/StudentStepFrame.jsx';
 import { AdminReport, CounselorReport } from './ConsultingReportWorkspaces.jsx';
 import { downloadConsultingReport, getStudentConsultingReport, getStudentReportPdfVersions, isPublishedPdfReport, openPublishedConsultingPdf } from '../report-api.js';
 import { CONSULTING_ROUTES, navigateConsulting } from '../route-model.js';
 import { CandidateCards } from './ReportCandidateCards.jsx';
 import { ReportAmendmentHistory } from './ReportAmendmentHistory.jsx';
 import { useFinalCallResource } from '../use-final-call-resource.js';
+
+function PublicationDate({ value }) {
+  return <time dateTime={value}>{new Intl.DateTimeFormat('ko-KR', { dateStyle:'long' }).format(new Date(value))} 공개</time>;
+}
 
 function PublishedPdfReport({ binding, report: latest, resource }) {
   const [selected, setSelected] = React.useState(latest.version), [extra, setExtra] = React.useState([]), [cursor, setCursor] = React.useState(resource.data?.nextCursor ?? null);
@@ -33,7 +38,47 @@ function PublishedPdfReport({ binding, report: latest, resource }) {
     } finally { if (!opened) tab?.close(); }
   };
   if (!isPublishedPdfReport(report)) return <main className="consulting-v2-center"><section className="consulting-v2-card"><h1>보고서를 확인하지 못했습니다</h1><p>새로고침하여 최신 보고서를 다시 불러와주세요.</p><button type="button" className="consulting-v2-secondary" onClick={resource.reload}>보고서 다시 불러오기</button></section></main>;
-  return <main className="consulting-report"><header><button type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.home)}>← 나의 컨설팅</button><strong>정시 컨설팅 보고서</strong></header><article className="consulting-report-document consulting-report-published"><p className="consulting-v2-kicker">STUDYCRACK · 2027 JUNGSI</p><h1>나의 정시 지원 보고서</h1><time>{new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long' }).format(new Date(report.publishedAt))} 공개</time><section className="consulting-report-published-history" aria-label="공개 보고서 버전"><label htmlFor="consultingPublishedVersion">확인할 보고서<select id="consultingPublishedVersion" value={report.version} disabled={resource.busy} onChange={event => setSelected(Number(event.target.value))}>{versions.map(v => <option key={v.version} value={v.version}>{v.version}판 · {v.version === 1 ? '최초 원본' : v.version === latest.version ? '최신 정정본' : '이전 정정본'}</option>)}</select></label>{cursor ? <button type="button" className="consulting-v2-secondary" disabled={resource.busy} onClick={more}>이전 보고서 더 보기</button> : null}{report.version !== latest.version ? <p role="note">이전 보고서를 보고 있습니다. 최신 보고서는 {latest.version}판입니다. <button type="button" className="consulting-v2-secondary" disabled={resource.busy} onClick={() => setSelected(latest.version)}>최신 보고서 보기</button></p> : null}{report.correction ? <div className="consulting-report-published-correction"><h2>정정 사유와 변경 항목</h2><p>{report.correction.reason}</p><ul>{report.correction.changes.map(change => <li key={change.key}>{change.label}</li>)}</ul><p>이전 {report.correction.baseVersion}판 PDF는 보존됩니다.</p></div> : null}</section><section className="consulting-report-published-file"><span className="consulting-v2-kicker">최종 검수 완료</span><h2>{description[0]}</h2><p>{description[1]} 보고서를 먼저 살펴보고 파이널 콜에서 함께 확인할 내용을 준비해주세요.</p><p className="consulting-report-published-meta">{report.pageCount}페이지 · 보고서 버전 {report.version} · 본문 {report.contentRevision}</p><div className="consulting-report-published-actions"><button type="button" className="consulting-v2-primary" disabled={resource.busy} onClick={() => open(true)}>{resource.busy ? '파일 확인 중…' : 'PDF 보고서 열기'}</button><button type="button" className="consulting-v2-secondary" disabled={resource.busy} onClick={() => open(false)}>PDF 다운로드</button></div></section><section><h2>{latest.version > 1 ? '상담 일정·완료 확인' : '다음은 파이널 콜입니다'}</h2><p>{latest.version > 1 ? '정정본 공개 후에도 기존 파이널 콜 일정과 완료 기록은 유지됩니다. 궁금한 점은 공식 문의 채널로 남겨주세요.' : '지원 조합과 궁금한 점을 정리한 뒤 통화 가능한 시간을 선택해주세요. 최종 지원 전략을 함께 마무리하겠습니다.'}</p><button className="consulting-v2-primary consulting-v2-wide" type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.finalCall)}>파이널 콜 일정·완료 확인</button></section><p className="consulting-report-published-note">{note}</p>{resource.message ? <p role="status" className="consulting-survey-message">{resource.message}</p> : null}</article></main>;
+  const previous = report.version !== latest.version;
+  const showHistory = versions.length > 1 || cursor || report.correction;
+  return <StudentStepFrame title="나의 정시 지원 보고서" resource={resource}
+    status={previous ? '이전 보고서' : '최종 검수 완료'} guide={<PublicationDate value={report.publishedAt} />}>
+    {showHistory && <section className="consulting-report-published-history" aria-label="공개 보고서 버전">
+      <div className="consulting-report-version">
+        <label className="consulting-survey-field" htmlFor="consultingPublishedVersion">확인할 보고서
+          <select id="consultingPublishedVersion" value={report.version} disabled={resource.busy} onChange={event => setSelected(Number(event.target.value))}>
+            {versions.map(v => <option key={v.version} value={v.version}>{v.version}판 · {v.version === 1 ? '최초 원본' : v.version === latest.version ? '최신 정정본' : '이전 정정본'}</option>)}
+          </select>
+        </label>
+        {cursor && <button type="button" className="consulting-v2-secondary" disabled={resource.busy} onClick={more}>이전 보고서 더 보기</button>}
+      </div>
+      {previous && <p role="note">이전 보고서를 보고 있습니다. 최신 보고서는 {latest.version}판입니다.
+        <button type="button" className="consulting-step-link" disabled={resource.busy} onClick={() => setSelected(latest.version)}>최신 보고서 보기</button>
+      </p>}
+      {report.correction && <section className="consulting-report-published-correction">
+        <h2>정정 사유와 변경 항목</h2>
+        <p>{report.correction.reason}</p>
+        <ul>{report.correction.changes.map(change => <li key={change.key}>{change.label}</li>)}</ul>
+        <p>이전 {report.correction.baseVersion}판 PDF는 보존됩니다.</p>
+      </section>}
+    </section>}
+    <div className="consulting-step-grid">
+      <section className="consulting-report-published-file">
+        <h2>{description[0]}</h2>
+        <p>{description[1]}</p>
+        <p className="consulting-report-published-meta">{report.pageCount}페이지 · 보고서 버전 {report.version} · 본문 {report.contentRevision}</p>
+        <div className="consulting-report-published-actions">
+          <button type="button" className="consulting-v2-primary" disabled={resource.busy} onClick={() => open(true)}>{resource.busy ? '파일 확인 중…' : 'PDF 보고서 열기'}</button>
+          <button type="button" className="consulting-v2-secondary" disabled={resource.busy} onClick={() => open(false)}>PDF 다운로드</button>
+        </div>
+      </section>
+      <section className="consulting-step-aside">
+        <h2>{latest.version > 1 ? '상담 일정·완료 확인' : '다음은 파이널 콜입니다'}</h2>
+        <p>{latest.version > 1 ? '정정본 공개 후에도 기존 파이널 콜 일정과 완료 기록은 유지됩니다. 궁금한 점은 공식 문의 채널로 남겨주세요.' : '보고서를 읽고 궁금한 점을 정리한 뒤 통화할 수 있는 시간을 선택해주세요.'}</p>
+        <button className="consulting-v2-secondary" type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.finalCall)}>파이널 콜 일정·완료 확인</button>
+      </section>
+    </div>
+    <p className="consulting-report-published-note">{note}</p>
+  </StudentStepFrame>;
 }
 
 function StudentReport({ binding }) {
@@ -45,7 +90,21 @@ function StudentReport({ binding }) {
   if (state.status === 'error' || !state.report) return <main className="consulting-v2-center"><section className="consulting-v2-card"><h1>{state.status === 'error' ? '보고서를 불러오지 못했습니다' : '보고서를 준비하고 있습니다'}</h1><p className="consulting-v2-status">{state.error || '승인과 공개가 완료되면 이곳에서 확인할 수 있습니다.'}</p><button className="consulting-v2-secondary consulting-v2-wide" onClick={() => navigateConsulting(CONSULTING_ROUTES.home)}>나의 컨설팅</button></section></main>;
   if (state.report.format === 'approved_pdf_v1') return <PublishedPdfReport binding={binding} report={state.report} resource={resource} />;
   const { content } = state.report;
-  return <main className="consulting-report"><header><button type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.home)}>← 나의 컨설팅</button><strong>정시 컨설팅 보고서</strong><button type="button" disabled={resource.busy} onClick={pdf}>{resource.busy ? 'PDF 생성 중…' : 'PDF 받기'}</button></header><article className="consulting-report-document"><p className="consulting-v2-kicker">STUDYCRACK · 2027 JUNGSI</p><h1>{content.title}</h1><time>{new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long' }).format(new Date(state.report.publishedAt))} 공개</time>{resource.data?.originalReport ? <section><h2>{viewOriginal ? '최초 원본' : `정정 ${state.report.amendmentVersion}차 반영본`}</h2><p>{viewOriginal ? '이 원본 이후 공개된 정정본이 있습니다. 최신 판단은 정정본을 확인해주세요.' : '오류 정정 내용을 반영했습니다. 원본과 변경 전후 이력은 계속 확인할 수 있습니다.'}</p><button type="button" className="consulting-v2-secondary" disabled={resource.busy} onClick={() => setViewOriginal(value => !value)}>{viewOriginal ? '최신 정정본 보기' : '최초 원본 보기'}</button></section> : null}<ReportAmendmentHistory items={resource.data?.amendments} /><section><h2>핵심 요약</h2><p>{content.executiveSummary}</p></section><section><h2>성적 판단</h2><p>{content.scoreAssessment}</p></section><section><h2>지원 후보</h2><CandidateCards candidates={content.candidates} /></section><section><h2>지원 전략</h2><p>{content.applicationStrategy}</p></section><section><h2>위험 요소와 유의사항</h2><p>{content.risksAndCautions}</p></section><section><h2>파이널 콜 확인 항목</h2><p>{content.finalCallChecklist}</p></section><button className="consulting-v2-primary consulting-v2-wide" type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.finalCall)}>파이널 콜 일정·완료 확인</button>{state.error ? <p role="status">{state.error}</p> : null}</article></main>;
+  return <StudentStepFrame title={content.title} resource={resource} status="정시 컨설팅 보고서"
+    guide={<PublicationDate value={state.report.publishedAt} />}
+    action={<button type="button" className="consulting-step-link" disabled={resource.busy} onClick={pdf}>{resource.busy ? 'PDF 생성 중…' : 'PDF 받기'}</button>}>
+    <div className="consulting-student-text">
+      {resource.data?.originalReport ? <section><h2>{viewOriginal ? '최초 원본' : `정정 ${state.report.amendmentVersion}차 반영본`}</h2><p>{viewOriginal ? '이 원본 이후 공개된 정정본이 있습니다. 최신 판단은 정정본을 확인해주세요.' : '오류 정정 내용을 반영했습니다. 원본과 변경 전후 이력은 계속 확인할 수 있습니다.'}</p><button type="button" className="consulting-v2-secondary" disabled={resource.busy} onClick={() => setViewOriginal(value => !value)}>{viewOriginal ? '최신 정정본 보기' : '최초 원본 보기'}</button></section> : null}
+      <ReportAmendmentHistory items={resource.data?.amendments} />
+      <section><h2>핵심 요약</h2><p>{content.executiveSummary}</p></section>
+      <section><h2>성적 판단</h2><p>{content.scoreAssessment}</p></section>
+      <section><h2>지원 후보</h2><CandidateCards candidates={content.candidates} /></section>
+      <section><h2>지원 전략</h2><p>{content.applicationStrategy}</p></section>
+      <section><h2>위험 요소와 유의사항</h2><p>{content.risksAndCautions}</p></section>
+      <section><h2>파이널 콜 확인 항목</h2><p>{content.finalCallChecklist}</p></section>
+      <button className="consulting-v2-primary consulting-v2-wide" type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.finalCall)}>파이널 콜 일정·완료 확인</button>
+    </div>
+  </StudentStepFrame>;
 }
 
 export function ConsultingReportScreen({ binding }) {

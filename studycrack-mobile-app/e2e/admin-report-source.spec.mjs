@@ -285,6 +285,14 @@ async function prepare(page, options = {}) {
                 Object.assign(content.pdf, {status:'not_queued',current:null,approval:null});
             }
         }
+        if (options.directPdf) {
+            Object.assign(ws,{summary:null,currentSummaryRevision:null,frozen:null,sourceStatus:{status:'not_frozen'}});
+            ws.readiness.canFreeze = false;
+            ws.readiness.items = ws.readiness.items.filter(i=>i.key!=='summary');
+            Object.assign(ws.reportFacts,{status:'not_calculated',record:null,canCalculate:false,calculationBlockers:['REPORT_ADMISSION_STATUS_UNAVAILABLE']});
+            Object.assign(ws.reportContent,{directPdf:true,canGenerate:false,canGenerateReview:false,planC:[],sourceDigest:null,factsDigest:null,
+                attachmentBasis:{sourceDigest:'sha256:'+'c'.repeat(64),factsDigest:'sha256:'+'d'.repeat(64)}});
+        }
         if (options.roleLock) {
             Object.assign(ws.reportContent,{status:'failed',record:null,canGenerateReview:true,
                 reviewGeneration:{mode:'retry',changes:[],canChangePlanC:false},reviewLock:options.initialLock || null,
@@ -299,7 +307,8 @@ async function prepare(page, options = {}) {
             ws.reportContent.planC[0].included = true;
         }
         window.__reportSource.admissionOffline = options.admissionOffline;
-        if (options.admissionOffline || options.sharedReview && options.scoreReview) {
+        if (options.directPdf) ws.readiness.items.push({key:'summary',label:'상담 정리',ready:false,blocking:true,detail:'미작성'});
+        else if (options.admissionOffline || options.sharedReview && options.scoreReview) {
             for (const key of ['score','consultation','summary']) ws.readiness.items.push({ key, label:key, ready:true, blocking:true, detail:'확인 완료' });
         }
         window.apiFetch = async (_url, request) => {
@@ -337,7 +346,7 @@ async function prepare(page, options = {}) {
                 data = { requestId:'upload1',url:'https://synthetic.s3.ap-northeast-2.amazonaws.com/generated_reports/synthetic-student/DEV-'+state.pdfFile.artifactId+'.pdf?signed=put',headers:{'content-type':'application/pdf'} };
             } else if (input.type === 'admin_finish_external_report_pdf' && options.externalUpload) {
                 const file=state.pdfFile;
-                Object.assign(state.ws.reportContent,{externalPdf:true,shared:true,status:'completed',record:{revision:1,content:{externalPdf:true,pages:[]}},reviewGeneration:{mode:'replacement',changes:['externalPdf']}});
+                Object.assign(state.ws.reportContent,{externalPdf:true,shared:true,status:'completed',record:{revision:1,content:{externalPdf:true,directPdf:Boolean(options.directPdf),pages:[]}},reviewGeneration:{mode:'replacement',changes:['externalPdf']}});
                 state.syncPdfApproval();
                 Object.assign(state.pdf.approval,{externalPdf:true,canApprove:false});
                 Object.assign(state.pdf,{status:'ready',current:file,lastArtifact:file,history:[]});
@@ -671,7 +680,7 @@ async function prepare(page, options = {}) {
     await expect(reportTab).toHaveAttribute('aria-current', 'page');
     if (!options.deferGet) {
         await expect(page.locator('#consultingReportSourceBody')).toBeVisible();
-        if (options.admissionOffline) return;
+        if (options.admissionOffline || options.directPdf) return;
         if (options.generationMode === 'initial') await openReportStage(page,'portfolio');
         else if (options.withApprovals || options.withPdf) await openReportStage(page, 'review');
         else if (options.withContent && !options.planReview && !options.portfolio) await openReportStage(page, 'preview');
@@ -3869,9 +3878,9 @@ function twoPageReport() {
     return Buffer.from(data+'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
 }
 
-test('외부 PDF 기본 첨부와 다운로드 확인 후 담당자 승인',async({page},testInfo)=>{
+for (const directPdf of [false,true]) test(directPdf?'외부 PDF 상담과 전략에서 포트폴리오 없이 바로 첨부하고 검수':'외부 PDF 기본 첨부와 다운로드 확인 후 담당자 승인',async({page},testInfo)=>{
     await page.setViewportSize({width:390,height:844});
-    await prepare(page,{...sharedLayout,generationMode:'initial',externalUpload:true,autoPublish:true});
+    await prepare(page,{...sharedLayout,generationMode:'initial',externalUpload:true,autoPublish:true,directPdf});
     const bytes=twoPageReport();
     let stored;
     await page.route('https://synthetic.s3.ap-northeast-2.amazonaws.com/**',async route=>{
@@ -3879,7 +3888,10 @@ test('외부 PDF 기본 첨부와 다운로드 확인 후 담당자 승인',asyn
         if(req.method()==='PUT')stored=req.postDataBuffer();
         await route.fulfill({headers:{'access-control-allow-origin':'*','access-control-allow-methods':'PUT, GET, OPTIONS','access-control-allow-headers':'*'},contentType:'application/pdf',body:req.method()==='GET'?stored:Buffer.alloc(0)});
     });
-    await page.locator('#consultingReportGenerateFromPortfolio').click();
+    if (directPdf) {
+        await page.locator('[data-report-stage="strategy"]').getByRole('button',{name:'외부 PDF 바로 첨부'}).click();
+        await expect(page.locator('#consultingReportAiOption')).toBeHidden();
+    } else await page.locator('#consultingReportGenerateFromPortfolio').click();
     const panel=page.locator('#consultingReportMethod');
     await expect(panel.getByRole('button',{name:'외부 PDF 첨부'})).toHaveAttribute('aria-pressed','true');
     await expect(page.locator('#consultingReportGenerateContent')).toBeHidden();
@@ -3895,6 +3907,12 @@ test('외부 PDF 기본 첨부와 다운로드 확인 후 담당자 승인',asyn
     const current=page.locator('#consultingReportPdfCurrent');
     await expect(current).toContainText('2페이지');
     expect(stored.equals(bytes)).toBe(true);
+    if (directPdf) {
+        expect((await memoCalls(page,'admin_start_external_report_pdf'))[0]).toMatchObject({sourceDigest:'sha256:'+'c'.repeat(64),factsDigest:'sha256:'+'d'.repeat(64)});
+        for (const type of ['admin_freeze_report_source','admin_calculate_report_facts','admin_queue_report_content']) expect(await memoCalls(page,type)).toHaveLength(0);
+        await expect(page.locator('#consultingReportNextTitle')).toBeHidden();
+        await expect(page.locator('#consultingReportSteps [data-stage="portfolio"]')).toContainText('생략');
+    }
     await expect(page.locator('#consultingReportPageReview')).toBeHidden();
     const check=page.locator('#consultingReportPdfConfirmed');
     await expect(check).toBeDisabled();

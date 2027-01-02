@@ -913,6 +913,12 @@
                         </section>
                         <section data-report-stage="strategy" aria-labelledby="consultingReportStrategyTitle">
                         <h3 id="consultingReportStrategyTitle" class="consulting-report-stage-title" tabindex="-1">상담과 전략</h3>
+                        <div id="consultingReportDirectPdf" hidden>
+                            <div class="consulting-strategy-actions">
+                                <button type="button" id="consultingReportDirectPdfButton" class="consulting-btn consulting-btn-primary" onclick="openConsultingExternalPdf()">외부 PDF 바로 첨부</button>
+                                <span class="consulting-caption" id="consultingReportDirectPdfHint"></span>
+                            </div>
+                        </div>
                         <fieldset id="consultingReportStrategyBoard" class="consulting-report-source-fields" disabled>
                             <legend class="consulting-caption">보고서 유형과 상담 결정</legend>
                             <div class="consulting-strategy-actions">
@@ -1145,7 +1151,7 @@
                                 <button type="button" id="consultingReportAiOption" class="consulting-btn" aria-pressed="false" onclick="chooseConsultingReportMethod(true)">AI 보고서 자동 생성</button>
                             </div>
                             <div id="consultingExternalPdfFields">
-                                <p id="consultingExternalPdfGuide">검수와 학생 전송에 사용할 원본을 첨부하세요. 암호가 없는 PDF를 15MB까지 올릴 수 있습니다.</p>
+                                <p id="consultingExternalPdfGuide">15MB 이하의 PDF를 첨부하세요. 학생에게 원본 그대로 전달되니 검수할 때 파일이 열리는지 확인해 주세요.</p>
                                 <label for="consultingExternalPdfFile">보고서 PDF</label>
                                 <input id="consultingExternalPdfFile" type="file" accept="application/pdf,.pdf" aria-describedby="consultingExternalPdfGuide" onchange="updateConsultingReportContentButtons()">
                                 <p id="consultingExternalPdfWarning" class="consulting-report-warning" hidden>교체하면 이전 PDF의 승인과 2인 발송 동의가 모두 무효가 됩니다.</p>
@@ -1529,13 +1535,13 @@
     <script src="/js/admin/consulting-operations.js?v=20261028a"></script>
     <script src="/js/admin/consulting-data-readiness.js?v=20261028a"></script>
     <script src="/js/admin/consulting-report-facts.js?v=20261126b"></script>
-    <script src="/js/admin/consulting-report-content.js?v=20261111a"></script>
+    <script src="/js/admin/consulting-report-content.js?v=20270103d"></script>
     <script src="/js/admin/consulting-report-revision.js?v=20261111a"></script>
     <script src="/js/admin/consulting-report-approval.js?v=20261112a"></script>
     <script src="/js/admin/consulting-report-pdf.js?v=20270103r"></script>
     <script src="/js/admin/consulting-report-vocational.js?v=20261231a"></script>
     <script src="/js/admin/consulting-report-choice-search.js?v=20261231a"></script>
-    <script src="/js/admin/consulting-report-source.js?v=20261111a"></script>
+    <script src="/js/admin/consulting-report-source.js?v=20270103d"></script>
     <script src="/js/admin/directory-grid.js?v=20261219a"></script>
     <script src="/js/admin/consulting-agenda.js?v=20261220a"></script>
     <script src="/js/admin/consulting-workspace.js?v=20261104a"></script>
