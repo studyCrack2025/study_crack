@@ -300,6 +300,7 @@ async function prepare(page, options = {}) {
                 if (state.deferGet) await new Promise(resolve => { state.resolveGet = () => { state.deferGet = false; resolve(); }; });
                 if (state.failGet) throw Object.assign(new Error('자료를 다시 불러오지 못했습니다.'), { status: 503 });
                 data = structuredClone(state.ws);
+                if (options.collegeDirectory) data.collegeDirectory = options.collegeDirectory;
                 if (options.productionFromDev) Object.assign(data, { stage:'PROD', fromDevelopment:true, manualEntryMode: options.productionFromDev });
                 if (options.referenceView) data.canViewReportReference = true;
                 if (state.admissionOffline) {
@@ -401,7 +402,7 @@ async function prepare(page, options = {}) {
                 data = { caseId, revision, savedAt:state.ws.summary.savedAt, caseRevision: state.ws.caseRevision, unchanged: false };
             } else if (input.type === 'admin_freeze_report_source') {
                 state.ws.frozen = { revision: 1, frozenAt: '2026-12-08T03:02:00.000Z', references: {} }; state.ws.pipelineVersion = 'prepared'; state.ws.sourceStatus.status = 'current';
-                if (options.unfrozen) {
+                if (options.unfrozen || options.checkReview === 'old') {
                     state.ws.caseRevision++;
                     Object.assign(state.ws.reportFacts, { canCalculate: true, sourceRevision: state.ws.frozen.revision, sourceDigest: state.ws.sourceDigest });
                 }
@@ -422,10 +423,11 @@ async function prepare(page, options = {}) {
                 const candidate = state.portfolioCandidate;
                 const allowed = { unitId: candidate.admissionUnitId, university: candidate.universityName, major: candidate.admissionUnitName,
                     campus: candidate.campusName, track: candidate.trackName };
-                if (options.checkReview) Object.assign(allowed, { hold:'pending', requirements:['점수 기준'] });
+                if (options.checkReview || options.pendingList) Object.assign(allowed, { hold:'pending', requirements:[options.checkReview === 'old' ? '자료 확인' : '점수 기준'] });
                 data = { schools: [{ name: allowed.university, key: 'UNIV_' + 'd'.repeat(32), count: 1 }], items: options.legacyPortfolio ? [{ ...allowed, unitId: 'UNIT_BLOCKED_GA', university: '겹쳤던대학교', universityLimitReached: true }, allowed] : options.scoreOnly ? [allowed, { ...allowed, unitId: 'UNIT_SCORE_NA', major: '참고학과' }] : [allowed], nextOffset: null };
             } else if (input.type === 'admin_edit_report_portfolio') {
                 const { action, plan, group } = input.data, workspace = state.ws.reportFacts;
+                if (action === 'select' && options.selectionConflict) throw Object.assign(new Error('작성 자료 변경'), {status:409, code:'REPORT_SOURCE_CONFLICT'});
                 if (action.startsWith('baseline')) {
                     const result = workspace.record.result;
                     const row = workspace.baseline.rows[1];
@@ -480,10 +482,11 @@ async function prepare(page, options = {}) {
                 } else if (options.checkReview && ['preview','keepConditional'].includes(action)) {
                     const candidate = state.portfolioCandidate;
                     const review = { university:candidate.universityName, major:candidate.admissionUnitName, campus:candidate.campusName,
-                        requirements:['점수 기준'], reason:'올해 예상 합격선만 확인했습니다.', canKeep:true, status:'comparable',
-                        scope:'admission_score', score:811.23, pass:801.44, registered70:null, comparison70:null };
+                        requirements:options.checkReview === 'old' ? [] : ['점수 기준'], reason:'기존 70% 컷이 없습니다. 별도 참고선은 비교에만 사용합니다.',
+                        sourceUrl:'https://example.invalid/fileDown.do', canKeep:options.checkReview !== 'old', status:'comparable',
+                        scope:'admission_score', score:811.23, pass:801.44, registered70:null, comparison70:803.15 };
                     const unitId = input.data.unitId;
-                    if (action === 'preview') data = { scorePreview:{unitId,group,convertedScore:review.score,review}, previewDigest:'review-v1' };
+                    if (action === 'preview') data = { scorePreview:{unitId,group,convertedScore:review.score,review}, ...(review.canKeep ? {previewDigest:'review-v1'} : {}) };
                     else {
                         const revised = structuredClone(workspace.record.result);
                         revised.conditionalChoices = [{plan,group,unitId,...review}];
@@ -673,7 +676,7 @@ test('긴 상담 내용과 입력 폼은 모바일·데스크톱에서 넘치지
 test('계산은 고정 기준만 전송하고 성적·라인·A/B/C에서 0과 미확인 수치·통계 종류를 구분한다', async ({ page }) => {
     await prepare(page, { facts: true }); await page.locator('#consultingReportCalculateFacts').click();
     const root = page.locator('#consultingReportFactsResult');
-    await expect(root).toContainText('전체 평가 3,373개'); await expect(root).toContainText('등록자 70% 컷 추정');
+    await expect(root).toContainText('전체 평가 3,373개'); await expect(root).toContainText('등록자 기준선');
     await expect(root).toContainText('0 / 1,000'); await expect(root).toContainText('0%'); await expect(root).toContainText('판단 보류');
     await expect(root.getByRole('columnheader')).toHaveText(['과목·선택', '표준점수', '백분위', '등급']);
     const english = root.getByRole('row').filter({ has: page.getByRole('cell', { name: '영어', exact: true }) });
@@ -700,7 +703,7 @@ test('플랜 C 대안 카드는 화면 폭에 맞춰 간격을 유지하고 학�
         await section.scrollIntoViewIfNeeded();
         await expect(review.getByText('가군 · 학생 의향 추가 확인 필요', { exact: true })).toBeVisible();
         await expect(conditional.getByText('나군 · 허용 범위 안의 조건부 검토', { exact: true })).toBeVisible();
-        for (const text of ['위험', '895.60', '968.88', '975.60', '-73.28점', '약 2%']) await expect(review.getByText(text, { exact: true })).toBeVisible();
+        for (const text of ['위험', '895.60', '968.88', '-73.28점', '약 2%']) await expect(review.getByText(text, { exact: true })).toBeVisible();
         for (const text of ['적정', '718.25 / 1,000', '60%']) await expect(conditional.getByText(text, { exact: true })).toBeVisible();
         for (const card of [review, conditional]) {
             await expect(card.locator('details')).toHaveJSProperty('open', false);
@@ -718,7 +721,8 @@ test('플랜 C 대안 카드는 화면 폭에 맞춰 간격을 유지하고 학�
         const details = review.locator('details');
         await expect(details.locator('summary')).toHaveText('계산 근거');
         await openNativeDisclosure(details);
-        await expect(details.getByText('환산점수 추정 범위 2~5%', { exact: true })).toBeVisible();
+        await expect(details.getByText('환산점수 범위 2~5%', { exact: true })).toBeVisible();
+        await expect(details).not.toContainText(/70%|975.60점/);
         await expect(conditional.locator('details')).toHaveJSProperty('open', false);
         expect(await section.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
         await details.locator('summary').click();
@@ -1683,12 +1687,12 @@ test('정식 보고서도 현행식·기존자료·70% 단독의 기준과 범�
     const basis = cards.first().locator('details');
     await openNativeDisclosure(basis);
     await expect(basis).toContainText('올해 환산식 기준'); await expect(basis).toContainText('2025학년도 입결 참고'); await expect(basis).toContainText('239~241');
-    await expect(cards.first()).toContainText('추정 합격 가능성'); await expect(cards.first()).toContainText('약 72%'); await expect(basis).toContainText('69~75%');
+    await expect(cards.first()).toContainText('합격 가능성'); await expect(cards.first()).toContainText('약 72%'); await expect(basis).toContainText('69~75%');
     await expect(cards.first()).not.toContainText('50 / 100'); await expect(cards.first()).not.toContainText('연결 번호'); await basis.locator('summary').click();
-    await expect(cards.nth(1)).toContainText('기존 입결로 추정'); await expect(cards.nth(1)).toContainText('참고 지수'); await expect(cards.nth(1)).toContainText('50 / 100');
-    await expect(cards.nth(1)).not.toContainText('생성연도'); await expect(cards.nth(1)).not.toContainText('추정 합격 가능성');
-    await expect(cards.nth(2)).toContainText('과거 70% 컷만 확인됨'); await expect(cards.nth(2).locator('dl > div').nth(3).locator('dd')).toHaveText('—');
-    await expect(cards.nth(2)).not.toContainText('추정 합격 가능성'); await expect(cards.first().locator('svg')).toHaveCount(0);
+    await expect(cards.nth(1)).toContainText('기존 입결 기준'); await expect(cards.nth(1)).toContainText('참고 지수'); await expect(cards.nth(1)).toContainText('50 / 100');
+    await expect(cards.nth(1)).not.toContainText('생성연도'); await expect(cards.nth(1)).not.toContainText('합격 가능성');
+    await expect(cards.nth(2)).toContainText('과거 입결'); await expect(cards.nth(2).locator('dl > div').nth(3).locator('dd')).toHaveText('—');
+    await expect(cards.nth(2)).not.toContainText('합격 가능성'); await expect(cards.first().locator('svg')).toHaveCount(0);
     for(const width of [375,1440]){await page.setViewportSize({width,height:1000});await cards.first().scrollIntoViewIfNeeded();expect(await cards.first().evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);await page.screenshot({path:testInfo.outputPath(`formal-reviewed-${width}.png`)});}
     await page.evaluate(()=>{const ws=window.__reportSource.ws.reportFacts;ws.record.result.facts[0].referenceComparison.probability=.95;renderConsultingReportFacts(ws);});
     await expect(cards.first()).toContainText('전형과 입결 자료의 일치 여부를 다시 확인해주세요.');await expect(cards.first()).not.toContainText('250');
@@ -1981,17 +1985,18 @@ test('점수 참고 후보로 바꾸면 직전 채택 버튼을 없애고 환산
     await edit.getByRole('list', { name: '모집군 대학 목록' }).getByRole('button', { name: '새로운대학교' }).click();
     const units = edit.getByRole('list', { name: '대학·학과 검색 결과' });
     await units.getByRole('button', { name: /경영학과.*점수 비교/ }).click();
-    await expect(edit.getByRole('button', { name: '이 후보 채택' })).toBeVisible();
+    await expect(edit.getByRole('button', { name: '이 후보 저장' })).toBeVisible();
     await edit.getByLabel('대학·캠퍼스·학과', { exact: true }).fill('참고학과');
     await edit.getByRole('button', { name: '검색', exact: true }).click();
     await units.getByRole('button', { name: /참고학과.*점수 비교/ }).click();
     const reference = edit.locator('#consultingReportPortfolioComparison article').filter({ hasText: '수능 점수 참고' });
     await expect(reference).toContainText('참고학과');
     await expect(reference).toContainText('811.23점');
-    await expect(reference).toContainText('포트폴리오에 넣을 수 없습니다');
+    await expect(reference).toContainText('이전 서버에서 점수만 받았습니다');
+    await expect(edit.getByRole('button',{name:'작성 기준 새로고침'})).toBeVisible();
     await expect(reference.locator('dd')).toHaveCount(1);
     await expect(reference).not.toContainText(/합격률|합격 가능성|70%|안정|적정|상향/);
-    await expect(edit.getByRole('button', { name: /이 후보 채택|이 후보 추천에서 제외/ })).toHaveCount(0);
+    await expect(edit.getByRole('button', { name: /이 후보 저장|이 후보 추천에서 제외/ })).toHaveCount(0);
     expect(await page.evaluate(() => window.__reportSource.ws.reportFacts.record)).toEqual(before);
 });
 
@@ -2010,9 +2015,9 @@ test('가군 고정 후 나군 후보만 검색·비교·교체하고 저장한 
     expect(await row.evaluate(node => node.offsetHeight)).toBe(originalHeight);
     await edit.getByRole('list', { name: '모집군 대학 목록' }).getByRole('button', { name: '새로운대학교' }).click();
     await edit.getByRole('list', { name: '대학·학과 검색 결과' }).getByRole('button', { name: /경영학과.*점수 비교/ }).click();
-    await expect(edit.getByRole('button', { name: '이 후보 채택' })).toBeVisible();
+    await expect(edit.getByRole('button', { name: '이 후보 저장' })).toBeVisible();
     await edit.getByLabel('대학·캠퍼스·학과', { exact: true }).fill('새로운대 경영');
-    await expect(edit.getByRole('button', { name: '이 후보 채택' })).toHaveCount(0);
+    await expect(edit.getByRole('button', { name: '이 후보 저장' })).toHaveCount(0);
     await edit.getByRole('button', { name: '검색', exact: true }).click();
     await edit.getByRole('list', { name: '대학·학과 검색 결과' }).getByRole('button', { name: '새로운대학교 경영학과 합성캠퍼스 일반전형 점수 비교' }).click();
     await expect(edit.locator('#consultingReportPortfolioComparison')).toContainText('833.25');
@@ -2021,7 +2026,7 @@ test('가군 고정 후 나군 후보만 검색·비교·교체하고 저장한 
         return { A: planA.slots.map(slot => slot.factId), B: planB.slots.map(slot => slot.factId) };
     });
     await edit.getByLabel('현재 후보를 이 자리의 추천에서 제외', { exact: true }).check();
-    await edit.getByRole('button', { name: '이 후보 채택', exact: true }).click();
+    await edit.getByRole('button', { name: '이 후보 저장', exact: true }).click();
     await expect(page.locator('#consultingReportPortfolioSummary')).toContainText('새로운대학교 · 경영학과');
     const after = await page.evaluate(() => {
         const { planA, planB } = window.__reportSource.ws.reportFacts.record.result;
@@ -2070,7 +2075,7 @@ test('이전 중복 조합의 빈 자리에서 검색과 재추천을 열고 그
     const comparison = editor.locator('#consultingReportPortfolioComparison');
     await expect(comparison).toContainText('새로운대학교');
     await expect(comparison).toContainText('833.25');
-    await comparison.getByRole('button', { name: '이 후보 채택', exact: true }).click();
+    await comparison.getByRole('button', { name: '이 후보 저장', exact: true }).click();
     await expect(slot).toContainText('새로운대학교');
     await expect(slot.getByRole('button', { name: 'B안 가군 후보 바꾸기', exact: true })).toBeFocused();
     await expect(other).toContainText('겹쳤던대학교');
@@ -2153,7 +2158,7 @@ test('직접 입력한 후보는 두 컷과 지원 조건을 확인한 뒤 해�
     await manual.click();
     const field = key => edit.locator('#consultingReportManualForm [name="' + key + '"]');
     const calculate = edit.getByRole('button', { name: '합격 가능성 계산' });
-    const select = edit.getByRole('button', { name: '이 후보 채택', exact: true });
+    const select = edit.getByRole('button', { name: '이 후보 저장', exact: true });
     const changes = () => page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_edit_report_portfolio').map(c => c.data));
     await field('school').fill('가상해양대학교');
     await field('major').fill('해양시험학과');
@@ -2233,7 +2238,7 @@ test('직접 입력 지원 전 운영 접수를 개발 화면에서 열면 점�
     await expect(comparison).toContainText('-90점');
     await expect(comparison).toContainText('점수 차이가 큽니다');
     await expect(status).toContainText('저장 안 됨');
-    await expect(dialog.getByRole('button',{name:'이 후보 채택'})).toHaveCount(0);
+    await expect(dialog.getByRole('button',{name:'이 후보 저장'})).toHaveCount(0);
     expect(await page.evaluate(()=>window.__reportSource.calls.filter(x=>x.type==='admin_edit_report_portfolio').map(x=>x.data)))
         .toEqual([{action:'trial',scores:{score:580,pass:515,registered70:670,maximumScore:null,capacity:null}}]);
     expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
@@ -2251,7 +2256,7 @@ test('직접 입력 요청이 구버전에서 거절되면 운영 접수 안내�
     await expect(dialog).toContainText('운영 접수에서 직접 입력 요청을 처리하지 못했습니다');
     await expect(dialog).not.toContainText('상담 정리의 입력 형식');
     await expect(form.locator('[name="score"]')).toHaveValue('580');
-    await expect(dialog.getByRole('button',{name:'이 후보 채택'})).toHaveCount(0);
+    await expect(dialog.getByRole('button',{name:'이 후보 저장'})).toHaveCount(0);
 });
 
 test('직접 입력 후보로 위험 배분이 깨지면 채택 전에 PDF 생성 조건을 안내한다', async ({page}) => {
@@ -2259,7 +2264,7 @@ test('직접 입력 후보로 위험 배분이 깨지면 채택 전에 PDF 생�
     await expect(dialog).toContainText('개발 접수');
     await form.getByRole('button',{name:'합격 가능성 계산'}).click();
     await expect(dialog).toContainText('다른 군의 후보를 조정해야 검수용 PDF를 만들 수 있습니다.');
-    await expect(dialog.getByRole('button',{name:'이 후보 채택'})).toBeEnabled();
+    await expect(dialog.getByRole('button',{name:'이 후보 저장'})).toBeEnabled();
 });
 
 async function addStrategyChoice(page, group, options = {}) {
@@ -2876,7 +2881,7 @@ test('합의 대조 보기에서 탭에 관계없이 다른 자리로 이동하�
     }
 });
 
-test('점수 기준 검토 후보는 조건을 확인한 뒤에만 저장하고 다시 불러온다',async ({page})=>{
+test('직접 선택한 전형은 한 번에 저장하고 다시 불러온다',async ({page})=>{
     await page.setViewportSize({width:390,height:850});
     await prepare(page,{facts:true,withFactsResult:true,portfolio:true,checkReview:true});
     const slot=page.locator('[data-portfolio-slot="B.na"]');
@@ -2884,18 +2889,146 @@ test('점수 기준 검토 후보는 조건을 확인한 뒤에만 저장하고 
     const edit=page.getByRole('dialog',{name:'B안 나군 후보 비교'});
     await edit.getByRole('list',{name:'모집군 대학 목록'}).getByRole('button',{name:'새로운대학교'}).click();
     const units=edit.getByRole('list',{name:'대학·학과 검색 결과'});
-    await expect(units).toContainText('점수 기준 확인 필요');
+    await expect(units).not.toContainText('점수 기준 확인 필요');
     await units.getByRole('button',{name:/경영학과.*점수 비교/}).click();
-    await expect(edit).toContainText('점수 기준 확인 사항');
-    const save=edit.getByRole('button',{name:'검토 후보로 교체'});
-    await save.click();
-    const confirm=edit.getByRole('checkbox',{name:/전형 조건과 점수 기준/});
-    await expect(confirm).toBeFocused();
-    await confirm.check();
-    await save.click();
+    const comparison = edit.locator('#consultingReportPortfolioComparison');
+    await expect(comparison).toContainText('811.23점');
+    await expect(comparison).not.toContainText(/70%|추정|참고선|점수 기준|모집 자료|산출하지/);
+    await expect(comparison.locator('a')).toHaveCount(0);
+    await expect(edit.getByRole('checkbox',{name:/전형 조건을 확인/})).toHaveCount(0);
+    await edit.getByRole('button',{name:'이 후보 저장'}).click();
     await expect(edit).toBeHidden();
     await expect(slot).toContainText('새로운대학교');
+    await expect(slot).not.toContainText(/70%|추정|참고선|점수 기준|모집 자료|산출하지/);
+    await expect(slot.locator('a')).toHaveCount(0);
     const sent=await page.evaluate(()=>window.__reportSource.calls.filter(x=>x.data?.action==='keepConditional'));
     expect(sent).toHaveLength(1);
     expect(sent[0].data).toMatchObject({plan:'B',group:'na',confirmed:true,previewDigest:'review-v1'});
+});
+
+test('이전 서버의 저장 불가 응답은 다운로드 없이 새로고침하고 갱신 전 확인을 받는다', async ({ page }) => {
+    await page.setViewportSize({width: 360, height: 800});
+    await prepare(page, { facts:true, withFactsResult:true, portfolio:true, checkReview:'old' });
+    const slot = page.locator('[data-portfolio-slot="B.na"]');
+    await slot.getByRole('button', {name:'B안 나군 후보 바꾸기', exact:true}).click();
+    const edit = page.getByRole('dialog', {name:'B안 나군 후보 비교'});
+    await edit.getByRole('list', {name:'모집군 대학 목록'}).getByRole('button', {name:'새로운대학교'}).click();
+    const units = edit.getByRole('list', {name:'대학·학과 검색 결과'});
+    await units.getByRole('button', {name:/경영학과.*점수 비교/}).click();
+    const comparison = edit.locator('#consultingReportPortfolioComparison');
+    await expect(comparison).toContainText('보고서 서버 업데이트가 필요합니다');
+    await expect(comparison.locator('a')).toHaveCount(0);
+    await expect(comparison).not.toContainText(/70%|참고선|추정|모집 자료|점수 기준/);
+    await expect(comparison.getByRole('button', {name:/후보.*저장/})).toHaveCount(0);
+    await page.evaluate(() => {
+        const ws = window.__reportSource.ws;
+        ws.sourceStatus = {status:'stale', reasons:['입시자료·계산 기준']};
+        ws.readiness.canFreeze = true;
+        Object.assign(ws.reportFacts, {status:'stale', canEditPortfolio:false, canCalculate:false});
+    });
+    await comparison.getByRole('button', {name:'작성 기준 새로고침'}).click();
+    await expect(edit).toBeHidden();
+    const recalculate = page.getByRole('button', {name:'작성 기준 갱신 후 다시 계산'});
+    await expect(recalculate).toBeVisible();
+    await expect(page.locator('#consultingReportNextMessage')).toContainText('초기화될 수 있습니다');
+    page.once('dialog', dialog => dialog.dismiss());
+    await recalculate.click();
+    expect(await page.evaluate(() => window.__reportSource.calls.some(c => /freeze|calculate/.test(c.type)))).toBe(false);
+    page.once('dialog', dialog => dialog.accept());
+    await recalculate.click();
+    await expect.poll(() => page.evaluate(() => window.__reportSource.calls.filter(c => /freeze|calculate/.test(c.type)).map(c=>c.type)))
+        .toEqual(['admin_freeze_report_source','admin_calculate_report_facts']);
+});
+
+test('후보 저장 직전 작성 자료가 바뀌면 저장 성공 표시 없이 새로고침을 제공한다', async ({ page }) => {
+    await prepare(page, {facts:true, withFactsResult:true, portfolio:true, selectionConflict:true});
+    const slot = page.locator('[data-portfolio-slot="B.na"]');
+    await slot.getByRole('button', {name:'B안 나군 후보 바꾸기', exact:true}).click();
+    const edit = page.getByRole('dialog', {name:'B안 나군 후보 비교'});
+    await edit.getByRole('list', {name:'모집군 대학 목록'}).getByRole('button', {name:'새로운대학교'}).click();
+    await edit.getByRole('list', {name:'대학·학과 검색 결과'}).getByRole('button', {name:/경영학과.*점수 비교/}).click();
+    const save = edit.getByRole('button', {name:'이 후보 저장', exact:true});
+    await save.click();
+    await expect(edit.locator('#consultingReportPortfolioStatus')).toContainText('작성 자료가 바뀌었습니다');
+    await expect(save).toHaveCount(0);
+    await edit.getByRole('button', {name:'작성 기준 새로고침'}).click();
+    await expect(edit).toBeHidden();
+    await expect(slot).not.toContainText('새로운대학교');
+    await expect(slot).not.toContainText('저장했습니다');
+});
+
+test('목록에서 보류된 A안 나군도 정식 계산 결과가 오면 한 번에 저장하고 다시 불러온다', async ({ page }) => {
+    await page.setViewportSize({width:320, height:720});
+    await prepare(page, {facts:true, withFactsResult:true, portfolio:true, withContent:true, legacyPortfolio:true, planCAlternatives:true, pendingList:true});
+    const id = await page.evaluate(() => {
+        const state = window.__reportSource;
+        const base = state.factResult.facts.find(f => f.referenceComparison);
+        const recordId = 'U_' + 'd'.repeat(16);
+        state.portfolioCandidate = {
+            ...base, admissionGroup:'na', universityName:'예시대학교', admissionUnitName:'골프산업학과', campusName:'국제캠퍼스',
+            admissionUnitId:'UNIT_REF_' + recordId.toUpperCase(), universityId:'UNIV_NEW', convertedScore:430.524,
+            scoreDelta:2.808, scoreScope:'csat_component', referenceComparison:{
+                ...base.referenceComparison, recordId, major:'골프산업학과', convertedScore:430.524,
+                passReference:427.716, registered70Reference:428.94, assumptions:['comparison_registered70'], referenceIndex:77,
+                offerEstimate:{...base.referenceComparison.offerEstimate, scope:'csat_component', low:74, percent:77, high:80}
+            }
+        };
+        return state.portfolioCandidate.admissionUnitId;
+    });
+    const slot = page.locator('[data-portfolio-slot="A.na"]');
+    await slot.getByRole('button', {name:'A안 나군 후보 선택', exact:true}).click();
+    const edit = page.getByRole('dialog', {name:'A안 나군 후보 비교'});
+    await edit.getByLabel('대학·캠퍼스·학과', {exact:true}).fill('예시대 골프');
+    await edit.getByRole('button', {name:'검색', exact:true}).click();
+    const units = edit.getByRole('list', {name:'대학·학과 검색 결과'});
+    await units.getByRole('button', {name:/예시대학교.*골프산업학과.*점수 비교/}).click();
+    const pane = edit.locator('#consultingReportPortfolioComparison');
+    await expect(pane).toContainText('약 77%');
+    await expect(pane).not.toContainText(/70%|추정|참고선|428.94|점수 기준/);
+    await expect(pane.locator('a,input')).toHaveCount(0);
+    await expect(pane.getByRole('article')).toHaveCount(1);
+    const save = pane.getByRole('button', {name:'이 후보 저장', exact:true});
+    await expect(save).toBeInViewport();
+    await save.click();
+    await expect(edit).toBeHidden();
+    await expect(slot).toContainText('골프산업학과');
+    await page.getByRole('button', {name:'작성 자료 새로고침'}).click();
+    await expect(slot).toContainText('약 77%');
+    await expect(slot).not.toContainText(/70%|추정|참고선|428.94|점수 기준/);
+    const edits = await page.evaluate(() => window.__reportSource.calls.filter(c => c.type === 'admin_edit_report_portfolio'));
+    expect(edits.map(({data}) => [data.action, data.plan, data.group, data.unitId])).toEqual([['preview','A','na',id],['select','A','na',id]]);
+});
+
+test('전문대 검색과 상담 선택이 같은 카드에 자동 입력되고 병행 전환 후에도 유지된다', async ({page})=>{
+    await page.setViewportSize({width:320,height:780});
+    await prepare(page,{collegeDirectory:{
+        schools:[{school:'인하공업전문대학',aliases:['인하공전','인하공업전문대학'],region:'인천',majors:['컴퓨터정보과','기계공학과']},
+            {school:'동양미래대학교',aliases:['동양미래대학교','동양미래대'],region:'서울',majors:['실내건축디자인과']}],
+        suggestions:[{school:'동양미래대학교',major:'실내건축디자인과',sources:['1지망','서면상담']}]
+    }});
+    await openReportStage(page,'strategy');
+    const board = page.locator('#consultingReportStrategyBoard');
+    const area = board.locator('#consultingVocationalChoices');
+    const type = board.getByRole('combobox',{name:'보고서 유형',exact:true});
+    await type.selectOption('vocational');
+    await area.getByRole('button',{name:/1지망 · 서면상담 · 동양미래대학교/}).click();
+    const rows = area.locator('[data-vocational]');
+    await expect(rows.first().getByLabel('학과',{exact:true})).toHaveValue('실내건축디자인과');
+    await area.getByRole('searchbox',{name:'전문대·학과 검색',exact:true}).fill('인하공전 컴퓨터');
+    const options = area.getByRole('group',{name:'전문대 학과 검색 결과'});
+    await options.getByRole('button',{name:/인하공업전문대학 · 컴퓨터정보과/}).click();
+    await expect(rows).toHaveCount(2);
+    const second=rows.nth(1);
+    await expect(second.getByLabel('대학',{exact:true})).toHaveValue('인하공업전문대학');
+    await expect(second.getByLabel('학과',{exact:true})).toHaveValue('컴퓨터정보과');
+    await second.getByRole('checkbox').check();
+    await type.selectOption('mixed');
+    await second.getByText('대학·학과 다시 검색').click();
+    await second.getByRole('searchbox').fill('기계');
+    page.once('dialog',d=>d.accept());
+    await second.getByRole('group',{name:'전문대 학과 검색 결과'}).getByRole('button',{name:/기계공학과/}).click();
+    await expect(second.getByLabel('학과',{exact:true})).toHaveValue('기계공학과');
+    await expect(second.getByRole('checkbox')).not.toBeChecked();
+    await expect(rows.first().getByLabel('학과',{exact:true})).toHaveValue('실내건축디자인과');
+    expect(await area.evaluate(a=>a.scrollWidth-a.clientWidth)).toBeLessThanOrEqual(1);
 });

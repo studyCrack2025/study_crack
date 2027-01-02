@@ -50,6 +50,10 @@ function reportSourceRemove(row) {
     const button = reportSourceElement('button', '항목 삭제', 'consulting-btn consulting-btn-secondary'); button.type = 'button';
     button.addEventListener('click', () => { row.remove(); markConsultingReportSourceDirty(); }); row.append(button);
 }
+function reportCalculationBasisChanged(source) {
+    return source.sourceStatus.status === 'stale' && source.sourceStatus.reasons?.includes('입시자료·계산 기준');
+}
+
 function currentReportStep(source) {
     if (consultingReportNode('consultingReportSummaryVersion').value) return {
         title: '이전 상담 정리', text: '이 버전은 열람용입니다. 보고서를 만들려면 현재 상담 정리로 돌아가세요.',
@@ -94,8 +98,8 @@ function currentReportStep(source) {
             : missing('summary').detail,
         action: 'edit', label: '상담 정리 보완', draft: source.canDraftConsultation
     };
-    if (missing('vocational')) return {title:'전문대 후보의 입력과 확인이 필요합니다',text:missing('vocational').detail,action:'vocational',label:'전문대 후보 검토'};
-    if (missing('score')) return {
+    if (missing('vocational')) return {title:'전문대 후보의 입력과 확인이 필요합니다',text:missing('vocational').detail,action:'vocational',label:'전문대 지원 정보 입력'};
+    if (!vocational && missing('score')) return {
         title: '공식 성적을 확인해주세요',
         text: '조사서의 최신 점수를 성적표와 대조한 뒤 ‘공식 성적 확인·저장’을 눌러주세요.',
         ...(consultingWorkspaceStudent?.permissions?.materials ? { action: 'scores', label: '이 화면에서 성적 검수' } : {})
@@ -110,6 +114,11 @@ function currentReportStep(source) {
     if (facts?.status === 'running' || typeof consultingReportFactsBusy !== 'undefined' && consultingReportFactsBusy) {
         if (vocational) return {title:'전문대 후보 확인 중',text:'추천 근거와 지원 일정을 확인하고 있습니다.'};
         return { title: '지원 플랜 계산 중', text: '검수 성적과 지원 조건으로 가·나·다군 조합을 계산하고 있습니다.' };
+    }
+    if (!vocational && reportCalculationBasisChanged(source) && source.readiness.canFreeze) {
+        return { title: '후보를 저장하려면 작성 기준을 갱신해주세요',
+            text: '저장한 상담 정리와 검수 성적으로 다시 계산합니다. 직접 바꾼 후보와 추가 사례, 고정 상태가 초기화될 수 있습니다.',
+            action: 'calculate', label: '작성 기준 갱신 후 다시 계산' };
     }
     if (facts?.clearedUniversitySlots?.length && facts.canCalculate && !content?.record) {
         return { title: '대학이 겹쳤던 자리를 확인해주세요', text: '같은 대학이 들어간 자리를 비웠습니다. 각 자리에서 후보를 고르거나 한 번에 다시 계산하세요.',
@@ -291,7 +300,7 @@ function renderConsultingReportStages(source, content) {
                 const row = reportSourceElement('p');
                 const pending = result[`plan${plan}`].missingGroupReasons?.[slot.group] === 'SAVED_UNIVERSITY_OVERLAP' ? ' 중복 조정 · 선택 대기' : ' 선택 대기';
                 row.append(reportSourceElement('strong', reportFactGroups[slot.group]), document.createTextNode(reviewed
-                    ? ` 검토 · ${reviewed.university} · ${reviewed.major}` : fact ? ` ${fact.universityName} · ${fact.admissionUnitName}` : pending));
+                    ? ` ${reviewed.university} · ${reviewed.major}` : fact ? ` ${fact.universityName} · ${fact.admissionUnitName}` : pending));
                 group.append(row);
             }
             return group;
@@ -1648,7 +1657,8 @@ async function freezeConsultingReportSource(calculate = false) {
         : calculate
         ? '저장한 상담 정리와 검수 성적을 보고서 작성 기준으로 저장하고 지원 플랜을 계산할까요?'
         : '저장한 상담 정리와 현재 자료를 새 보고서의 작성 기준으로 고정할까요?';
-    if (!confirm(question)) return;
+    const warning = reportCalculationBasisChanged(current) ? '직접 바꾼 후보와 추가 사례, 고정 상태가 초기화될 수 있습니다.\n' : '';
+    if (!confirm(warning + question)) return;
     const generation = consultingReportSourceGeneration; consultingReportSourceBusy = true; updateConsultingReportSourceButtons(); reportSourceMessage('작성 기준을 고정하고 있습니다.');
     try {
         const result = await requestConsultingAdmin('admin_freeze_report_source', { caseId: current.caseId, expectedCaseRevision: current.caseRevision,
