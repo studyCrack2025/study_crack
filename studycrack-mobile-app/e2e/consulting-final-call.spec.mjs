@@ -10,7 +10,7 @@ function installFinalApi() {
     const status = () => ({ caseId: s.caseId, workflowState: s.workflowState, caseRevision: s.caseRevision, availabilityRevision: s.availabilityRevision, selectedSlots: s.selectedSlots, session: s.session, editable: s.workflowState === 'FINAL_CALL_SCHEDULING' });
     if (type === 'counselor_get_report_amendment_workspace') return reply({ caseId: s.caseId, caseRevision: s.caseRevision, history: [], canCreate: false, canEdit: false, canReview: false, latest: null });
     if (type === 'student_get_v2_final_call_status') { if (s.deferStatus) await new Promise(resolve => { window.__finalResolve = resolve; }); return reply(status()); }
-    if (type === 'student_list_v2_final_call_slots') return reply({ slots: s.slots });
+    if (type === 'student_list_v2_final_call_slots') return s.failSlots ? reply(null, 503) : reply({ slots: s.slots, minDays: s.minDays ?? 2, minSlots: s.minSlots ?? 3, maxSlots: 20 });
     if (type === 'student_submit_v2_final_call_availability') {
       if (s.deferSubmit) await new Promise(resolve => { window.__finalSubmitResolve = resolve; });
       if (s.failSubmit) { s.failSubmit = false; return reply(null, 500); }
@@ -29,15 +29,71 @@ function installFinalApi() {
 async function prepare(page, role = 'student', extra = {}) {
   await page.addInitScript(({ role, caseId, extra }) => {
     localStorage.setItem('userRole', role);
-    const slots = ['WST_20261029_1000', 'WST_20261029_1030', 'WST_20261030_1000'].map(id => ({ slotId: id, localDate: `${id.slice(4, 8)}-${id.slice(8, 10)}-${id.slice(10, 12)}`, localTime: `${id.slice(13, 15)}:${id.slice(15)}`, startAt: `2026-10-${id.slice(10, 12)}T01:${id.slice(15)}:00.000Z`, endAt: `2026-10-${id.slice(10, 12)}T02:00:00.000Z` }));
-    const fixtureSession = { sessionId: 'FCS_synthetic', caseId, counselorId: 'tutor', status: 'booked', revision: 1, startAt: '2026-10-29T01:00:00.000Z', endAt: '2026-10-29T01:30:00.000Z' };
-    window.__final = { caseId, slots, fixtureSession, session: role === 'tutor' ? { ...fixtureSession } : null, calls: [], workflowState: role === 'tutor' ? 'FINAL_CALL_BOOKED' : 'FINAL_CALL_SCHEDULING', caseRevision: 10, availabilityRevision: 0, selectedSlots: [], checks: { identityConfirmed: false, reportExplained: false, candidatesAndRisksReviewed: false, remainingQuestionsAnswered: false, noGuaranteeExplained: false }, review: null, serverTime: '2026-10-29T01:10:00.000Z', ...extra };
+    const slots = ['2027-01-04','2027-01-05','2027-01-06'].flatMap(localDate => Array.from({length:25}, (_, i) => {
+      const localTime = (10 + Math.floor(i / 2)) + (i % 2 ? ':30' : ':00');
+      const start = Date.parse(localDate + 'T' + localTime + ':00+09:00');
+      return {slotId:'WST_' + localDate.replaceAll('-', '') + '_' + localTime.replace(':',''),localDate,localTime,startAt:new Date(start).toISOString(),endAt:new Date(start+1800000).toISOString()};
+    }));
+    const fixtureSession = { sessionId: 'FCS_synthetic', caseId, counselorId: 'tutor', status: 'booked', revision: 1, startAt: '2027-01-04T01:00:00.000Z', endAt: '2027-01-04T01:30:00.000Z' };
+    window.__final = { caseId, slots, fixtureSession, session: role === 'tutor' ? { ...fixtureSession } : null, calls: [], workflowState: role === 'tutor' ? 'FINAL_CALL_BOOKED' : 'FINAL_CALL_SCHEDULING', caseRevision: 10, availabilityRevision: 0, selectedSlots: [], checks: { identityConfirmed: false, reportExplained: false, candidatesAndRisksReviewed: false, remainingQuestionsAnswered: false, noGuaranteeExplained: false }, review: null, serverTime: '2027-01-04T01:10:00.000Z', ...extra };
   }, { role, caseId, extra });
   await page.route('**/js/shared/api.js*', route => route.fulfill({ contentType: 'application/javascript', body: `(${installFinalApi.toString()})();` }));
   await page.goto(`/2027-jungsi-consulting/final-call${role === 'admin' ? `?caseId=${caseId}` : ''}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: '파이널 콜', exact: true })).toBeVisible();
 }
-const selectSlots = async page => { for (const time of ['2026-10-29 10:00', '2026-10-29 10:30', '2026-10-30 10:00']) await page.getByRole('button', { name: time, exact: true }).click(); };
+const selectSlots = async page => {
+  for (const time of ['2027-01-04 10:00','2027-01-04 10:30']) await page.getByRole('button', { name: time, exact: true }).click();
+  await page.getByRole('group',{name:'통화 날짜'}).getByRole('button',{name:/1월 5일/}).click();
+  await page.getByRole('button',{name:'2027-01-05 10:00',exact:true}).click();
+};
+
+test('파이널 콜 날짜별 22시 선택과 우선순위를 보존하고 보고서를 위에서 연다', async ({page},testInfo) => {
+  await page.setViewportSize({width:390,height:844});
+  await prepare(page);
+  const dates = page.getByRole('group',{name:'통화 날짜'});
+  await expect(dates.getByRole('button')).toHaveCount(3);
+  await expect(page.getByRole('button',{name:'공개 보고서 보기'})).toBeInViewport();
+  for (const day of [4, 5, 6]) {
+    await dates.getByRole('button',{name:new RegExp('1월 '+day+'일')}).click();
+    const times = page.locator('.consulting-call-period button');
+    await expect(times).toHaveCount(25);
+    await expect(times.first()).toHaveText('10:00');
+    await expect(times.last()).toHaveText('22:00');
+    await times.last().click();
+  }
+  await page.getByLabel('2027-01-04 22:00 우선순위').selectOption('1');
+  await dates.getByRole('button',{name:/1월 4일/}).click();
+  await expect(page.getByRole('button',{name:'2027-01-04 22:00',exact:true})).toHaveAttribute('aria-pressed','true');
+  for (const width of [320,390,768,1280]) {
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(()=>window.scrollTo(0,0));
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.screenshot({path:testInfo.outputPath('final-picker-'+width+'.png'),fullPage:true,scale:'css'});
+  }
+  await page.getByRole('button',{name:'가능 시간 제출·자동 배정'}).click();
+  await expect(page.locator('.consulting-schedule-confirmed')).toBeVisible();
+  expect(await page.evaluate(()=>window.__final.selectedSlots)).toEqual([4,5,6].map(day=>({slotId:'WST_2027010'+day+'_2200',priority:day===4?1:2})));
+});
+
+test('마지막 파이널 콜 한 자리와 마감 상태 및 일정 조회 실패를 구분한다', async ({page})=>{
+  await prepare(page,'student',{failSlots:true});
+  await expect(page.getByRole('alert')).toContainText('시간표를 불러오지 못했습니다');
+  const report = page.getByRole('button',{name:'공개 보고서 보기'});
+  await expect(report).toBeVisible();
+  await page.evaluate(()=>Object.assign(window.__final,{failSlots:false,slots:[],minSlots:0,minDays:0}));
+  const refresh = page.getByRole('button',{name:'새로 불러오기'});
+  await refresh.click();
+  await expect(page.getByText(/선택할 수 있는 시간이 없습니다/)).toBeVisible();
+  await expect(page.getByRole('button',{name:'가능 시간 제출·자동 배정'})).toHaveCount(0);
+  await page.evaluate(()=>Object.assign(window.__final,{slots:[{slotId:'WST_20270106_2200',localDate:'2027-01-06',localTime:'22:00',startAt:'2027-01-06T13:00:00.000Z'}],minSlots:1,minDays:1}));
+  await refresh.click();
+  await page.getByRole('button',{name:'2027-01-06 22:00',exact:true}).click();
+  await page.getByRole('button',{name:'가능 시간 제출·자동 배정'}).click();
+  await expect(page.locator('.consulting-schedule-confirmed')).toBeVisible();
+  await report.click();
+  await expect(page).toHaveURL(/2027-jungsi-consulting\/report$/);
+});
+
 test('학생 가능 시간 검증·자동 배정·확정 일정·보고서 링크가 이어진다', async ({ page }) => {
   await prepare(page); await page.getByRole('button', { name: '가능 시간 제출·자동 배정' }).click(); await expect(page.getByRole('status')).toContainText('3개 이상');
   await selectSlots(page); await page.getByRole('button', { name: '가능 시간 제출·자동 배정' }).click(); await expect(page.locator('.consulting-schedule-confirmed')).toContainText('확정 일정');
@@ -49,7 +105,7 @@ test('실패 재시도는 같은 요청 식별자를 재사용하고 처리 중 
   await page.evaluate(() => window.__finalSubmitResolve()); await expect(page.locator('.consulting-schedule-confirmed')).toBeVisible(); const calls = await page.evaluate(() => window.__final.calls.filter(x => x.type === 'student_submit_v2_final_call_availability')); expect(calls).toHaveLength(2); expect(calls[0].data.idempotencyKey).toBe(calls[1].data.idempotencyKey);
 });
 test('관리자 재배정·취소는 사유와 최신 revision을 전달한다', async ({ page }) => {
-  await prepare(page, 'admin'); await page.getByLabel('배정·변경할 시간').selectOption('WST_20261029_1000'); await page.getByLabel('처리 사유', { exact: true }).fill('합성 일정 배정'); await page.getByRole('button', { name: '선택한 일정 확정' }).click();
+  await prepare(page, 'admin'); await page.getByLabel('배정·변경할 시간').selectOption('WST_20270104_1000'); await page.getByLabel('처리 사유', { exact: true }).fill('합성 일정 배정'); await page.getByRole('button', { name: '선택한 일정 확정' }).click();
   await expect(page.getByRole('button', { name: '현재 일정 취소' })).toBeVisible(); await page.getByLabel('처리 사유', { exact: true }).fill('합성 취소 사유'); await page.getByRole('button', { name: '현재 일정 취소' }).click(); await expect(page.getByText('현재 단계: 일정 선택·배정 대기')).toBeVisible();
   const calls = await page.evaluate(() => window.__final.calls.filter(x => ['admin_confirm_final_call_assignment', 'admin_cancel_final_call_assignment'].includes(x.type))); expect(calls).toHaveLength(2); expect(calls[0].data.expectedCaseRevision).toBe(10); expect(calls[1].data.expectedCaseRevision).toBe(11);
 });
@@ -68,7 +124,7 @@ test('연락처는 저장소에 남기지 않고 화면 숨김과 30초 뒤 지�
   await page.getByRole('button', { name: '통화 연락처 확인' }).click(); await expect(page.locator('.consulting-final-contact')).toBeVisible(); await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); }); await expect(page.locator('.consulting-final-contact')).toHaveCount(0);
 });
 test('완료된 학생 화면과 320px·데스크톱에서 종료 상태와 보고서 접근을 유지한다', async ({ page }, testInfo) => {
-  await prepare(page, 'student', { workflowState: 'SERVICE_COMPLETED', session: { startAt: '2026-10-29T01:00:00.000Z', endAt: '2026-10-29T01:30:00.000Z', status: 'completed' } });
+  await prepare(page, 'student', { workflowState: 'SERVICE_COMPLETED', session: { startAt: '2027-01-04T01:00:00.000Z', endAt: '2027-01-04T01:30:00.000Z', status: 'completed' } });
   await expect(page.getByText('파이널 콜 완료', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: '가능 시간 제출·자동 배정' })).toHaveCount(0);
   for (const width of [320, 1440]) { await page.setViewportSize({ width, height: 900 }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true); await page.screenshot({ path: testInfo.outputPath(`jungsi-final-call-${testInfo.project.name}-${width}.png`), fullPage: true }); }
 });

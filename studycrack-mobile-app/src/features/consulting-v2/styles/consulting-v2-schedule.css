@@ -27,13 +27,38 @@
 .consulting-schedule-time-grid button { min-width:0; min-height:44px; padding:6px 2px; border:1px solid var(--sc-line-subtle); border-radius:8px; background:var(--sc-surface-card); color:var(--sc-ink-strong); font:inherit; font-size:.8rem; font-weight:750; cursor:pointer; }
 .consulting-schedule-time-grid button[aria-pressed="true"] { border-color:var(--sc-brand-navy); background:var(--sc-surface-subtle); color:var(--sc-brand-navy); box-shadow:inset 0 0 0 1px var(--sc-brand-navy); }
 .consulting-schedule-time-grid button:disabled { cursor:not-allowed; opacity:.6; }
-.consulting-schedule-days { display:grid; gap:18px; margin-top:26px; }
-.consulting-schedule-days > section { padding:16px; border:1px solid #dbe4f0; border-radius:14px; }
-.consulting-schedule-days h2 { margin:0 0 12px; color:#253653; font-size:1rem; }
-.consulting-schedule-days section > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,72px),1fr)); gap:8px; }
-.consulting-schedule-days article { display:grid; gap:5px; padding:6px; border:1px solid #d7e0ed; border-radius:10px; background:#fff; }
-.consulting-schedule-days article.is-selected { border-color:#3867d6; background:#eef3ff; }
-.consulting-schedule-days article button { min-height:44px; border:0; border-radius:8px; background:transparent; color:#263956; font-weight:800; cursor:pointer; }
+.consulting-call-panel { color:var(--sc-ink-strong); word-break:keep-all; width:min(100%,900px); margin:0 auto 28px; padding:clamp(14px,3.8vw,32px); border:1px solid var(--sc-line-subtle); border-radius:20px; background:var(--sc-surface-card); box-shadow:0 8px 32px rgba(31,55,91,.05); }
+.consulting-call-heading,.consulting-call-section { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
+.consulting-call-heading h1 { margin:0; font-size:clamp(1.38rem,3.3vw,1.85rem); letter-spacing:-.04em; }
+.consulting-call-heading button { min-height:44px; padding:0 12px; border:0; border-radius:9px; background:#eaf0ff; color:var(--sc-brand-navy); font:inherit; font-size:.86rem; font-weight:750; cursor:pointer; }
+.consulting-call-intro { margin:8px 0 0; color:var(--sc-ink-muted); line-height:1.6; font-size:.91rem; }
+.consulting-call-layout { display:grid; grid-template-columns:var(--call-columns,minmax(0,1fr)); gap:clamp(20px,3vw,36px); align-items:start; margin-top:20px; padding-top:22px; border-top:1px solid var(--sc-line-subtle); }
+.consulting-call-section h2 { margin:0; font-size:1.06rem; font-weight:750; letter-spacing:-.025em; }
+.consulting-call-section span { color:var(--sc-brand-navy); font-size:.82rem; font-weight:700; font-variant-numeric:tabular-nums; }
+.consulting-call-help { margin:8px 0 16px; font-size:.83rem; line-height:1.6; color:var(--sc-ink-muted); }
+.consulting-call-dates { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:6px; }
+.consulting-call-dates button { display:grid; min-width:0; gap:4px; padding:12px 2px; border:1px solid var(--sc-line-subtle); border-radius:10px; background:var(--sc-surface-card); color:var(--sc-ink-strong); font:inherit; font-size:clamp(.75rem,2.6vw,.94rem); cursor:pointer; }
+.consulting-call-dates small { font-size:.74rem; opacity:.88; }
+.consulting-call-period { margin-top:18px; }
+.consulting-call-period h3 { margin:0 0 8px; font-size:.83rem; font-weight:700; color:var(--sc-ink-muted); }
+.consulting-call-period > div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+.consulting-call-period button { min-width:0; min-height:44px; padding:6px 1px; border:1px solid var(--sc-line-subtle); border-radius:8px; color:var(--sc-ink-strong); background:var(--sc-surface-card); font:inherit; font-size:.88rem; font-variant-numeric:tabular-nums; font-weight:650; cursor:pointer; }
+.consulting-call-dates button[aria-pressed="true"],.consulting-call-period button[aria-pressed="true"] { border-color:var(--sc-brand-navy); background:var(--sc-brand-navy); color:#fff; }
+.consulting-call-panel button:focus-visible,.consulting-call-panel select:focus-visible { outline:3px solid #5680d3; outline-offset:2px; }
+.consulting-call-summary { position:var(--call-summary-position,static); top:16px; border-radius:14px; border:1px solid var(--sc-line-subtle); background:var(--sc-surface-subtle); padding:clamp(12px,2vw,18px); }
+.consulting-call-note { margin:16px 0 0; padding:16px; border-radius:12px; background:var(--sc-surface-subtle); line-height:1.6; }
+.consulting-call-summary ul { list-style:none; padding:0; margin:0 0 14px; }
+.consulting-call-summary li { display:grid; grid-template-columns:minmax(0,1fr) auto 44px; align-items:center; gap:3px; padding:5px 0; border-top:1px solid var(--sc-line-subtle); }
+.consulting-call-summary time { font-size:.83rem; line-height:1.6; font-variant-numeric:tabular-nums; }
+.consulting-call-summary select { min-height:44px; padding:0 5px; border:1px solid var(--sc-line-subtle); border-radius:8px; background:var(--sc-surface-card); font:inherit; font-size:1rem; color:var(--sc-ink-strong); }
+.consulting-call-summary li button { min-height:44px; padding:0; background:transparent; border:0; color:var(--sc-ink-muted); font-size:1.35rem; cursor:pointer; }
+.consulting-call-footnote { margin:12px 0 0; font-size:.8rem; line-height:1.6; color:var(--sc-ink-muted); }
+@media (min-width:760px) {
+  .consulting-call { --call-columns:minmax(0,1fr) minmax(280px,36%); --call-summary-position:sticky; }
+}
+@media (hover:hover) {
+  .consulting-call-period button[aria-pressed="false"]:hover,.consulting-call-dates button[aria-pressed="false"]:hover { border-color:var(--sc-brand-navy); background:#f0f4ff; }
+}
 .consulting-schedule-card footer { display:flex; flex-wrap:wrap; gap:10px; margin-top:24px; }
 .consulting-schedule-card .consulting-schedule-save-bar { position:sticky; bottom:0; z-index:2; align-items:center; padding:16px 0 calc(12px + env(safe-area-inset-bottom,0px)); border-top:1px solid var(--sc-line-subtle); background:var(--sc-surface-card); }
 .consulting-schedule-save-bar > span { flex:1 1 110px; color:var(--sc-ink-muted); font-size:.82rem; font-weight:700; }

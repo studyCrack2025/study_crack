@@ -67,7 +67,11 @@ function NotificationDetail({ item }) {
   return (
     <Modal dismissAction="closeNotiDetail" ariaLabel="알림 상세" overlayClass="noti-detail-overlay" panelClass="noti-detail-modal">
       <div className="sc-modal-head noti-detail-head"><div><span>알림 상세</span><h4>{item.title || '알림'}</h4>{date ? <p>{date}</p> : null}</div><button type="button" className="sc-overlay-close qna-modal-close" data-action="closeNotiDetail" aria-label="닫기">✕</button></div>
-      <div className="sc-modal-body noti-detail-body">{item.body || item.message || '내용이 없습니다.'}</div>
+      <div className="sc-modal-body noti-detail-body">
+        {item.body || item.message || '내용이 없습니다.'}
+        {item.type === 'consulting_report' && <a className="noti-detail-link" href="/2027-jungsi-consulting/report">공개 보고서 보기</a>}
+        {item.type === 'consulting_final_call' && <a className="noti-detail-link" href="/2027-jungsi-consulting/final-call">파이널 콜 일정 확인</a>}
+      </div>
     </Modal>
   );
 }

@@ -646,6 +646,8 @@ function handleNotiAction(noti) {
 
     if (noti.actionType === 'weekly_report') window.location.href = '/analysis?tab=coach';
     else if (noti.actionType === 'pro_report') window.location.href = '/analysis?tab=pro';
+    else if (noti.actionType === 'consulting_report') window.location.href = '/2027-jungsi-consulting/report';
+    else if (noti.actionType === 'consulting_final_call') window.location.href = '/2027-jungsi-consulting/final-call';
     else if (noti.actionType === 'qna_reply') window.location.href = '/qna';
     else if (noti.actionType === 'payment_success') {
         showPaymentSuccessModal(noti);

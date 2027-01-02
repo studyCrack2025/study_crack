@@ -30,6 +30,7 @@ export function ConsultingHomeScreen({ binding }) {
   const { alerts, nextAction, nextDueAt, serviceHold, workflowState, writtenSessionStartAt } = resource.data;
   const held = serviceHold === true;
   const completed = workflowState === 'SERVICE_COMPLETED';
+  const finalCall = ['FINAL_CALL_SCHEDULING', 'FINAL_CALL_BOOKED'].includes(workflowState);
   const writtenEnded = !held && workflowState === 'WRITTEN_SESSION_BOOKED' && resource.data.writtenSessionEnded;
   const preparingReport = writtenEnded || ['WRITTEN_SESSION_COMPLETED', 'REPORT_GENERATING', 'REPORT_REVIEW', 'REPORT_SCHEDULED'].includes(workflowState);
   const writtenBooked = !held && workflowState === 'WRITTEN_SESSION_BOOKED' && !writtenEnded;
@@ -52,7 +53,7 @@ export function ConsultingHomeScreen({ binding }) {
     </section>
     <section className="consulting-v2-next" aria-labelledby="nextTitle" data-held={held || undefined}>
       <div className="consulting-v2-next-copy">
-        <p className="consulting-v2-next-label">{held ? '운영팀 확인 중' : completed ? '컨설팅 완료' : '크랙이의 안내'}</p>
+        <p className="consulting-v2-next-label">{held ? '운영팀 확인 중' : completed ? '컨설팅 완료' : finalCall ? '보고서 공개 완료' : '크랙이의 안내'}</p>
         <h2 id="nextTitle">{guidance.title}</h2>
         <p className="consulting-v2-next-description">{guidance.description}</p>
         {writtenStart ? <p className="consulting-v2-next-due"><span>확정 상담 일정</span> <strong><time dateTime={writtenSessionStartAt}>{writtenStart}</time> 시작</strong> <span>한국시간</span></p> : null}
@@ -61,12 +62,12 @@ export function ConsultingHomeScreen({ binding }) {
       {!held ? <div className="consulting-v2-next-art" aria-hidden="true">
         <img src="/assets/images/mascots/crack_hi.png" width="1024" height="776" alt="" decoding="async" />
       </div> : null}
-      {actionPath ? <div className="consulting-v2-next-actions">
+      {actionPath && !finalCall ? <div className="consulting-v2-next-actions">
         <button className="consulting-v2-primary" type="button" onClick={() => navigateConsulting(actionPath)}>{guidance.button}<span aria-hidden="true">→</span></button>
       </div> : null}
-      {completed && !held ? <div className="consulting-v2-next-actions">
+      {(completed || finalCall) && !held ? <div className="consulting-v2-next-actions">
         <button className="consulting-v2-primary" type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.report)}>공개 보고서 보기<span aria-hidden="true">→</span></button>
-        <button className="consulting-v2-secondary" type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.finalCall)}>통화 완료 확인</button>
+        <button className="consulting-v2-secondary" type="button" onClick={() => navigateConsulting(CONSULTING_ROUTES.finalCall)}>{completed ? '통화 완료 확인' : guidance.button || '통화 일정 확인하기'}</button>
       </div> : null}
     </section>
     {!held && (preparingReport || resource.data.writtenHistoryAvailable && ['FINAL_CALL_SCHEDULING', 'FINAL_CALL_BOOKED', 'SERVICE_COMPLETED'].includes(workflowState)) &&
