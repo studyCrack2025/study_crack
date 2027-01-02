@@ -601,7 +601,7 @@ body:has(.consulting-report-portfolio-editor[open], .consulting-baseline-dialog[
 #consultingReportApprovalCount { padding:4px 9px; border-radius:7px; color:#234b87; background:#edf4ff; font-size:.82rem; font-weight:700; font-variant-numeric:tabular-nums; }
 #consultingReportReviewControls:not([hidden]) { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; min-width:0; }
 [data-shared-review] #consultingReportReviewControls { flex:1 1 290px; }
-#consultingReportReviewHolder { flex:1 1 145px; min-width:0; font-size:.83rem; color:#475569; }
+#consultingReportReviewHolder { flex:1 1 155px; min-width:0; font-size:.9rem; line-height:1.5; font-weight:600; color:#334155; word-break:keep-all; overflow-wrap:anywhere; }
 [data-shared-review] #consultingReportContentStatus[data-state="success"], [data-shared-review] #consultingReportPdfPanel > .consulting-heading-row { display:none; }
 [data-shared-review] #consultingReportReviewBar .consulting-btn, #consultingReportPageReview .consulting-btn-secondary { font-size:.85rem; padding:8px 12px; }
 @media (max-width:1350px) {
