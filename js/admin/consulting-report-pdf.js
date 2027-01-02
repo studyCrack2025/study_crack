@@ -267,10 +267,12 @@ function renderConsultingReportPdf(view, append = false) {
     let message = (shared && sharedLabels[view.status]) || labels[view.status] || 'PDF 제작 상태를 확인해주세요.';
     reportPdfNode('consultingReportPdfTitle').textContent = shared ? '공통 검수 PDF' : '승인 본문 · 6페이지 PDF';
     reportPdfNode('consultingReportPdfSummary').hidden = shared;
-    if (contentFailed) message = `본문 생성에 실패했습니다. ${reportFailureText(consultingReportContent)}`;
+    if (contentFailed && reportRenderStopped(consultingReportContent)) message = reportFailureText(consultingReportContent);
+    else if (contentFailed) message = `본문 생성에 실패했습니다. ${reportFailureText(consultingReportContent)}`;
     if (errorCode === 'PDF_LAYOUT_OVERFLOW' && !contentFailed) message += ` ${view.job.errorPages.join(', ')}페이지의 내용이 서식 범위를 넘었습니다. ${shared ? '해당 페이지의 본문을 다듬은 뒤 새 PDF를 생성해주세요.' : '본문 길이를 정리하고 세 명의 승인을 다시 받아주세요.'}`;
     else if (errorCode) message += ` 확인 코드 ${errorCode}`;
     if (view.status === 'stale' && reportAdmissionUnavailable(consultingReportSource?.reportFacts)) reportPdfMessage('입시자료 확인 전까지 PDF 검수를 보류합니다.');
+    else if (waitingForBody && reportRenderStopped(consultingReportContent)) reportPdfMessage('본문 검사는 끝났습니다. 위에서 PDF 준비가 중단된 이유와 다음 단계를 확인하세요.');
     else if (waitingForBody) reportPdfMessage('본문을 모두 작성하고 검사를 통과하면 검수용 PDF를 만듭니다.');
     else reportPdfMessage(message, ['failed', 'stale'].includes(view.status) ? 'error' : view.status === 'ready' ? 'success' : '');
     const root = reportPdfNode('consultingReportPdfCurrent'); root.replaceChildren();
@@ -324,6 +326,7 @@ async function refreshConsultingReportPdf(append = false, automatic = false) {
 }
 async function queueConsultingReportPdf() {
     const s = consultingReportPdf; updateConsultingReportPdfButtons(); if (reportPdfNode('consultingReportPdfQueue').disabled || !s.view?.targetId) return;
+    if (isReportProductionFromDev(consultingReportSource) && !confirm('운영 접수(PROD)입니다. 운영 환경에서 PDF 제작을 다시 요청할까요?')) return;
     const generation = s.generation, caseId = s.caseId; consultingReportPdfBusy = true; updateConsultingReportSourceButtons();
     try {
         const data = await requestConsultingAdmin('admin_queue_report_pdf', { caseId, targetId: s.view.targetId, confirmed: true, ...(consultingReportContent?.shared ? { reviewSession: consultingReportReviewSession() } : {}) });

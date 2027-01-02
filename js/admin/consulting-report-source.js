@@ -133,6 +133,13 @@ function currentReportStep(source) {
             title: '생성 상태를 확인하지 못했어요', text: '다시 요청하기 전에 최근 작업이 접수됐는지 확인해주세요.',
             action: 'refreshContent', label: '생성 상태 다시 확인'
         };
+        if (content?.reviewWorkflow && content.canGenerateReview && reportRenderBlocker(content)) return {
+            title:'검수 설정을 확인해주세요', text:reportRenderBlocker(content).message, action:'content', label:'검수 설정 보기'
+        };
+        if (content?.reviewWorkflow && reportRenderStopped(content) && content.canGenerateReview && content.job?.sectionProgress) return {
+            title:'검수용 PDF 준비를 이어가세요', text:reportRecoveryHelp(content,content.job.sectionProgress), action:'content',
+            label:content.job.finalSaved ? '저장한 본문 확인' : '최종 권고 재시도 확인'
+        };
         if (content?.reviewWorkflow && content.status === 'failed' && content.canGenerateReview) return {
             title: content.job?.sectionProgress ? '보고서 작성을 이어갈 수 있어요' : '보고서 본문 생성에 실패했습니다',
             text: content.job?.sectionProgress?.completed?.length ? '저장한 항목을 유지하고 중단된 부분부터 다시 작성합니다.' : reportFailureText(content),
@@ -280,6 +287,13 @@ function renderConsultingReportStages(source, content) {
         preview: unavailable ? '자료 확인 대기' : content?.status === 'failed' ? '생성 실패' : reportReady ? '생성 완료' : ['pending', 'processing'].includes(content?.status) ? '생성 중' : content?.status === 'stale' ? '다시 생성' : '생성 대기',
         review: pdf?.approval?.status === 'published' ? '전송 완료' : pdf?.approval?.count === 3 ? '검수 완료' : reportReady ? '검수 진행' : '검수 대기'
     };
+    const writing = content?.job?.sectionProgress;
+    if (writing && ['pending','processing','failed'].includes(content.status)) {
+        const caption = reportRenderStopped(content) ? 'PDF 준비 중단'
+            : (writing.completed?.length || 0)+'/'+writing.total+' · '+(content.status==='failed'?'중단':'작성 중');
+        stages.preview = caption;
+        if (content.shared) stages.review = caption;
+    }
     const nav = consultingReportNode('consultingReportSteps');
     if (!nav.childElementCount) for (const [stage, title] of Object.entries(consultingReportStages)) {
         const button = reportSourceElement('button', undefined, 'consulting-report-step');
@@ -311,7 +325,7 @@ function renderConsultingReportStages(source, content) {
         consultingReportPages.attempted = true;
         void selectConsultingReportPdfPage(consultingReportPages.page, false, true);
     }
-    if (reviewing && content?.shared) scheduleConsultingReportContentPoll();
+    if (content && (reviewing && content.shared || reportWritingActive(content))) scheduleConsultingReportContentPoll();
     const pending = consultingReportNode('consultingStrategyPending');
     pending.hidden = consultingReportStage !== 'strategy' || !pending.childElementCount;
     const summary = consultingReportNode('consultingReportPortfolioSummary');
@@ -1530,6 +1544,15 @@ function renderConsultingReportSource(data, revision) {
     renderStudentReference(consultingWorkspaceStudent, data.canViewReportReference === true && data.caseId === consultingWorkspaceStudent?.case?.caseId);
     if (reportAdmissionUnavailable(data.reportFacts) && ['preview', 'review'].includes(consultingReportStage)) consultingReportStage = 'portfolio';
     consultingReportSource = data; consultingReportSourceDirty = false; consultingReportDraftJobId = null;
+    const environment = consultingReportNode('consultingReportEnvironment');
+    if (environment) {
+        const production = isReportProductionFromDev(data);
+        environment.hidden = !['DEV','PROD'].includes(data.stage);
+        environment.dataset.state = production ? 'stale' : '';
+        environment.textContent = production
+            ? '운영 접수 · PROD — 개발 화면에서 열었지만 저장과 보고서 생성은 운영에 반영됩니다. 개발 버전을 시험하려면 목록에서 개발 접수(DEV)를 선택하세요.'
+            : data.stage === 'DEV' ? '개발 접수 · DEV — 이 보고서는 개발 환경에서 처리됩니다.' : '운영 접수 · PROD';
+    }
     const form = consultingReportNode('consultingReportSummaryForm'), content = data.summary?.content || data.emptySummary;
     form.reset();
     const values = { channel: content.meeting.channel, completedAt: reportKstInput(content.meeting.completedAt), meetingEvidence: content.meeting.evidence,
